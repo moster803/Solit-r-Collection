@@ -19,8 +19,8 @@ Die ausführlichen Analysen, auf denen dieser Plan beruht, liegen in [`docs/anal
 
 | Phase | Inhalt | Stand |
 |---|---|---|
-| 0 | Bestätigte Fehler in der jetzigen App beheben | in Arbeit (Branch) |
-| 1a | Neues Fundament: Spielkern, Klondike darauf, Tests, Testversion unter `/next/` | in Arbeit (Branch) |
+| 0 | Bestätigte Fehler in der jetzigen App beheben | fertig und getestet, auf dem Branch – wartet auf deine Freigabe für main |
+| 1a | Neues Fundament: Spielkern, Klondike darauf, Tests, Testversion unter `/next/` | fertig und getestet, auf dem Branch (184 Unit-Tests, 56 E2E-Tests). Veröffentlichung über `deploy.yml`, sobald die Pages-Quelle umgestellt ist |
 | 1b | Neues Design und Animationen | wartet auf deine Design-Entscheidung |
 | 2 | Komfort, Einstellungen, Umstieg auf die Hauptadresse | offen |
 | 3 | Lösbare Spiele, Tagesaufgabe, Punkte-Modi, Statistik, weitere Designs | offen |

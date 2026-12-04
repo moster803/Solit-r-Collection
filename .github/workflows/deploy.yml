@@ -1,0 +1,61 @@
+# Veröffentlicht die Seite über GitHub Actions statt "Deploy from a branch".
+# Wirkt erst, wenn diese Datei auf main liegt UND unter Settings → Pages
+# die Quelle auf "GitHub Actions" umgestellt ist.
+#
+# Ergebnis:
+#   /          bisherige App (Startseite, klondike/, sw.js) – unverändert kopiert
+#   /next/     neue Version aus app/ ("Solitär (Test)")
+
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Neue Version bauen und prüfen
+        working-directory: app
+        run: |
+          npm ci
+          npm run check
+          npm test
+          npm run build
+      - name: Seite zusammenstellen
+        run: |
+          mkdir -p _site
+          cp -r index.html klondike sw.js manifest.webmanifest icons .nojekyll _site/
+          cp -r app/dist _site/next
+          find _site -name '*.map' -delete
+          ls -R _site | head -50
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
