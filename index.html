@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d3d2d">
+<title>Solitär-Sammlung</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<style>
+/* VOICE: ruhig, einladend – ein Spieltisch, keine Werbefläche
+   IDEA: die Schachtel einer Kartenspiel-Sammlung, aufgeklappt auf Filz
+   PICTURE: jedes Spiel als Karte mit kleinem Tableau-Bild
+   COLOUR and TYPE: Tannengrün-Filz, Elfenbein, Karminrot; Georgia für Titel, system-ui für Text
+   LAYOUT: Titel oben, Spielkarten im Raster, Hinweise unten */
+:root{color-scheme:dark;--felt:#11503b;--felt2:#0a3224;--card:#fbf8ef;--red:#c4122f;--ink:#16171b;--ui:#e8f2ec}
+*{box-sizing:border-box;min-width:0}
+html{min-height:100%;background:var(--felt2)}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse 120% 70% at 50% 0,#1b6a50 0,var(--felt) 45%,var(--felt2) 100%);color:var(--ui);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(env(safe-area-inset-top) + 28px) max(5vw,18px) calc(env(safe-area-inset-bottom) + 28px)}
+main{max-width:880px;margin:0 auto}
+h1{font:700 clamp(34px,8vw,52px)/1.05 Georgia,"Times New Roman",serif;margin:0 0 8px;text-wrap:balance}
+.lead{margin:0 0 28px;opacity:.85;max-width:60ch}
+.games{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:16px}
+.game{display:block;text-decoration:none;color:var(--ink);background:var(--card);border-radius:16px;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.3);transition:transform .15s}
+.game:active{transform:scale(.98)}
+.game:focus-visible{outline:3px solid #ffd36b;outline-offset:3px}
+.game svg{display:block;width:100%;height:auto;background:#155a43}
+.game .txt{padding:14px 16px 16px}
+.game h2{font:700 24px/1.1 Georgia,serif;margin:0 0 4px}
+.game p{margin:0;font-size:14px;color:#4b4e48}
+.game .go{display:inline-block;margin-top:10px;font-weight:650;color:#11503b}
+.info{margin-top:32px;font-size:14px;opacity:.8;max-width:60ch}
+.info b{font-weight:650}
+</style>
+</head>
+<body>
+<main>
+  <h1>Solitär</h1>
+  <p class="lead">Kartenspiele für unterwegs. Ohne Werbung, ohne Konto, ohne Internet – einmal geöffnet, läuft alles offline.</p>
+  <div class="games">
+    <a class="game" href="klondike/">
+      <svg viewBox="0 0 280 142" aria-hidden="true">
+        <defs>
+          <g id="bk"><rect width="30" height="42" rx="3" fill="#fbf8ef"/><rect x="2.5" y="2.5" width="25" height="37" rx="2" fill="#8e1f39"/></g>
+          <g id="fc"><rect width="30" height="42" rx="3" fill="#fbf8ef" stroke="rgba(0,0,0,.15)" stroke-width=".6"/></g>
+        </defs>
+        <g transform="translate(16,10)"><use href="#bk"/></g>
+        <g transform="translate(52,10)"><use href="#fc"/><text x="4" y="13" font-family="Georgia,serif" font-weight="700" font-size="12" fill="#c4122f">A</text></g>
+        <g fill="rgba(255,255,255,.22)"><rect x="124" y="10" width="30" height="42" rx="3"/><rect x="160" y="10" width="30" height="42" rx="3"/><rect x="196" y="10" width="30" height="42" rx="3"/><rect x="232" y="10" width="30" height="42" rx="3"/></g>
+        <g transform="translate(16,62)"><use href="#fc"/><text x="4" y="13" font-family="Georgia,serif" font-weight="700" font-size="12" fill="#16171b">K</text></g>
+        <g transform="translate(52,62)"><use href="#bk"/></g><g transform="translate(52,68)"><use href="#fc"/><text x="4" y="13" font-family="Georgia,serif" font-weight="700" font-size="12" fill="#c4122f">9</text></g>
+        <g transform="translate(88,62)"><use href="#bk"/></g><g transform="translate(88,67)"><use href="#bk"/></g><g transform="translate(88,72)"><use href="#fc"/><text x="4" y="13" font-family="Georgia,serif" font-weight="700" font-size="12" fill="#16171b">7</text></g>
+        <g transform="translate(124,62)"><use href="#bk"/></g><g transform="translate(124,67)"><use href="#bk"/></g><g transform="translate(124,72)"><use href="#bk"/></g><g transform="translate(124,77)"><use href="#fc"/><text x="4" y="13" font-family="Georgia,serif" font-weight="700" font-size="12" fill="#c4122f">D</text></g>
+        <g transform="translate(160,62)"><use href="#bk"/></g><g transform="translate(160,67)"><use href="#bk"/></g><g transform="translate(160,72)"><use href="#bk"/></g><g transform="translate(160,77)"><use href="#bk"/></g><g transform="translate(160,82)"><use href="#fc"/><text x="4" y="13" font-family="Georgia,serif" font-weight="700" font-size="12" fill="#16171b">4</text></g>
+        <g transform="translate(196,62)"><use href="#bk"/></g><g transform="translate(196,67)"><use href="#bk"/></g><g transform="translate(196,72)"><use href="#bk"/></g><g transform="translate(196,77)"><use href="#bk"/></g><g transform="translate(196,82)"><use href="#bk"/></g><g transform="translate(196,87)"><use href="#fc"/><text x="4" y="13" font-family="Georgia,serif" font-weight="700" font-size="12" fill="#c4122f">B</text></g>
+        <g transform="translate(232,62)"><use href="#bk"/></g><g transform="translate(232,67)"><use href="#bk"/></g><g transform="translate(232,72)"><use href="#bk"/></g><g transform="translate(232,77)"><use href="#bk"/></g><g transform="translate(232,82)"><use href="#bk"/></g><g transform="translate(232,87)"><use href="#bk"/></g><g transform="translate(232,92)"><use href="#fc"/><text x="4" y="13" font-family="Georgia,serif" font-weight="700" font-size="12" fill="#16171b">6</text></g>
+      </svg>
+      <div class="txt">
+        <h2>Klondike</h2>
+        <p id="kInfo">Der Klassiker: sieben Reihen, vier Ablagen, 1 oder 3 Karten ziehen.</p>
+        <span class="go" id="kGo">Spielen →</span>
+      </div>
+    </a>
+  </div>
+  <p class="info"><b>Als App installieren:</b> In Samsung Internet oder Chrome das Browser-Menü öffnen und „Zum Startbildschirm hinzufügen“ bzw. „App installieren“ wählen. Danach startet die Sammlung wie eine normale App – auch ohne Netz.</p>
+</main>
+<script>
+{
+  try{
+    const g=JSON.parse(localStorage.getItem('klondike.game')||'null');
+    if(g&&g.S&&g.S.counted&&!g.S.won){document.getElementById('kGo').textContent='Weiterspielen →';document.getElementById('kInfo').textContent='Eine Partie läuft – '+g.S.moves+(g.S.moves===1?' Zug':' Züge')+' bisher.'}
+  }catch(e){}
+  if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
