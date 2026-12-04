@@ -10,7 +10,7 @@
 
 import { loadGame } from '../games/registry';
 import type { AnyGameModule } from '../games/types';
-import { AppContext } from './context';
+import { AppContext, IS_BETA } from './context';
 import { h } from './dom';
 import { t } from './i18n';
 import { GameScreen, type StartOptions } from './game/game-screen';
@@ -20,6 +20,9 @@ import { renderLauncher } from './shell/launcher';
 import { toast } from './shell/toast';
 import { buildSettingsBody } from './shell/settings-view';
 import { buildStatsBody } from './shell/stats-view';
+import { applyAppearance } from './theme';
+import { motionLevel, setAnimationSetting } from './motion';
+import { EASE, MOTION } from '../render/motion';
 
 interface RouteState {
   route?: true;
@@ -41,6 +44,9 @@ export class App {
 
   constructor(private readonly root: HTMLElement) {
     this.ready = new Promise((r) => (this.markReady = r));
+    // Before the first screen is built: theme, scheme and card options from the settings.
+    applyAppearance(this.ctx.settings.global);
+    setAnimationSetting(this.ctx.settings.global.animation);
   }
 
   start(): void {
@@ -98,13 +104,26 @@ export class App {
       this.teardown();
       this.mount(renderLauncher(this));
     }
-    document.title = r.name === 'play' ? `${this.game?.game.meta.title ?? ''} · ${t.appName}` : t.appName;
+    const appTitle = IS_BETA ? t.appNameBeta : t.appName;
+    document.title = r.name === 'play' ? `${this.game?.game.meta.title ?? ''} · ${appTitle}` : appTitle;
     this.markReady();
   }
 
+  /**
+   * Shows a screen. Screen changes fade in over the shared table with a 12 px slide
+   * (200 ms, --ease-io); reduced motion: fade only; off: at once.
+   */
   private mount(el: HTMLElement): void {
+    const first = !this.screen && !this.root.firstElementChild;
     this.screen = el;
     this.root.replaceChildren(el);
+    const level = motionLevel();
+    if (first || level === 'off' || typeof el.animate !== 'function') return;
+    const frames: Keyframe[] =
+      level === 'normal'
+        ? [{ opacity: 0, transform: `translateY(${MOTION.screenSlide}px)` }, { opacity: 1, transform: 'translateY(0px)' }]
+        : [{ opacity: 0 }, { opacity: 1 }];
+    el.animate(frames, { duration: level === 'normal' ? MOTION.screenMs : MOTION.reducedSheet, easing: EASE.io });
   }
 
   private teardown(): void {
@@ -157,8 +176,11 @@ export class App {
       gameInProgress: !!running?.inProgress,
       onChange: () => {
         changed = true;
+        applyAppearance(this.ctx.settings.global);
+        setAnimationSetting(this.ctx.settings.global.animation);
         if (running) running.refresh();
       },
+      openAbout: () => void this.openAbout(),
     });
     const opts = {
       name: 'settings',
@@ -168,6 +190,20 @@ export class App {
       onClose: () => {
         if (changed && running && this.game === running) running.settingsChanged();
       },
+    };
+    if (replace && !replace.closed) this.dialogs.replace(replace, opts);
+    else this.dialogs.open(opts);
+  }
+
+  /** "Über & Lizenzen" (lazy chunk with the license texts). */
+  async openAbout(replace?: DialogHandle): Promise<void> {
+    const { buildAboutBody } = await import('./shell/about-view');
+    const opts = {
+      name: 'about',
+      title: t.about.title,
+      body: buildAboutBody(),
+      className: 'about',
+      actions: [[{ label: t.about.close, primary: true, id: 'about-close' }]],
     };
     if (replace && !replace.closed) this.dialogs.replace(replace, opts);
     else this.dialogs.open(opts);

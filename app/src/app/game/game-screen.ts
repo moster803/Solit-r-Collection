@@ -9,20 +9,27 @@ import { applyEffects, type Move } from '../../engine/moves';
 import { undoEntry, type HistoryEntry } from '../../engine/history';
 import { GameSession } from '../../engine/session';
 import { formatDealNumber, randomSeed } from '../../engine/rng';
-import type { CardId } from '../../engine/card';
+import { rankLabels, type CardId } from '../../engine/card';
 import type { AnyGameModule } from '../../games/types';
 import { clearSavedGame, loadSavedGame, saveGame } from '../../persist/savegame';
 import { recordAbandoned, recordStarted, recordWin } from '../../stats/stats';
-import { BoardView } from '../../render/board-view';
+import { BoardView, type FxContext, type RenderOptions } from '../../render/board-view';
+import { LARGE_PRINT_TUNING } from '../../render/layout-engine';
+import { EASE, MOTION, T, dealSchedule, tapTravelMs, type DealCard } from '../../render/motion';
 import { celebrate, clearCelebration, type Celebration } from '../../render/effects/win';
 import { BoardInput, type InputHost } from '../../input/board-input';
-import { ICONS, h, prefersReducedMotion, svg, wait } from '../dom';
+import { ICONS, h, svg, wait } from '../dom';
+import { feedback } from '../feedback';
+import { motionLevel, onMotionChange } from '../motion';
 import { t } from '../i18n';
 import { toast } from '../shell/toast';
 import type { App } from '../app';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Session = GameSession<any>;
+
+/** How a move was started (sets its travel: tap = by distance, drop = --t-m). */
+type Via = 'tap' | 'drop' | 'key' | 'redo';
 
 const SAVE_DELAY = 250;
 const LONG_PRESS = 450;
@@ -51,6 +58,8 @@ export class GameScreen implements InputHost {
   private wasRunning = false;
   private animToken = 0;
   private sequence: Promise<void> | null = null;
+  /** The deal animation is running (any press skips it). */
+  private dealing = false;
   private selection: { pile: PileId; index: number } | null = null;
   private celebration: Celebration | null = null;
   private stuckShownAt = -1;
@@ -87,6 +96,8 @@ export class GameScreen implements InputHost {
     this.root = h('section', { class: 'screen game', 'data-screen': 'game' }, hud, boardEl, bar);
 
     this.board = new BoardView(boardEl, (o) => this.game.layout(this.session.opts, o), game.nCards);
+    // sound/haptics hook (no-op until Phase 2)
+    this.board.onFx = (e, c, context) => feedback(e === 'nope' ? 'nope' : e, { ...(c !== null ? { card: c } : {}), context });
     boardEl.append(this.autoBtn);
     this.input = new BoardInput(this.board, this);
     this.applySettings();
@@ -99,20 +110,23 @@ export class GameScreen implements InputHost {
     this.btn.menu.addEventListener('click', () => this.openMenu());
     this.autoBtn.addEventListener('click', () => this.autoComplete());
 
-    this.resizeObs = new ResizeObserver(() => this.onResize());
+    this.resizeObs = new ResizeObserver((entries) => {
+      const r = entries[entries.length - 1]?.contentRect;
+      this.onResize(r ? { width: r.width, height: r.height } : null);
+    });
     this.resizeObs.observe(boardEl);
     this.listen(document, 'visibilitychange', () => {
       if (document.hidden) {
         this.input.cancel();
+        // nothing animates in the background: put every card on its place now
+        if (this.session && !this.session.state.won) this.finishAnimations();
         this.flushSave();
       }
       this.tick();
     });
     this.listen(window, 'pagehide', () => this.flushSave());
-    // Reduced motion switched on/off in the system settings while the app is open.
-    if (typeof matchMedia === 'function') {
-      this.listen(matchMedia('(prefers-reduced-motion: reduce)'), 'change', () => this.applyMotion());
-    }
+    // Reduced motion / Animationen switched while the app is open (system or settings).
+    this.cleanups.push(onMotionChange(() => this.applyMotion()));
     this.listen(document, 'keydown', (e) => this.onKey(e as KeyboardEvent));
     this.cleanups.push(this.app.dialogs.onChange((open) => {
       if (open) this.input.cancel();
@@ -161,21 +175,23 @@ export class GameScreen implements InputHost {
     this.root.remove();
   }
 
-  /** Applies global settings that affect the view (left-hand mode, motion). */
+  /** Applies global settings that affect the view (left-hand mode, motion, card options). */
   applySettings(): void {
     const g = this.app.ctx.settings.global;
-    this.board.tuning = { leftHanded: g.leftHanded };
+    this.board.tuning = { leftHanded: g.leftHanded, ...(g.largePrint ? LARGE_PRINT_TUNING : {}) };
+    this.board.setLabels(rankLabels(g.cardLabels));
     this.applyMotion();
     this.root.classList.toggle('left', g.leftHanded);
     if (!g.tapToMove) return;
     this.clearSelection();
   }
 
-  /** Animations off with the system's reduced-motion setting or the app setting. */
+  /** Motion level from the system's reduced-motion wish and Settings → Animationen. */
   private applyMotion(): void {
-    const off = prefersReducedMotion() || this.app.ctx.settings.global.animation === 'off';
-    this.board.motion = off ? 'off' : 'normal';
-    if (off) this.finishAnimations();
+    const level = motionLevel();
+    const changed = this.board.motion !== level;
+    this.board.motion = level;
+    if (changed && level !== 'normal') this.finishAnimations();
   }
 
   /** Re-layout after settings changed (no animation). */
@@ -197,9 +213,11 @@ export class GameScreen implements InputHost {
   canInteract(): boolean {
     return !this.disposed && !!this.session && !this.session.state.won && !this.app.dialogs.anyOpen;
   }
-  settle(): void {
+  settle(): boolean {
+    const skipped = this.dealing;
     this.finishAnimations();
     this.clearHint();
+    return skipped;
   }
   state(): GameState {
     return this.session.state;
@@ -217,11 +235,12 @@ export class GameScreen implements InputHost {
     this.clearSelection();
     this.clearHint();
   }
+  /** Invalid drop / released tap: spring back home (--t-l, --ease-spring), no toast. */
   returnCards(): void {
-    void this.board.render(this.session.state, { duration: 180 });
+    void this.board.render(this.session.state, { duration: (d) => (d < 4 ? T.s : MOTION.returnMs), easing: EASE.spring, land: false });
   }
   drop(from: PileId, index: number, to: PileId): boolean {
-    return this.play({ t: 'move', from, index, to });
+    return this.play({ t: 'move', from, index, to }, 'drop');
   }
   tapNothing(): void {
     this.clearSelection();
@@ -233,7 +252,7 @@ export class GameScreen implements InputHost {
     if (kind === 'stock') {
       this.clearSelection();
       const m = this.session.tapAction(pile, index);
-      if (m) this.play(m);
+      if (m) this.play(m, 'tap');
       else if ((s.piles[pile] ?? []).length === 0 && (s.piles.waste ?? []).length > 0) toast(t.hint.noPasses);
       return;
     }
@@ -244,7 +263,7 @@ export class GameScreen implements InputHost {
     if (index < 0 || kind === 'foundation') return; // a tap never takes a card back from a foundation
     if (!this.canPickUp(pile, index)) return;
     const m = this.session.tapAction(pile, index) ?? this.bestMoveFrom(pile, index);
-    if (!m || !this.play(m)) this.shakeRun(pile, index);
+    if (!m || !this.play(m, 'tap')) this.shakeRun(pile, index);
   }
 
   private bestMoveFrom(pile: PileId, index: number): Move | null {
@@ -265,7 +284,7 @@ export class GameScreen implements InputHost {
       }
       if (pile !== sel.pile && this.game.canDrop(this.session.state, sel.pile, sel.index, pile, this.session.opts)) {
         this.clearSelection();
-        this.play({ t: 'move', from: sel.pile, index: sel.index, to: pile });
+        this.play({ t: 'move', from: sel.pile, index: sel.index, to: pile }, 'tap');
         return;
       }
       this.clearSelection();
@@ -302,9 +321,9 @@ export class GameScreen implements InputHost {
   /* ================================================================ actions */
 
   /** Plays a move (+ autoplay). Returns false if it was not legal. */
-  play(m: Move): boolean {
+  play(m: Move, via: Via = 'tap'): boolean {
     if (!this.session || this.session.state.won) return false;
-    this.finishAnimations();
+    this.interruptForMove();
     const res = this.session.play(m, this.app.ctx.settings.global.autoPlay);
     if (!res) return false;
     const ctx = this.app.ctx;
@@ -313,7 +332,7 @@ export class GameScreen implements InputHost {
       ctx.saveStats();
       ctx.requestPersistence();
     }
-    this.changed(res.entry, 'play');
+    this.changed(res.entry, 'play', via);
     if (res.wonNow) this.onWin();
     return true;
   }
@@ -321,7 +340,7 @@ export class GameScreen implements InputHost {
   undo(): void {
     if (!this.session.canUndo) return;
     this.input.cancel();
-    this.finishAnimations();
+    this.interruptForMove();
     const e = this.session.undo();
     if (e) this.changed(e, 'undo');
   }
@@ -329,10 +348,10 @@ export class GameScreen implements InputHost {
   redo(): void {
     if (!this.session.canRedo) return;
     this.input.cancel();
-    this.finishAnimations();
+    this.interruptForMove();
     const e = this.session.redo();
     if (e) {
-      this.changed(e, 'redo');
+      this.changed(e, 'redo', 'redo');
       if (this.session.state.won) this.onWin();
     }
   }
@@ -360,19 +379,23 @@ export class GameScreen implements InputHost {
       else if (stockId) piles.push(stockId);
       toast(m.t === 'draw' ? t.hint.draw : t.hint.recycle);
     } else if (m.t === 'move') {
-      cards.push(...(s.piles[m.from] ?? []).slice(m.index));
+      const run = (s.piles[m.from] ?? []).slice(m.index);
+      cards.push(...run);
       const dst = s.piles[m.to] ?? [];
       const top = dst[dst.length - 1];
       if (top !== undefined) cards.push(top);
       else piles.push(m.to);
+      // a ghost of the run shows the move (normal motion only; reduced: outlines alone)
+      this.board.hintGhost(run, m.to);
     }
     this.board.mark('hint', cards, piles);
-    this.hintTimer = window.setTimeout(() => this.clearHint(), 1800);
+    this.hintTimer = window.setTimeout(() => this.clearHint(), MOTION.hintOutline);
   }
 
   private clearHint(): void {
     clearTimeout(this.hintTimer);
     this.board.clearMarks('hint');
+    this.board.clearGhosts();
   }
 
   autoComplete(): void {
@@ -394,13 +417,17 @@ export class GameScreen implements InputHost {
 
   /* ================================================================ state change → view */
 
-  private changed(entry: HistoryEntry, kind: 'play' | 'undo' | 'redo' | 'auto'): void {
+  private changed(entry: HistoryEntry, kind: 'play' | 'undo' | 'redo' | 'auto', via: Via = 'tap'): void {
     this.ver++;
     this.clearSelection();
     this.clearHint();
     this.updateUi();
     this.scheduleSave();
-    const anim = kind === 'undo' ? this.board.render(this.session.state, { duration: 200 }) : this.animateEntry(entry, kind === 'auto' ? 90 : 110);
+    // undo: reverse travel at --t-s, no spring, no landing effects; a flip back starts at once
+    const anim =
+      kind === 'undo'
+        ? this.board.render(this.session.state, { duration: MOTION.undoMs, easing: EASE.out, flipAt: 0, land: false, context: 'undo' })
+        : this.animateEntry(entry, kind === 'auto', via);
     const v = this.ver;
     this.sequence = anim.then(() => {
       if (v === this.ver) this.sequence = null;
@@ -415,41 +442,82 @@ export class GameScreen implements InputHost {
     }
   }
 
-  /** Animates the steps of an entry one after another (player move, then autoplay). */
-  private animateEntry(entry: HistoryEntry, gap: number): Promise<void> {
+  /**
+   * Animates the steps of an entry one after another: the player move (tap: travel by
+   * distance, drop: --t-m), then the autoplay moves it triggered. Auto-complete: one
+   * card every 70 ms (lowest rank first, as the engine plans it), 220 ms each.
+   */
+  private animateEntry(entry: HistoryEntry, auto: boolean, via: Via): Promise<void> {
     const token = ++this.animToken;
-    if (entry.steps.length <= 1 || this.board.motion === 'off') return this.board.render(this.session.state);
+    const context: FxContext = auto ? 'auto' : 'player';
+    const first: RenderOptions = auto
+      ? { duration: MOTION.autoTravel, context }
+      : { duration: via === 'drop' ? MOTION.dropMs : tapTravelMs, context };
+    if (entry.steps.length <= 1 || this.board.motion !== 'normal') return this.board.render(this.session.state, first);
     const sim = cloneState(this.session.state);
     undoEntry(sim, entry);
     const run = async (): Promise<void> => {
-      let last: Promise<void> = Promise.resolve();
+      const flights: Promise<void>[] = [];
       for (let i = 0; i < entry.steps.length; i++) {
         if (token !== this.animToken || this.disposed) return;
         applyEffects(sim, (entry.steps[i] as HistoryEntry['steps'][number]).effects);
-        last = this.board.render(i === entry.steps.length - 1 ? this.session.state : sim, { duration: i === 0 ? 200 : 170 });
-        if (i < entry.steps.length - 1) await wait(i === 0 ? 150 : gap);
+        const last = i === entry.steps.length - 1;
+        const o: RenderOptions = i === 0 ? first : { duration: auto ? MOTION.autoTravel : 170, context };
+        flights.push(this.board.render(last ? this.session.state : sim, o));
+        if (!last) await wait(auto ? MOTION.autoStagger : i === 0 ? 150 : 110);
       }
-      await last;
+      await Promise.all(flights);
     };
     return run();
   }
 
-  /** Ends any running animation sequence immediately (state is already final). */
-  private finishAnimations(): void {
-    if (this.sequence || this.board.animating) {
-      this.animToken++;
-      this.sequence = null;
-      if (this.session && !this.session.state.won) void this.board.render(this.session.state, { animate: false });
-      else this.board.finish();
+  /**
+   * Before a move, undo or redo: cards that are still flying are NOT snapped to their end
+   * (that made them jump); the render of the new state retargets them from where they are
+   * drawn right now. Only a running step chain is stopped (its later steps are part of the
+   * new render anyway). The deal and the win celebration still end at once.
+   */
+  private interruptForMove(): void {
+    if (this.dealing || this.celebration) {
+      this.finishAnimations();
+      return;
     }
-  }
-
-  private onResize(): void {
-    if (!this.session || this.disposed) return;
-    this.input.cancel();
-    if (this.session.state.won && this.celebration) return;
+    if (!this.sequence) return;
     this.animToken++;
     this.sequence = null;
+  }
+
+  /** Ends any running animation sequence immediately (the state is already final). */
+  private finishAnimations(): void {
+    if (!this.sequence && !this.board.animating && !this.dealing && !this.celebration) return;
+    this.animToken++;
+    this.sequence = null;
+    this.dealing = false;
+    if (this.celebration) {
+      this.celebration.stop();
+      this.celebration = null;
+      clearCelebration(this.board);
+    }
+    // lifted cards stay where the finger left them: the move about to be played flies them
+    if (this.session) void this.board.render(this.session.state, { animate: false, keepHeld: true });
+  }
+
+  /** Board size changed (rotation, split screen): settle everything on the new layout. */
+  private onResize(size: { width: number; height: number } | null): void {
+    if (!this.session || this.disposed) return;
+    const L = this.board.layout;
+    // the observer also reports the first size: not a change, so the deal keeps running
+    if (size && L && Math.abs(size.width - L.width) < 0.5 && Math.abs(size.height - L.height) < 0.5) return;
+    this.input.cancel();
+    this.animToken++;
+    this.sequence = null;
+    this.dealing = false;
+    if (this.celebration) {
+      // the rosette was laid out for the old size
+      this.celebration.stop();
+      this.celebration = null;
+      clearCelebration(this.board);
+    }
     void this.board.render(this.session.state, { animate: false });
   }
 
@@ -537,21 +605,31 @@ export class GameScreen implements InputHost {
     this.stuckShownAt = -1;
     this.updateUi();
     this.saveNow();
-    const L = this.board.computeLayout(this.session.state);
+    // Deal animation in the real dealing order (row by row, left to right), 24 ms apart;
+    // the last card of each column turns over on arrival. Any press skips to the end.
+    const s = this.session.state;
+    const L = this.board.computeLayout(s);
     const stock = [...L.piles.values()].find((g) => g.spec.kind === 'stock')?.spec.id;
     const tableau = [...L.piles.values()].filter((g) => g.spec.kind === 'tableau').map((g) => g.spec.id);
-    const nT = tableau.length || 1;
-    const p = this.board.render(this.session.state, {
-      duration: 260,
+    const dealt: DealCard[] = [];
+    tableau.forEach((pile, column) => (s.piles[pile] ?? []).forEach((card, index) => dealt.push({ card, pile, index, column, faceUp: s.faceUp[card] === 1 })));
+    const plan = dealSchedule(dealt);
+    const delays = new Map(plan.steps.map((d) => [d.card, d.delay]));
+    feedback('deal', { context: 'deal' });
+    this.dealing = this.board.motion !== 'off';
+    const p = this.board.render(s, {
+      duration: MOTION.dealTravel,
       ...(stock ? { dealFrom: stock } : {}),
-      delay: (_c, pos) => {
-        const k = tableau.indexOf(pos.pile);
-        return k < 0 ? 0 : (pos.index * nT + k) * 24;
-      },
+      delay: (c) => delays.get(c) ?? 0,
+      flipOnArrival: true,
+      land: false,
+      context: 'deal',
     });
     const v = this.ver;
     this.sequence = p.then(() => {
-      if (v === this.ver) this.sequence = null;
+      if (v !== this.ver) return;
+      this.sequence = null;
+      this.dealing = false;
     });
   }
 
@@ -575,9 +653,14 @@ export class GameScreen implements InputHost {
     const after = this.sequence ?? Promise.resolve();
     void after.then(async () => {
       if (v !== this.ver || this.disposed) return;
+      feedback('win');
       this.celebration = celebrate(this.board);
       await this.celebration.done;
       if (v !== this.ver || this.disposed) return;
+      // the menu (or another sheet) was opened during the celebration: the win sheet waits
+      // until it is closed instead of stacking on top of it
+      await this.noDialogOpen();
+      if (v !== this.ver || this.disposed || !this.session.state.won) return;
       const lines: (Node | string)[] = [h('p', { class: 'big', 'data-win': 'summary' }, t.win.summary(s.timeMs, s.moves))];
       const score = this.session.score();
       if (score !== null) lines.push(h('p', {}, t.win.score(score)));
@@ -599,12 +682,25 @@ export class GameScreen implements InputHost {
     });
   }
 
+  /** Resolves at once if no dialog is open, else when the last one closes. */
+  private noDialogOpen(): Promise<void> {
+    const d = this.app.dialogs;
+    if (!d.anyOpen) return Promise.resolve();
+    return new Promise((resolve) => {
+      const off = d.onChange((open) => {
+        if (open) return;
+        off();
+        resolve();
+      });
+    });
+  }
+
   private settleWonBoard(v: number): void {
     if (v !== this.ver || this.disposed || !this.session.state.won) return;
     this.celebration?.stop();
     this.celebration = null;
     clearCelebration(this.board);
-    void this.board.render(this.session.state, { duration: this.board.motion === 'off' ? 0 : 320 });
+    void this.board.render(this.session.state, { animate: false });
   }
 
   private showStuck(): void {
@@ -793,13 +889,18 @@ export class GameScreen implements InputHost {
 
   /** True when no drag, animation or celebration is in progress (safe to reload). */
   isIdle(): boolean {
-    return !this.input.busy && !this.sequence && !this.board.animating;
+    return !this.input.busy && !this.sequence && !this.dealing && !this.board.animating;
   }
 
   /* ================================================================ test hooks */
 
   debugState(): SerializedState {
     return serializeState(this.session.state);
+  }
+
+  /** Problems between the DOM and the model (empty = every card exactly where it belongs). */
+  debugAudit(): string[] {
+    return this.board.audit(this.session.state);
   }
 
   /** Replaces the board with a given state (E2E: near-won positions). */
@@ -809,6 +910,12 @@ export class GameScreen implements InputHost {
     if (!s || (this.game.validateState && !this.game.validateState(s, o))) return false;
     this.input.cancel();
     this.animToken++;
+    this.sequence = null;
+    this.dealing = false;
+    this.celebration?.stop();
+    this.celebration = null;
+    clearCelebration(this.board);
+    this.clearHint();
     this.session = new GameSession(this.game, o, this.session.seed, s, undefined, { counted: s.started });
     this.ver++;
     void this.board.render(s, { animate: false });

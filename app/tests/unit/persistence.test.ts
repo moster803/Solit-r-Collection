@@ -197,6 +197,34 @@ describe('settings', () => {
     expect(klondike.normalizeOptions(s.games.klondike)).toEqual({ draw: 3, passes: 'unlimited', scoring: 'none' });
     expect(saveSettings(kv, s)).toBe(true);
   });
+
+  it('Phase 1b card and appearance options: defaults for old settings, Phase 1a keys carried over', () => {
+    const kv = new Kv(new MemoryStorage());
+    // a Phase 1a settings object (no card options; light/dark was stored as `theme`)
+    kv.set('settings', { v: 1, global: { autoPlay: 'off', theme: 'light', largeIndices: true }, games: {} });
+    const s = loadSettings(kv);
+    expect(s.global).toMatchObject({ theme: 'kiefer', scheme: 'light', largePrint: true, cardLabels: 'de', suitColors: 'two', autoPlay: 'off' });
+    kv.set('settings', { v: 1, global: { theme: 'neon', scheme: 'dark', cardLabels: 'intl', suitColors: 'tournament', largePrint: false, largeIndices: true }, games: {} });
+    expect(loadSettings(kv).global).toMatchObject({ theme: 'kiefer', scheme: 'dark', cardLabels: 'intl', suitColors: 'tournament', largePrint: false });
+    kv.set('settings', { v: 1, global: { cardLabels: 'fr', suitColors: 'rainbow', scheme: 'sepia' }, games: {} });
+    expect(loadSettings(kv).global).toMatchObject({ scheme: 'system', cardLabels: 'de', suitColors: 'two', largePrint: false });
+    expect(defaultSettings().global).toMatchObject({ theme: 'kiefer', scheme: 'system', cardLabels: 'de', largePrint: false, suitColors: 'two' });
+  });
+
+  it('writes Großdruck also as the Phase 1a key, so a rollback (and back) keeps it', () => {
+    const kv = new Kv(new MemoryStorage());
+    const s = defaultSettings();
+    s.global.largePrint = true;
+    saveSettings(kv, s);
+    const raw = JSON.parse(kv.getRaw('settings') ?? '{}') as { global: Record<string, unknown> };
+    expect(raw.global.largeIndices).toBe(true);
+    // Phase 1a rewrites the object without `largePrint`: 1b still finds Großdruck
+    const { largePrint: _drop, ...rest } = raw.global;
+    expect(_drop).toBe(true);
+    kv.set('settings', { v: 1, global: rest, games: {} });
+    expect(loadSettings(kv).global.largePrint).toBe(true);
+    expect(loadSettings(kv)).not.toHaveProperty('global.largeIndices');
+  });
 });
 
 describe('migration runner', () => {

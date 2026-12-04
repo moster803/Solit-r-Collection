@@ -8,7 +8,8 @@
  * 1. Card width = largest width at which `cols` × `rows` of the spec fit the board.
  * 2. Fanned piles that grow to the board edge (`extent: 'fill'`) first compress their
  *    face-down steps, then their face-up steps, down to a minimum face-up overlap that
- *    keeps the corner index readable.
+ *    keeps the corner index readable: max(minUpStep · ch, rank cap height + indexPad px)
+ *    (design.md §2). The preferred face-up step is never smaller than that minimum.
  * 3. Only if even the minimum overlap does not fit are the cards shrunk.
  */
 
@@ -40,15 +41,29 @@ export interface LayoutTuning {
   /** Minimum face-up / face-down step for compressed fans, in card heights (or widths). */
   minUpStep: number;
   minDownStep: number;
+  /** Rank cap height of the card index, in card widths (font size × cap-height ratio). */
+  indexCap: number;
+  /** Clear space (px) a face-up step keeps besides the rank's cap height. */
+  indexPad: number;
 }
 
 export const DEFAULT_TUNING: LayoutTuning = {
   leftHanded: false,
   maxCardWidth: 118,
   minCardWidth: 16,
-  minUpStep: 0.2,
-  minDownStep: 0.07, // > the card back's frame (≈ 0.04 card heights), so a red strip shows
+  minUpStep: 0.26,
+  minDownStep: 0.07, // > the card back's margin (6 % of the width ≈ 0.043 card heights), so the back colour shows
+  indexCap: 0.44 * 0.7, // Barlow Semi Condensed: rank 0.44 · cw, cap height 0.70 em
+  indexPad: 6,
 };
+
+/** Tuning for "Großdruck": rank 0.52 · cw in Atkinson Hyperlegible Next (cap 0.668 em), face-up step ≥ 0.34 · ch. */
+export const LARGE_PRINT_TUNING: Partial<LayoutTuning> = { minUpStep: 0.34, indexCap: 0.52 * 0.668 };
+
+/** Smallest face-up step (in card heights) that keeps the index readable at card width `cw`. */
+export function minFaceUpStep(cw: number, aspect: number, t: LayoutTuning): number {
+  return Math.max(t.minUpStep, (t.indexCap * cw + t.indexPad) / (cw * aspect));
+}
 
 export interface CardPos {
   x: number;
@@ -99,33 +114,45 @@ export function effectiveSpec(spec: LayoutSpec, leftHanded: boolean): LayoutSpec
 const axis = (fan: FanDirection): { dx: number; dy: number } =>
   fan === 'down' ? { dx: 0, dy: 1 } : fan === 'up' ? { dx: 0, dy: -1 } : fan === 'right' ? { dx: 1, dy: 0 } : fan === 'left' ? { dx: -1, dy: 0 } : { dx: 0, dy: 0 };
 
-/** Sum of minimal steps of a fill pile, in card units along its axis. */
-function minSteps(s: GameState, p: PileSpec, cards: CardId[], t: LayoutTuning): number {
-  if (!p.fanStep || p.fan === 'none') return 0;
-  const minUp = Math.min(t.minUpStep, p.fanStep.faceUp);
-  const minDown = Math.min(t.minDownStep, p.fanStep.faceDown);
-  let n = 0;
-  for (let j = 0; j < cards.length - 1; j++) n += s.faceUp[cards[j] as CardId] ? minUp : minDown;
-  return n;
-}
-
-/**
- * Computes the per-card steps (in px) for a fanned pile with `avail` px of room for the
- * offsets (not counting the top card itself).
- */
-function fanSteps(s: GameState, p: PileSpec, cards: CardId[], unit: number, avail: number, t: LayoutTuning): number[] {
-  const steps: number[] = [];
-  if (!p.fanStep || p.fan === 'none' || cards.length < 2) return cards.map(() => 0);
-  const prefUp = p.fanStep.faceUp;
-  const prefDown = p.fanStep.faceDown;
-  const minUp = Math.min(t.minUpStep, prefUp);
-  const minDown = Math.min(t.minDownStep, prefDown);
+function countUpDown(s: GameState, cards: CardId[]): { nUp: number; nDown: number } {
   let nUp = 0;
   let nDown = 0;
   for (let j = 0; j < cards.length - 1; j++) {
     if (s.faceUp[cards[j] as CardId]) nUp++;
     else nDown++;
   }
+  return { nUp, nDown };
+}
+
+/**
+ * Largest card width at which a 'fill' pile fits with its minimum steps. The minimum
+ * face-up step is max(a · ch, b · cw + pad), so both linear constraints must hold.
+ */
+function maxWidthForFill(s: GameState, p: PileSpec, cards: CardId[], room: number, aspect: number, t: LayoutTuning): number {
+  if (!p.fanStep || p.fan === 'none') return Infinity;
+  const { nUp, nDown } = countUpDown(s, cards);
+  const minDown = Math.min(t.minDownStep, p.fanStep.faceDown);
+  if (p.fan === 'down') {
+    const base = aspect * (p.at.row + 1 + nDown * minDown);
+    const byRatio = room / (base + nUp * aspect * t.minUpStep);
+    const byIndex = nUp ? (room - nUp * t.indexPad) / (base + nUp * t.indexCap) : Infinity;
+    return Math.min(byRatio, byIndex);
+  }
+  if (p.fan === 'right') return room / (p.at.col + 1 + nDown * minDown + nUp * t.minUpStep);
+  return Infinity;
+}
+
+/**
+ * Computes the per-card steps (in px) for a fanned pile with `avail` px of room for the
+ * offsets (not counting the top card itself).
+ */
+function fanSteps(s: GameState, p: PileSpec, cards: CardId[], unit: number, avail: number, minUp: number, t: LayoutTuning): number[] {
+  const steps: number[] = [];
+  if (!p.fanStep || p.fan === 'none' || cards.length < 2) return cards.map(() => 0);
+  const prefUp = Math.max(p.fanStep.faceUp, minUp);
+  const prefDown = p.fanStep.faceDown;
+  const minDown = Math.min(t.minDownStep, prefDown);
+  const { nUp, nDown } = countUpDown(s, cards);
   const room = avail / unit;
   let up = prefUp;
   let down = prefDown;
@@ -156,12 +183,11 @@ export function computeLayout(specIn: LayoutSpec, s: GameState, vp: Viewport, tu
   for (const p of spec.piles) {
     if (p.extent !== 'fill' || p.fan === 'none') continue;
     const cards = s.piles[p.id] ?? [];
-    const need = minSteps(s, p, cards, t);
-    if (p.fan === 'down') cw = Math.min(cw, H / (aspect * (p.at.row + 1 + need)));
-    else if (p.fan === 'right') cw = Math.min(cw, W / (p.at.col + 1 + need));
+    cw = Math.min(cw, maxWidthForFill(s, p, cards, p.fan === 'right' ? W : H, aspect, t));
   }
   cw = Math.max(t.minCardWidth, cw);
   const ch = cw * aspect;
+  const minUpV = minFaceUpStep(cw, aspect, t);
   const gap = cw * 0.12;
   const x0 = vp.padX + (W - spec.cols * cw) / 2;
   const y0 = vp.padTop;
@@ -183,7 +209,7 @@ export function computeLayout(specIn: LayoutSpec, s: GameState, vp: Viewport, tu
       steps = cards.map(() => 0);
     } else if (p.extent === 'fill') {
       const avail = dy > 0 ? bottom - by - ch : dy < 0 ? by - vp.padTop : dx > 0 ? right - bx - cw : bx - vp.padX;
-      steps = fanSteps(s, p, cards, unit, Math.max(0, avail), t);
+      steps = fanSteps(s, p, cards, unit, Math.max(0, avail), dy ? minUpV : t.minUpStep, t);
     } else {
       // fixed extent, optionally only the top `fanLimit` cards spread (draw-3 waste)
       const limit = p.fanLimit ?? cards.length;
@@ -228,7 +254,7 @@ export function computeLayout(specIn: LayoutSpec, s: GameState, vp: Viewport, tu
     cw,
     ch,
     gap,
-    radius: Math.max(3, cw * 0.08),
+    radius: Math.max(3, cw * 0.07),
     piles,
     cards: cardsOut,
   };
@@ -243,6 +269,24 @@ export interface Hit {
 }
 
 const inside = (r: Rect, x: number, y: number): boolean => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+
+/**
+ * Cards lying exactly under the card two above them (stock, foundations, the hidden part
+ * of the waste): their resting shadows would add up to a dark halo, so the view hides
+ * them. Every pile keeps the shadow on its top two cards.
+ */
+export function buriedCards(L: BoardLayout, s: GameState): Set<CardId> {
+  const out = new Set<CardId>();
+  for (const [id, g] of L.piles) {
+    const cards = s.piles[id] ?? [];
+    for (let i = 0; i + 2 < cards.length; i++) {
+      const a = g.cards[i];
+      const b = g.cards[i + 2];
+      if (a && b && Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5) out.add(cards[i] as CardId);
+    }
+  }
+  return out;
+}
 
 /**
  * What is under (x, y)? Uses pile rectangles, not DOM targets, so cards that are still
@@ -301,4 +345,65 @@ export function dropTarget(L: BoardLayout, candidates: readonly PileId[], rect: 
     }
   }
   return best;
+}
+
+/* ------------------------------------------------------------------ magnet */
+
+/**
+ * Where a card dropped on `pile` would come to rest (approximately: the next fan step
+ * after the top card, the slot for an empty or stacked pile). Used for the drag magnet
+ * and the hint ghost.
+ */
+export function landingRect(L: BoardLayout, pile: PileId): Rect | null {
+  const g = L.piles.get(pile);
+  if (!g) return null;
+  const n = g.cards.length;
+  const top = g.cards[n - 1];
+  if (!top) return { ...g.slot };
+  const { dx, dy } = axis(g.spec.fan);
+  if (!dx && !dy) return { x: top.x, y: top.y, w: L.cw, h: L.ch };
+  const unit = dy ? L.ch : L.cw;
+  const pref = (g.spec.fanStep?.faceUp ?? 0) * unit;
+  const prev = g.cards[n - 2];
+  const last = prev ? Math.abs(dy ? top.y - prev.y : top.x - prev.x) : 0;
+  // compressed fans: the last step is the best guess, but a card never lands closer than half a step
+  const step = last > 0 ? Math.min(pref || last, Math.max(last, pref * 0.5)) : pref;
+  return { x: top.x + dx * step, y: top.y + dy * step, w: L.cw, h: L.ch };
+}
+
+export interface MagnetResult {
+  pile: PileId | null;
+  /** True if the choice came from the magnet radius (snap), false for plain overlap. */
+  locked: boolean;
+}
+
+/**
+ * Best drop target for a dragged card at `rect` (design.md §3 "Magnet"): if the card
+ * centre is within `radius · cw` of a valid target's landing spot (or of its top card),
+ * the nearest one wins and stays locked while the centre is within 1.25 × the radius
+ * (hysteresis against flicker between neighbours). Otherwise the overlap rule decides.
+ */
+export function magnetTarget(L: BoardLayout, candidates: readonly PileId[], rect: Rect, prev: PileId | null = null, radius = 0.45): MagnetResult {
+  const cx = rect.x + rect.w / 2;
+  const cy = rect.y + rect.h / 2;
+  const r = radius * L.cw;
+  let best: PileId | null = null;
+  let bestD = Infinity;
+  let prevD = Infinity;
+  for (const id of candidates) {
+    const land = landingRect(L, id);
+    if (!land) continue;
+    let d = Math.hypot(land.x + land.w / 2 - cx, land.y + land.h / 2 - cy);
+    const g = L.piles.get(id);
+    const top = g?.cards[g.cards.length - 1];
+    if (top) d = Math.min(d, Math.hypot(top.x + L.cw / 2 - cx, top.y + L.ch / 2 - cy));
+    if (id === prev) prevD = d;
+    if (d < bestD) {
+      bestD = d;
+      best = id;
+    }
+  }
+  if (prev !== null && prevD <= r * 1.25 && candidates.includes(prev)) return { pile: prev, locked: true };
+  if (best !== null && bestD <= r) return { pile: best, locked: true };
+  return { pile: dropTarget(L, candidates, rect, cx, cy), locked: false };
 }

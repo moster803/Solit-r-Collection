@@ -1,0 +1,34 @@
+<!-- App icon "Solitär Kollektion" (own design, Kiefer palette): a "Ringe" card back behind an
+     ace of spades with the Barlow Semi Condensed "A" (glyph outline, SIL OFL 1.1) and a brass ring.
+     Rendered to PNG by render-icons.mjs. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="30%" r="80%">
+      <stop offset="0" stop-color="#22664F"/>
+      <stop offset=".55" stop-color="#15413A" stop-opacity="1"/>
+      <stop offset="1" stop-color="#0B2A22"/>
+    </radialGradient>
+    <filter id="sh" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000" flood-opacity=".38"/>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect x="10" y="10" width="492" height="492" rx="104" fill="none" stroke="#E8B65A" stroke-opacity=".35" stroke-width="3"/>
+  <g transform="translate(0 -6)">
+  <g id="art">
+    <g transform="translate(196 252) rotate(-13) translate(-100 -140)" filter="url(#sh)">
+      <rect width="200" height="280" rx="14" fill="#F7F4EC"/>
+      <rect x="12" y="14" width="176" height="252" rx="10" fill="#9C3B2E"/>
+      <g fill="none" stroke="#F1D9B5"><rect x="20.0" y="22.0" width="160.0" height="236.0" rx="14" stroke-opacity="0.95" stroke-width="2.8"/><rect x="32.4" y="34.4" width="135.2" height="211.2" rx="12" stroke-opacity="0.57" stroke-width="1.8"/><rect x="44.8" y="46.8" width="110.4" height="186.4" rx="10" stroke-opacity="0.52" stroke-width="1.8"/><rect x="57.2" y="59.2" width="85.6" height="161.6" rx="8" stroke-opacity="0.47" stroke-width="1.8"/><rect x="69.6" y="71.6" width="60.8" height="136.8" rx="6" stroke-opacity="0.42" stroke-width="1.8"/><rect x="82.0" y="84.0" width="36.0" height="112.0" rx="4" stroke-opacity="0.37" stroke-width="1.8"/></g>
+    </g>
+    <g transform="translate(306 262) rotate(8) translate(-100 -140)" filter="url(#sh)">
+      <rect width="200" height="280" rx="14" fill="#F7F4EC"/>
+      <path transform="translate(14 8) scale(.088)" d="M409 690 386 592Q385 588 381 588H194Q190 588 189 592L166 690Q163 700 153 700H32Q19 700 22 687L202 10Q205 0 216 0H361Q372 0 375 10L555 687L556 691Q556 700 545 700H423Q412 700 409 690ZM221 479H353Q355 479 357.0 477.5Q359 476 358 473L289 183Q288 179 286.0 179.0Q284 179 283 183L216 473Q215 476 217.0 477.5Q219 479 221 479Z" fill="#17191C"/>
+      <path transform="translate(136 6) scale(.52)" d="M50 4C38 24 10 38 10 61c0 13 10 21 21 21 7 0 12-3 15-8-1 9-4 15-11 22h30c-7-7-10-13-11-22 3 5 8 8 15 8 11 0 21-8 21-21C90 38 62 24 50 4z" fill="#17191C"/>
+      <circle cx="100" cy="178" r="74" fill="none" stroke="#C9963A" stroke-width="4"/>
+      <circle cx="100" cy="178" r="64" fill="none" stroke="#17191C" stroke-opacity=".35" stroke-width="2"/>
+      <path transform="translate(54 132) scale(.92)" d="M50 4C38 24 10 38 10 61c0 13 10 21 21 21 7 0 12-3 15-8-1 9-4 15-11 22h30c-7-7-10-13-11-22 3 5 8 8 15 8 11 0 21-8 21-21C90 38 62 24 50 4z" fill="#17191C"/>
+    </g>
+  </g>
+  </g>
+</svg>

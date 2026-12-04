@@ -7,9 +7,16 @@
  *   closes the top dialog instead of leaving the page. Closing a dialog by a button pops
  *   that entry again (history.back), and `close()` resolves once that happened, so a
  *   following navigation never races with it.
+ * - Motion (design.md §3): bottom sheets slide up (280 ms --ease-io) over a fading
+ *   backdrop (CSS, keyed on <html data-motion>); closing slides a visual copy down while
+ *   the real dialog is already gone (so input and history never wait for an animation).
+ *   Swipe down on a bottom sheet closes it (> 0.5 px/ms or > 30 % of its height).
+ *   Reduced motion: 150 ms fades; off: nothing.
  */
 
 import { h } from '../dom';
+import { EASE, MOTION, sheetShouldClose } from '../../render/motion';
+import { motionLevel } from '../motion';
 import { refreshToastHost } from './toast';
 
 export interface DialogAction {
@@ -213,7 +220,136 @@ export class Dialogs {
       });
     }
     (entry as { el: HTMLElement }).el = root;
+    if (opts.kind !== 'center' && opts.dismissible !== false) this.bindSwipe(entry, root);
     return entry;
+  }
+
+  /**
+   * Swipe down to close a bottom sheet (touch only; scrolling content scrolls first).
+   * Uses touch events so that the pull can cancel the browser's own pan at the top.
+   */
+  private bindSwipe(entry: Entry, root: HTMLElement): void {
+    let y0 = 0;
+    let x0 = 0;
+    let dy = 0;
+    let height = 1;
+    let state: 'idle' | 'maybe' | 'pull' | 'off' = 'idle';
+    let samples: { t: number; y: number }[] = [];
+    let swallowClick = false;
+    root.addEventListener(
+      'touchstart',
+      (e) => {
+        if (e.touches.length !== 1 || entry.closed) {
+          state = 'off';
+          return;
+        }
+        const t = e.touches[0] as Touch;
+        y0 = t.clientY;
+        x0 = t.clientX;
+        dy = 0;
+        samples = [{ t: e.timeStamp, y: t.clientY }];
+        state = root.scrollTop <= 0 ? 'maybe' : 'off';
+        if (state === 'maybe') height = root.getBoundingClientRect().height || 1;
+      },
+      { passive: true },
+    );
+    root.addEventListener(
+      'touchmove',
+      (e) => {
+        if (state === 'idle' || state === 'off') return;
+        const t = e.touches[0] as Touch;
+        const ddy = t.clientY - y0;
+        const ddx = t.clientX - x0;
+        if (state === 'maybe') {
+          if (Math.abs(ddy) < 8 && Math.abs(ddx) < 8) return;
+          state = ddy > 0 && ddy > Math.abs(ddx) && root.scrollTop <= 0 ? 'pull' : 'off';
+          if (state !== 'pull') return;
+        }
+        if (e.cancelable) e.preventDefault();
+        dy = Math.max(0, ddy);
+        samples.push({ t: e.timeStamp, y: t.clientY });
+        if (samples.length > 6) samples.shift();
+        root.style.transform = `translateY(${dy}px)`;
+      },
+      { passive: false },
+    );
+    const end = (e: TouchEvent): void => {
+      if (state !== 'pull') {
+        state = 'idle';
+        return;
+      }
+      state = 'idle';
+      swallowClick = true;
+      setTimeout(() => (swallowClick = false), 350);
+      const a = samples[0];
+      const b = samples[samples.length - 1];
+      const v = a && b && b.t > a.t ? (b.y - a.y) / (b.t - a.t) : 0;
+      if (e.type === 'touchend' && sheetShouldClose(dy, v, height)) {
+        this.exitFrom = dy;
+        void this.close(entry);
+        return;
+      }
+      root.style.transform = '';
+      if (motionLevel() === 'normal' && dy > 0) root.animate([{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0px)' }], { duration: MOTION.returnMs, easing: EASE.spring });
+    };
+    root.addEventListener('touchend', end);
+    root.addEventListener('touchcancel', end);
+    // a pull must not end as a tap on a button under the finger
+    root.addEventListener(
+      'click',
+      (e) => {
+        if (!swallowClick) return;
+        e.stopPropagation();
+        e.preventDefault();
+      },
+      true,
+    );
+  }
+
+  /** Offset the sheet had when a swipe closed it (the exit continues from there). */
+  private exitFrom = 0;
+
+  /**
+   * Closing animation on a visual copy (the real dialog is removed at once): bottom sheets
+   * slide down over a fading backdrop, centred dialogs fade; reduced motion: 150 ms fade.
+   */
+  private animateOut(e: Entry): void {
+    const from = this.exitFrom;
+    this.exitFrom = 0;
+    const level = motionLevel();
+    if (level === 'off' || !e.el.isConnected || typeof e.el.animate !== 'function') return;
+    const r = e.el.getBoundingClientRect();
+    if (!r.height) return;
+    const center = e.opts.kind === 'center';
+    const copy = e.el.firstElementChild?.cloneNode(true) as HTMLElement | null;
+    if (!copy) return;
+    // the copy is decoration only: no ids, no test hooks, no live regions, not focusable
+    for (const n of [copy, ...copy.querySelectorAll<HTMLElement>('*')]) {
+      n.removeAttribute('id');
+      for (const a of [...n.attributes]) if (a.name.startsWith('data-') || a.name.startsWith('aria-')) n.removeAttribute(a.name);
+    }
+    for (const t of copy.querySelectorAll('.toasts')) t.remove();
+    const ghost = h('div', { class: 'sheet-exit' + (center ? ' center' : ''), 'aria-hidden': 'true', inert: true }, copy);
+    Object.assign(ghost.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+    const scrim = h('div', { class: 'sheet-scrim sheet-exit-scrim', 'aria-hidden': 'true' });
+    document.body.append(scrim, ghost);
+    ghost.scrollTop = e.el.scrollTop;
+    const reduced = level === 'reduced';
+    const duration = reduced ? MOTION.reducedSheet : MOTION.sheetOut;
+    const frames: Keyframe[] = reduced
+      ? [{ opacity: 1 }, { opacity: 0 }]
+      : center
+        ? [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(0.97)' }]
+        : [{ transform: `translateY(${from}px)` }, { transform: 'translateY(100%)' }];
+    const a = ghost.animate(frames, { duration, easing: EASE.io, fill: 'forwards' });
+    scrim.animate([{ opacity: 1 }, { opacity: 0 }], { duration, easing: 'linear', fill: 'forwards' });
+    const done = (): void => {
+      ghost.remove();
+      scrim.remove();
+    };
+    a.finished.then(done, done);
+    // safety net: never leave a copy behind
+    setTimeout(done, duration + 400);
   }
 
   private show(e: Entry): void {
@@ -223,11 +359,16 @@ export class Dialogs {
     refreshToastHost();
     const focus = e.el.querySelector<HTMLElement>('button.pri') ?? e.el.querySelector<HTMLElement>('button');
     focus?.focus({ preventScroll: true });
+    // showModal() focused (and scrolled to) the first focusable element, e.g. a <summary>
+    // halfway down "Über & Lizenzen": every sheet opens at its top.
+    e.el.scrollTop = 0;
   }
 
   private teardown(e: Entry, notify: boolean): void {
     if (e.closed) return;
     e.closed = true;
+    // replace() swaps content in place: no exit animation then
+    if (notify) this.animateOut(e);
     if (e.native) {
       try {
         (e.el as HTMLDialogElement).close();

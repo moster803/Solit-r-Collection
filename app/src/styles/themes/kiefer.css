@@ -1,0 +1,78 @@
+/*
+ * Theme "Kiefer" (pine): deep pine table, brass accent, warm paper cards.
+ * Light variant "Salbei" (sage). Values from docs/analyse/design.md §1 A.
+ *
+ * A theme file sets ONLY the colour tokens listed in src/styles/tokens.css, for both
+ * schemes. Contrast pairs are checked by tests/unit/theme-contrast.test.ts, which reads
+ * this file: keep the checked tokens as plain #rrggbb values.
+ */
+:root[data-theme='kiefer'][data-scheme='dark'] {
+  color-scheme: dark;
+  --chrome: #0e3328;
+  --table-c: #1e5a4a;
+  --table-e: #0b2a22;
+  --table-text: #e9f1ec;
+  --table-muted: #c2d5cc;
+  --table-line: #8fb8a6;
+  --surface: #15201c;
+  --surface-2: #1d2b26;
+  --surface-line: #34463f;
+  --text: #e9f1ec;
+  --muted: #9fb5ab;
+  --accent: #e8b65a;
+  --on-accent: #1e1606;
+  --table-accent: #e8b65a;
+  --select: #8fd3ff;
+  --nope: #ff9b8a;
+  --face: #f7f4ec;
+  --face-edge: rgba(0, 0, 0, 0.16);
+  --ink-black: #17191c;
+  --ink-red: #c21e32;
+  --ink-blue: #1d5fc9;
+  --ink-green: #18703d;
+  --ink-amber: #985400;
+  --back-1: #9c3b2e;
+  --back-2: #f1d9b5;
+  --court-accent: #d4a13f;
+  --court-panel: #f3ead6;
+  --shadow-rgb: 0, 0, 0;
+  --noise-opacity: 0.05;
+  --vignette: rgba(0, 0, 0, 0.32);
+  --scrim: rgba(3, 12, 9, 0.58);
+}
+
+:root[data-theme='kiefer'][data-scheme='light'] {
+  color-scheme: light;
+  --chrome: #a9c8b8;
+  --table-c: #b9d3c5;
+  --table-e: #8db3a0;
+  --table-text: #14231d;
+  --table-muted: #2c3d36;
+  --table-line: #3a5a4b;
+  --surface: #f5f8f6;
+  --surface-2: #e8efeb;
+  --surface-line: #c9d6cf;
+  --text: #14231d;
+  --muted: #4d6157;
+  --accent: #2e7d5b;
+  --on-accent: #ffffff;
+  --table-accent: #17533a;
+  --select: #1b48a0;
+  --nope: #9b1c1c;
+  --face: #ffffff;
+  --face-edge: #c9d6cf;
+  --face-edge-w: 1px; /* white cards on a light table need a real edge */
+  --ink-black: #17191c;
+  --ink-red: #c21e32;
+  --ink-blue: #1d5fc9;
+  --ink-green: #18703d;
+  --ink-amber: #985400;
+  --back-1: #9c3b2e;
+  --back-2: #f1d9b5;
+  --court-accent: #d4a13f;
+  --court-panel: #f6efdf;
+  --shadow-rgb: 18, 52, 40;
+  --noise-opacity: 0.035;
+  --vignette: rgba(20, 60, 45, 0.18);
+  --scrim: rgba(12, 30, 24, 0.42);
+}

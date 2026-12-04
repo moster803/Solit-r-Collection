@@ -4,23 +4,34 @@
  * - Hit-testing is geometric (layout-engine `hitTest`), never by DOM target, so cards
  *   that are still flying can't be grabbed by accident.
  * - Only one pointer at a time: a second finger is ignored and does NOT abort the drag.
- * - The dragged run is lifted slightly above a touching finger so it stays visible.
+ * - A movable card lifts at once on pointer down (scale + shadow, design.md §3), before
+ *   the drag threshold; the run follows the finger via BoardView's rAF loop, raised
+ *   slightly above a touching finger so it stays visible.
+ * - Target preview + magnet: every drag frame picks the best valid target
+ *   (`magnetTarget`: snap within 0.45·cw, else overlap) and outlines it; the drop uses
+ *   the same choice.
+ * - Any press while the deal animation runs only skips it to the end state.
  * - Double safety against state changes during a drag: the host calls `cancel()` on
  *   every external change (buttons, keys, dialogs, resize, visibility), and at drop
  *   time the version and the cards under the finger are checked again.
  * - A press on the stock only draws when the finger is lifted over the stock.
+ * - A "slipped tap" (the finger moved just past the drag threshold, less than
+ *   max(12 px, 0.3·cw) and within 250 ms, and the drop found no target) still counts as a tap.
  */
 
 import type { CardId } from '../engine/card';
 import type { GameState, PileId } from '../engine/state';
-import { dropTarget, hitTest, type BoardLayout, type Rect } from '../render/layout-engine';
+import { hitTest, magnetTarget, type BoardLayout, type Rect } from '../render/layout-engine';
 import type { BoardView } from '../render/board-view';
 
 export interface InputHost {
   /** False while a dialog is open, the game is won, etc. */
   canInteract(): boolean;
-  /** Called at the start of every press: finish running animations. */
-  settle(): void;
+  /**
+   * Called at the start of every press: finish running animations. Returns true if the
+   * press only skipped an intro animation (the deal) and must do nothing else.
+   */
+  settle(): boolean;
   state(): GameState;
   /** Incremented on every state change. */
   version(): number;
@@ -52,17 +63,25 @@ interface Press {
   dragging: boolean;
   dx: number;
   dy: number;
-  lift: number;
-  t0: number;
+  /** Cards were lifted at pointer down. */
+  lifted: boolean;
   targets: PileId[];
   hot: PileId | null;
+  /** performance.now() at pointer down. */
+  t0: number;
 }
+
+/** A drag shorter than max(SLIP_PX, SLIP_CW card widths) and quicker than SLIP_MS that hits no target is a tap. */
+const SLIP_PX = 12;
+const SLIP_CW = 0.3;
+const SLIP_MS = 250;
 
 const isStockLike = (L: BoardLayout, pile: PileId): boolean => L.piles.get(pile)?.spec.kind === 'stock';
 
 export class BoardInput {
   private press: Press | null = null;
-  private raf = 0;
+  /** Board position in the viewport, read once per press (no layout reads while dragging). */
+  private origin = { x: 0, y: 0 };
 
   constructor(
     private readonly board: BoardView,
@@ -90,18 +109,16 @@ export class BoardInput {
     const p = this.press;
     if (!p) return;
     this.press = null;
-    cancelAnimationFrame(this.raf);
     try {
       this.board.el.releasePointerCapture(p.id);
     } catch {
       /* ignore */
     }
-    if (p.dragging) this.endDrag(false);
+    if (p.lifted) this.endDrag(false);
   }
 
   private local(e: PointerEvent): { x: number; y: number } {
-    const r = this.board.el.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
+    return { x: e.clientX - this.origin.x, y: e.clientY - this.origin.y };
   }
 
   private onDown = (e: PointerEvent): void => {
@@ -109,9 +126,11 @@ export class BoardInput {
     if (e.button > 0 || !e.isPrimary) return;
     if ((e.target as Element | null)?.closest?.('button')) return;
     if (!this.host.canInteract()) return;
-    this.host.settle();
+    if (this.host.settle()) return; // the press skipped the deal animation
     const L = this.board.layout;
     if (!L) return;
+    const r = this.board.el.getBoundingClientRect();
+    this.origin = { x: r.left, y: r.top };
     const { x, y } = this.local(e);
     const s = this.host.state();
     const hit = hitTest(L, s, x, y);
@@ -134,15 +153,20 @@ export class BoardInput {
       dragging: false,
       dx: 0,
       dy: 0,
-      lift: 0,
-      t0: 0,
+      lifted: false,
       targets: [],
       hot: null,
+      t0: performance.now(),
     };
     try {
       this.board.el.setPointerCapture(e.pointerId);
     } catch {
       /* ignore */
+    }
+    if (pickable) {
+      // lift at once, without waiting for the drag threshold
+      this.board.beginDrag(cards);
+      this.press.lifted = true;
     }
   };
 
@@ -153,7 +177,7 @@ export class BoardInput {
     p.dx = x - p.x0;
     p.dy = y - p.y0;
     if (!p.dragging) {
-      const th = p.type === 'mouse' ? 6 : 9;
+      const th = p.type === 'mouse' ? 6 : 8;
       if (!p.pickable || p.dx * p.dx + p.dy * p.dy < th * th) return;
       if (p.version !== this.host.version()) {
         this.cancel();
@@ -161,45 +185,34 @@ export class BoardInput {
       }
       this.startDrag(p);
     }
-    cancelAnimationFrame(this.raf);
-    this.raf = requestAnimationFrame(() => this.frame());
+    this.board.dragTo(p.dx, p.dy);
   };
 
   private startDrag(p: Press): void {
     const L = this.board.layout;
     if (!L || p.pile === null) return;
     p.dragging = true;
-    p.t0 = performance.now();
-    p.lift = p.type === 'touch' || p.type === 'pen' ? Math.min(L.ch * 0.32, 30) : 0;
     this.host.dragStarted();
+    if (!p.lifted) {
+      this.board.beginDrag(p.cards);
+      p.lifted = true;
+    }
+    this.board.setDragLift(p.type === 'touch' || p.type === 'pen' ? Math.min(L.ch * 0.32, 30) : 0);
     p.targets = this.host.targets(p.pile, p.index);
     this.markTargets(p.targets, null);
+    this.board.onDragFrame((r) => this.preview(r));
   }
 
-  private dragRect(p: Press, L: BoardLayout): Rect | null {
-    const c = p.cards[0];
-    const pos = c === undefined ? undefined : L.cards[c];
-    if (!pos) return null;
-    const lift = p.lift * Math.min(1, (performance.now() - p.t0) / 90);
-    return { x: pos.x + p.dx, y: pos.y + p.dy - lift, w: L.cw, h: L.ch };
-  }
-
-  private frame(): void {
+  /** Target preview, once per drag frame: best valid target (magnet first). */
+  private preview(r: Rect): void {
     const p = this.press;
     const L = this.board.layout;
     if (!p || !p.dragging || !L) return;
-    const r = this.dragRect(p, L);
-    if (!r) return;
-    const c0 = p.cards[0] as CardId;
-    const base = L.cards[c0] as { x: number; y: number };
-    this.board.drag(p.cards, r.x - base.x, r.y - base.y);
-    const hot = dropTarget(L, p.targets, r, r.x + r.w / 2, r.y + r.h / 2);
+    const hot = magnetTarget(L, p.targets, r, p.hot).pile;
     if (hot !== p.hot) {
       p.hot = hot;
       this.markTargets(p.targets, hot);
     }
-    // keep easing the lift in
-    if (performance.now() - p.t0 < 100) this.raf = requestAnimationFrame(() => this.frame());
   }
 
   private markTargets(targets: PileId[], hot: PileId | null): void {
@@ -218,7 +231,6 @@ export class BoardInput {
     const p = this.press;
     if (!p || e.pointerId !== p.id) return;
     this.press = null;
-    cancelAnimationFrame(this.raf);
     try {
       this.board.el.releasePointerCapture(p.id);
     } catch {
@@ -229,6 +241,14 @@ export class BoardInput {
       return;
     }
     // a tap
+    if (p.lifted) this.board.endDrag();
+    const before = this.host.version();
+    this.tapped(p, e);
+    // nothing happened (invalid tap, selection): the lifted cards settle back
+    if (p.lifted && this.host.version() === before) this.host.returnCards();
+  };
+
+  private tapped(p: Press, e: PointerEvent): void {
     if (p.version !== this.host.version() || !this.host.canInteract()) return;
     const L = this.board.layout;
     if (!L) return;
@@ -243,18 +263,15 @@ export class BoardInput {
       if (!g || x < g.hit.x || x > g.hit.x + g.hit.w || y < g.hit.y || y > g.hit.y + g.hit.h) return;
     }
     this.host.tap(p.pile, p.index);
-  };
+  }
 
   private frameFinal(p: Press, e: PointerEvent): void {
     const L = this.board.layout;
     const { x, y } = this.local(e);
-    p.dx = x - p.x0;
-    p.dy = y - p.y0;
+    this.board.dragTo(x - p.x0, y - p.y0);
     let to: PileId | null = null;
-    if (L) {
-      const r = this.dragRect(p, L);
-      if (r) to = dropTarget(L, p.targets, r, r.x + r.w / 2, r.y + r.h / 2);
-    }
+    const r = this.board.dragRect();
+    if (L && r) to = magnetTarget(L, p.targets, r, p.hot).pile;
     // second safety net: is the grabbed run still exactly where it was?
     const s = this.host.state();
     const pile = p.pile !== null ? (s.piles[p.pile] ?? []) : [];
@@ -264,7 +281,22 @@ export class BoardInput {
       pile.length - p.index === p.cards.length &&
       p.cards.every((c, j) => pile[p.index + j] === c) &&
       this.host.canInteract();
+    this.board.endDrag();
+    if (to === null && same && L && this.slipped(p, x, y)) {
+      // a sloppy tap: behave exactly like a tap (play the tap move, or select / shake)
+      this.board.clearMarks('target', 'target-hot');
+      const before = this.host.version();
+      this.tapped(p, e);
+      if (this.host.version() === before) this.host.returnCards();
+      return;
+    }
     this.endDrag(same && to !== null && this.host.drop(p.pile as PileId, p.index, to));
+  }
+
+  private slipped(p: Press, x: number, y: number): boolean {
+    const L = this.board.layout;
+    if (!L) return false;
+    return Math.hypot(x - p.x0, y - p.y0) < Math.max(SLIP_PX, SLIP_CW * L.cw) && performance.now() - p.t0 < SLIP_MS;
   }
 
   private endDrag(played: boolean): void {

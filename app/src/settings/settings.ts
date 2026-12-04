@@ -19,13 +19,29 @@ export interface GlobalSettings {
   /** Single tap moves a card to its best target (else: tap to select, tap the target). */
   tapToMove: boolean;
   leftHanded: boolean;
-  animation: 'normal' | 'fast' | 'off';
+  /** Settings → Animationen: Normal / Reduziert / Aus (design.md §3). */
+  animation: AnimationChoice;
   sound: boolean;
   haptics: boolean;
   showTimer: boolean;
-  theme: 'system' | 'light' | 'dark';
-  largeIndices: boolean;
+  /** Visual theme (registry: src/app/theme.ts). Only 'kiefer' exists so far. */
+  theme: ThemeId;
+  /** Light/dark: follow the system (default) or fixed. */
+  scheme: ColorScheme;
+  /** Card index letters: German A/B/D/K or international A/J/Q/K. */
+  cardLabels: CardLabels;
+  /** "Großdruck": bigger, bolder indices, no centre pip, more face-up overlap. */
+  largePrint: boolean;
+  /** Suit colours: classic 2 colours or one of the 4-colour presets. */
+  suitColors: SuitColors;
 }
+
+export const THEME_IDS = ['kiefer'] as const;
+export type ThemeId = (typeof THEME_IDS)[number];
+export type ColorScheme = 'system' | 'light' | 'dark';
+export type AnimationChoice = 'normal' | 'reduced' | 'off';
+export type CardLabels = 'de' | 'intl';
+export type SuitColors = 'two' | 'international' | 'tournament';
 
 export interface Settings {
   v: 1;
@@ -42,8 +58,11 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
   sound: false,
   haptics: true,
   showTimer: true,
-  theme: 'system',
-  largeIndices: false,
+  theme: 'kiefer',
+  scheme: 'system',
+  cardLabels: 'de',
+  largePrint: false,
+  suitColors: 'two',
 };
 
 export function defaultSettings(): Settings {
@@ -55,6 +74,8 @@ const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object
 function pick<T>(value: unknown, allowed: readonly T[], fallback: T): T {
   return allowed.includes(value as T) ? (value as T) : fallback;
 }
+
+const SCHEMES = ['system', 'light', 'dark'] as const;
 
 export function validateSettings(raw: unknown): Settings | null {
   if (!isObj(raw) || raw.v !== 1) return null;
@@ -68,12 +89,18 @@ export function validateSettings(raw: unknown): Settings | null {
       autoComplete: bool('autoComplete'),
       tapToMove: bool('tapToMove'),
       leftHanded: bool('leftHanded'),
-      animation: pick(g.animation, ['normal', 'fast', 'off'] as const, d.animation),
+      // Phase 1a had an unused 'fast' value (never offered in the UI): it becomes 'normal'.
+      animation: pick(g.animation, ['normal', 'reduced', 'off'] as const, d.animation),
       sound: bool('sound'),
       haptics: bool('haptics'),
       showTimer: bool('showTimer'),
-      theme: pick(g.theme, ['system', 'light', 'dark'] as const, d.theme),
-      largeIndices: bool('largeIndices'),
+      theme: pick(g.theme, THEME_IDS, d.theme),
+      // Phase 1a stored the light/dark choice as `theme` ('system'|'light'|'dark').
+      scheme: pick(g.scheme, SCHEMES, pick(g.theme, SCHEMES, d.scheme)),
+      cardLabels: pick(g.cardLabels, ['de', 'intl'] as const, d.cardLabels),
+      // Phase 1a had an unused `largeIndices` flag; it means the same.
+      largePrint: typeof g.largePrint === 'boolean' ? g.largePrint : typeof g.largeIndices === 'boolean' ? g.largeIndices : d.largePrint,
+      suitColors: pick(g.suitColors, ['two', 'international', 'tournament'] as const, d.suitColors),
     },
     games: {},
   };
@@ -87,5 +114,7 @@ export function loadSettings(kv: Kv): Settings {
 }
 
 export function saveSettings(kv: Kv, s: Settings): boolean {
-  return kv.set(SETTINGS_KEY, s);
+  // Rollback help: Phase 1a only knows `largeIndices` (and rebuilds the object on its first
+  // save, dropping `largePrint`), so Großdruck is also written under the old name.
+  return kv.set(SETTINGS_KEY, { ...s, global: { ...s.global, largeIndices: s.global.largePrint } });
 }

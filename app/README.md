@@ -1,13 +1,18 @@
-# Solitär-Sammlung – new app (Phase 1a)
+# Solitär Kollektion – new app (Phase 1a + 1b visual layer)
 
 Strict TypeScript + Vite, no UI framework, zero runtime dependencies.
 Design docs: `../docs/analyse/architektur.md` (architecture) and `../docs/analyse/kritik-am-plan.md` (review).
 
 Status: **step 2 done**: engine, Klondike rules, persistence and migration (step 1), plus the app shell,
-board renderer, input, dialogs, settings, stats, PWA and E2E tests (step 2), in the look of the current app.
+board renderer, input, dialogs, settings, stats, PWA and E2E tests (step 2). Phase 1b part 1 (visual layer):
+theme system with "Kiefer" (dark) / "Salbei" (light), new card faces and back, self-hosted OFL fonts,
+card options (Beschriftung, Großdruck, 4 Farben), "Über & Lizenzen", new name and icon. Phase 1b part 2 (motion,
+design.md §3 without sound, haptics and "Tempo"): motion tokens, Settings → Animationen (Normal / Reduziert / Aus),
+lift/tilt/magnet drag, deal in dealing order, scaleX flips, foundation pulse + ripple, hint ghost, own win rosette,
+sheet slide + swipe-to-close, screen fade.
 This build is the `/next/` beta (`APP_CHANNEL=next`, the default): storage prefix `solitaire-beta/`,
-manifest name "Solitär (Test)" with its own `id`, and cache names `solitaire-next-*`. `APP_CHANNEL=stable npm run build`
-builds the real app identity (`solitaire/`, "Solitär-Sammlung").
+manifest name "Solitär Kollektion (Test)" (short "Solitär Test") with its own `id`, and cache names `solitaire-next-*`.
+`APP_CHANNEL=stable npm run build` builds the real app identity (`solitaire/`, "Solitär Kollektion").
 
 ## Commands (run inside `app/`)
 
@@ -47,10 +52,19 @@ src/app/        shell (DOM): app.ts (routes #/ and #/play/<id>, Back handling), 
                 runs migrations), router.ts, game/game-screen.ts (one running game: HUD, thumb bar, timer,
                 autosave, win/stuck dialogs), shell/ (dialogs, toast, launcher, settings, stats),
                 update-prompt.ts (SW prompt), i18n/de.ts (ALL UI strings)
-src/render/     layout-engine.ts (pure: spec + size + state → pixels, hit-testing), board-view.ts (card
-                elements, WAAPI FLIP animations, z-order), effects/win.ts (own rosette celebration)
+src/render/     layout-engine.ts (pure: spec + size + state → pixels, hit-testing, index-safe overlap),
+                board-view.ts (card elements, WAAPI FLIP animations, z-order, drag loop, flips, landing
+                effects, hint ghost, `audit()`), card-art.ts (DOM-free face markup, pip layouts, "Ringe" back,
+                table noise), motion.ts (DOM-free motion spec: tokens, levels, deal schedule, tilt, rosette,
+                particles, sheet swipe), effects/win.ts (own rosette celebration)
 src/input/      board-input.ts (pointer → tap / drag, one pointer at a time, double safety)
-src/styles/     theme-classic.css (every colour/size as a custom property), app.css, board.css
+src/app/motion.ts  motion level (setting + prefers-reduced-motion, live) → <html data-motion>
+src/app/feedback.ts  no-op hook for sound/haptics (Phase 2)
+src/app/theme.ts  theme registry + applyAppearance() (data-theme/-scheme/-print/-suits on <html>, theme-color)
+src/styles/     tokens.css (token list + shared tokens), themes/kiefer.css (colour tokens, both schemes),
+                fonts.css (@font-face), app.css, board.css
+src/assets/fonts/  subset woff2 fonts + OFL license texts + README (sources, versions, pyftsubset commands)
+design/         icon sources (SVG) and render-icons.mjs → public/icons/
 src/sw.ts       injectManifest service worker (precache everything, prompt-to-update)
 tests/unit/     Vitest; fixtures in tests/fixtures (captured from the legacy app)
 ```
@@ -77,7 +91,8 @@ tests/unit/     Vitest; fixtures in tests/fixtures (captured from the legacy app
   search gives multi-move hints (`hintPlan`), which the session follows step by step.
   UI text says "Keine sinnvollen Züge mehr", never "verloren". The stock is turned over, not shuffled:
   say "Stapel umdrehen", not "mischen".
-- **User-facing text is German** (informal "du"). Card indices are A, 2–10, B, D, K.
+- **User-facing text is German** (informal "du"). Card indices are A, 2–10, B, D, K by default
+  (Settings → Karten → Beschriftung: International A, J, Q, K).
 
 ## Adding a game
 
@@ -90,8 +105,31 @@ tests/unit/     Vitest; fixtures in tests/fixtures (captured from the legacy app
 ## UI conventions
 
 - Every UI string lives in `src/app/i18n/de.ts`. Never hard-code German text in components.
-- Colours and sizes come from CSS custom properties in `src/styles/theme-*.css`.
+- Colours come only from the theme tokens (`src/styles/tokens.css` lists them). A new theme is one CSS file in
+  `src/styles/themes/` (all tokens, both schemes) plus one entry in `src/app/theme.ts` (and its id in
+  `THEME_IDS`, `src/settings/settings.ts`). `tests/unit/theme-contrast.test.ts` checks every theme file.
+- Card sizes scale with `--cw` (set by BoardView). Animate only `transform`/`opacity`; card shadows are
+  pseudo-elements whose opacity changes, never `box-shadow`.
+- Fonts: SIL OFL only, subset and committed (`src/assets/fonts/README.md`); never load fonts or anything else
+  from another host.
 - Any state change (button, key, dialog, resize, visibility) must call `input.cancel()` first; drops
   re-check the version and the grabbed cards (`board-input.ts`).
 - Animations go through `BoardView.render()`; flying cards keep z = 1000 + final z until they land.
+- Motion (design.md §3): every number lives in `src/render/motion.ts` (`T`, `EASE`, `MOTION`), the CSS tokens
+  (`--t-*`, `--ease-*`, `--motion-scale`) in `tokens.css` mirror them (a unit test checks this). Three levels:
+  `normal`; `reduced` (system "Animationen entfernen" or Settings "Reduziert": cards jump, flips are a 120 ms
+  crossfade, the deal fades in, no tilt/shake/ripple/particles/ghost, sheets fade); `off` (nothing animates).
+- The inline transform of a card is always its final place; animations only overlay it. `render(…, { animate:
+  false })` is the universal settle: it cancels every animation, effect and timer. A press during the deal only
+  skips the deal. Lifted cards (`held`) are left alone by the settle that precedes playing their move.
+  A move, undo or redo while cards still fly does not settle first: the new render retargets them from where they
+  are drawn (`GameScreen.interruptForMove`); only the deal and the win celebration are ended at once.
+- Buried cards of stacked piles (stock, foundations, hidden waste) get the class `deep` (no resting shadow, see
+  `buriedCards` in layout-engine.ts), so stacks don't build a dark halo.
+- `index.html` has a tiny inline script that sets `data-scheme` from the stored settings before the first paint
+  (no dark flash for Salbei users). Colours duplicated outside the theme CSS (meta, manifest, that script, theme.ts
+  fallbacks) are kept equal to kiefer.css by `tests/unit/theme-sync.test.ts`.
+- Test hook `__solitaire.audit()` lists every difference between the DOM and the model (place, face, z-order,
+  leftover classes/will-change, running animations, effect elements); `tests/e2e/motion.spec.ts` uses it after
+  interruptions.
 - Test hook: open the app with `?test=1` to get `window.__solitaire` (state, load, idle, layout).

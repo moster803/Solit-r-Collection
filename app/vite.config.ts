@@ -1,7 +1,7 @@
 /// <reference types="vitest/config" />
 import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 // Release channel: 'next' = the beta deployed under /next/ (own storage prefix, own
@@ -21,6 +21,15 @@ function buildId(): string {
 }
 
 const cachePrefix = isNext ? 'solitaire-next' : 'solitaire';
+const appTitle = isNext ? 'Solitär Kollektion (Test)' : 'Solitär Kollektion';
+// = BETA_PREFIX / DEFAULT_PREFIX in src/persist/kv.ts (tests/unit/theme-sync.test.ts checks it)
+const storagePrefix = isNext ? 'solitaire-beta/' : 'solitaire/';
+
+/** Fills %APP_TITLE% and %STORAGE_PREFIX% (early scheme script) in index.html for the channel. */
+const htmlTitle = (): Plugin => ({
+  name: 'app-title',
+  transformIndexHtml: (html) => html.replaceAll('%APP_TITLE%', appTitle).replaceAll('%STORAGE_PREFIX%', storagePrefix),
+});
 
 // base './' keeps every asset URL relative, so the same build works at the site root,
 // under /Solit-r-Collection/ and under /Solit-r-Collection/next/.
@@ -39,6 +48,7 @@ export default defineConfig({
   plugins: process.env.VITEST
     ? []
     : [
+        htmlTitle(),
         VitePWA({
           strategies: 'injectManifest',
           srcDir: 'src',
@@ -47,13 +57,16 @@ export default defineConfig({
           injectRegister: false,
           manifestFilename: 'manifest.webmanifest',
           injectManifest: {
-            globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}'],
+            // png covers every icon; the plugin adds manifest.webmanifest itself
+            globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
           },
+          // the icons are already matched by globPatterns (else they are listed twice)
+          includeManifestIcons: false,
           devOptions: { enabled: false },
           manifest: {
             // The beta gets its own name and id so installing it never replaces the real app.
             id: isNext ? 'solitaire-next' : './',
-            name: isNext ? 'Solitär (Test)' : 'Solitär-Sammlung',
+            name: appTitle,
             short_name: isNext ? 'Solitär Test' : 'Solitär',
             description: 'Kartenspiele ohne Werbung, ohne Konto, offline spielbar.',
             lang: 'de',
@@ -61,8 +74,9 @@ export default defineConfig({
             scope: './',
             display: 'standalone',
             orientation: 'any',
-            background_color: '#0d3d2d',
-            theme_color: '#0d3d2d',
+            // Kiefer (dark): splash = table edge, bar = --chrome.
+            background_color: '#0b2a22',
+            theme_color: '#0e3328',
             icons: [
               { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
               { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },

@@ -1,7 +1,8 @@
 /**
  * Boot: storage migration (inside AppContext) → settings → router → service worker.
  */
-import './styles/theme-classic.css';
+import './styles/fonts.css';
+import './styles/tokens.css';
 import './styles/app.css';
 import './styles/board.css';
 import { App } from './app/app';
@@ -23,6 +24,8 @@ if (root) {
       load: (s: unknown, opts?: object) => app.game?.debugLoadState(s as never, opts) ?? false,
       version: () => app.game?.version() ?? -1,
       idle: () => app.game?.isIdle() ?? true,
+      /** DOM vs model consistency problems of the running game (empty = consistent). */
+      audit: () => app.game?.debugAudit() ?? [],
       /** Shows an action toast like the update prompt; resolves true when its button is tapped. */
       actionToast: (): Promise<boolean> =>
         new Promise((resolve) => {

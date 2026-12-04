@@ -1,118 +1,227 @@
 /**
- * Win celebration (own design): the 52 cards gather into a four-petal "rosette" — one
- * fanned petal per suit — in the middle of the table while small suit symbols drift
- * outwards on gentle spirals and fade. No bouncing cascade.
+ * Win celebration (own design, design.md §3; deliberately NOT the well-known bouncing
+ * card cascade):
  *
- * Skipped entirely with reduced motion.
+ *   0.0 s  gather: the four finished foundations give a short staggered pulse
+ *   0.4 s  the 52 cards spiral out into a rosette: one ring per suit at radii
+ *          R·(0.55, 0.7, 0.85, 1.0), neighbouring rings turning in opposite directions
+ *          (1.6 s, --ease-io), then keep turning slowly
+ *   0.6 s  one <canvas> overlay releases a single burst of 40–60 suit pips that drift
+ *          upwards and fade out over 1.8 s (no flashing)
+ *   1.4 s  `done` resolves: the win sheet rises
+ *
+ * Cards move with compositor-only WAAPI transforms written in polar form (see
+ * `polarTransform`), so the spiral and the slow spin need no per-frame JS. Only the
+ * particles use requestAnimationFrame, and they stop when the page is hidden.
+ * Reduced motion / off, or a hidden page: nothing runs, `done` resolves at once.
+ * `stop()` removes every trace (animations, timers, rAF, canvas, listeners, classes).
  */
 
 import { rankOf, suitOf } from '../../engine/card';
 import type { BoardView } from '../board-view';
+import {
+  EASE,
+  MOTION,
+  RING_SPIN_EASE,
+  RING_SPIN_TURN,
+  ringSpinMs,
+  effectRandom,
+  makeParticles,
+  particleAt,
+  polarTransform,
+  ringSlot,
+  rosette,
+  toPolar,
+  unwrapAngle,
+  type Particle,
+} from '../motion';
 
 export interface Celebration {
-  /** Resolves when the main part is over (the dialog may open then). */
+  /** Resolves when the win sheet may open (≈1.4 s; at once without motion). */
   done: Promise<void>;
-  /** Stops particles immediately (new game). */
+  /** Stops everything immediately and cleans up (new game, resize, Back). */
   stop(): void;
 }
 
-const GLYPHS = ['♠', '♥', '♦', '♣'];
+let active: Celebration | null = null;
+
+/** Suit shapes for the particles, from the <symbol id="s0…s3"> drawings in index.html (viewBox 100). */
+function suitPaths(): Path2D[] {
+  return [0, 1, 2, 3].map((s) => {
+    const p = new Path2D();
+    const sym = typeof document !== 'undefined' ? document.getElementById(`s${s}`) : null;
+    let drawn = false;
+    for (const el of sym?.children ?? []) {
+      if (el.tagName === 'path') {
+        p.addPath(new Path2D(el.getAttribute('d') ?? ''));
+        drawn = true;
+      } else if (el.tagName === 'circle') {
+        const cx = Number(el.getAttribute('cx'));
+        const cy = Number(el.getAttribute('cy'));
+        const r = Number(el.getAttribute('r'));
+        p.moveTo(cx + r, cy);
+        p.arc(cx, cy, r, 0, Math.PI * 2);
+        drawn = true;
+      }
+    }
+    if (!drawn) p.arc(50, 50, 40, 0, Math.PI * 2);
+    return p;
+  });
+}
 
 export function celebrate(board: BoardView): Celebration {
+  active?.stop();
   const L = board.layout;
-  if (!L || board.motion === 'off') return { done: Promise.resolve(), stop: () => undefined };
-  const W = L.width;
-  const H = L.height;
-  const cx = W / 2;
-  // Portrait: the win sheet then covers the lower part of the board, so the rosette sits
-  // in the upper part (centre at 36 % of the height, radius at most 30 % of it).
-  const portrait = H > W;
-  const cy = portrait ? H * 0.36 : H / 2;
-  const scale = Math.min(1, (Math.min(W, H) * 0.46) / L.ch, portrait ? (H * 0.3) / L.ch : Infinity);
+  if (!L || board.motion !== 'normal' || (typeof document !== 'undefined' && document.hidden)) {
+    return { done: Promise.resolve(), stop: () => undefined };
+  }
   const anims: Animation[] = [];
+  const spins: Animation[] = [];
+  const timers: number[] = [];
+  let raf = 0;
+  let stopped = false;
+  let canvas: HTMLCanvasElement | null = null;
+  const { cx, cy, R, scale } = rosette({ width: L.width, height: L.height, cw: L.cw, ch: L.ch });
+  const t0 = MOTION.winGather;
 
+  // 1. gather: the foundations' top cards pulse one after another
+  let k = 0;
+  for (const [id, g] of L.piles) {
+    if (g.spec.kind !== 'foundation') continue;
+    const top = board.cardElements.find((_, c) => L.cards[c]?.pile === id && L.cards[c]?.index === g.cards.length - 1);
+    const inner = top?.firstElementChild as HTMLElement | null;
+    if (inner) anims.push(inner.animate([{ transform: 'scale(1)' }, { transform: `scale(${MOTION.pulseScale})`, offset: 0.4 }, { transform: 'scale(1)' }], { duration: MOTION.pulseMs + 60, delay: 60 + k * 70, easing: EASE.spring }));
+    k++;
+  }
+
+  // 2. rosette
   board.cardElements.forEach((el, c) => {
     const p = L.cards[c];
     if (!p) return;
     const s = suitOf(c);
     const r = rankOf(c);
-    const angle = s * 90 + 45 + (r - 7) * 6.5;
-    const to = `translate3d(${cx - L.cw / 2}px,${cy - L.ch}px,0) rotate(${angle}deg) scale(${scale})`;
-    const from = el.style.transform;
+    const start = toPolar(cx, cy, p.x + L.cw / 2, p.y + L.ch / 2);
+    const slot = ringSlot(R, s, r);
+    const end = unwrapAngle(start.angle, slot.angle, slot.dir);
+    const delay = t0 + (r - 1) * 18 + s * 12;
+    const duration = MOTION.winRosette - (r - 1) * 18 - s * 12;
+    const from = polarTransform(cx, cy, start.angle, start.radius, -start.angle, 1, L.cw, L.ch);
+    const to = polarTransform(cx, cy, end, slot.radius, 90, scale, L.cw, L.ch);
     el.classList.add('win');
-    el.style.zIndex = String(4000 + r * 4 + s);
+    el.style.zIndex = String(4000 + (3 - s) * 20 + r);
     el.style.transform = to;
-    anims.push(el.animate([{ transform: from }, { transform: to }], { duration: 700, delay: (r - 1) * 55 + s * 14, easing: 'cubic-bezier(.2,.8,.25,1)', fill: 'backwards' }));
+    anims.push(el.animate([{ transform: from }, { transform: to }], { duration, delay, easing: EASE.io, fill: 'backwards' }));
+    // then a slow turn of the ring that comes to rest (compositor only; paused while hidden)
+    const spinTo = polarTransform(cx, cy, end + slot.dir * RING_SPIN_TURN, slot.radius, 90, scale, L.cw, L.ch);
+    const spin = el.animate([{ transform: to }, { transform: spinTo }], { duration: ringSpinMs(), delay: delay + duration, easing: RING_SPIN_EASE, fill: 'forwards' });
+    spin.finished.then(
+      () => {
+        if (stopped) return;
+        // at rest: keep the place without a filling animation
+        el.style.transform = spinTo;
+        spin.cancel();
+      },
+      () => undefined,
+    );
+    spins.push(spin);
   });
 
-  // particles
-  const canvas = document.createElement('canvas');
-  canvas.className = 'celebrate';
-  const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
-  canvas.width = Math.round(W * dpr);
-  canvas.height = Math.round(H * dpr);
-  canvas.style.width = `${W}px`;
-  canvas.style.height = `${H}px`;
-  board.el.append(canvas);
-  const ctx = canvas.getContext('2d');
-  const styles = getComputedStyle(board.el);
-  const colors = [styles.getPropertyValue('--gold').trim() || '#ffd36b', styles.getPropertyValue('--card').trim() || '#fbf8ef', styles.getPropertyValue('--red').trim() || '#c4122f'];
-  const N = 46;
-  const parts = Array.from({ length: N }, (_, i) => ({
-    a: (i / N) * Math.PI * 2 + Math.random() * 0.3,
-    v: 0.06 + Math.random() * 0.1,
-    spin: (Math.random() < 0.5 ? -1 : 1) * (0.0006 + Math.random() * 0.0008),
-    size: 10 + Math.random() * 12,
-    g: GLYPHS[i % 4] as string,
-    col: colors[i % colors.length] as string,
-    delay: 500 + Math.random() * 900,
-  }));
-  let raf = 0;
-  let stopped = false;
-  const t0 = performance.now();
-  const LIFE = 2600;
-  const frame = (now: number): void => {
-    if (stopped || !ctx) return;
-    const t = now - t0;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    let alive = false;
-    for (const q of parts) {
-      const tt = t - q.delay;
-      if (tt < 0) {
-        alive = true;
-        continue;
-      }
-      if (tt > LIFE) continue;
-      alive = true;
-      const k = tt / LIFE;
-      const rad = 20 + q.v * tt;
-      const ang = q.a + q.spin * tt;
-      ctx.globalAlpha = Math.max(0, 1 - k) * 0.9;
-      ctx.fillStyle = q.col;
-      ctx.font = `${q.size}px Georgia, serif`;
-      ctx.fillText(q.g, cx + Math.cos(ang) * rad, cy - L.ch * scale * 0.4 + Math.sin(ang) * rad);
-    }
-    if (alive) raf = requestAnimationFrame(frame);
-    else canvas.remove();
-  };
-  raf = requestAnimationFrame(frame);
-
-  const stop = (): void => {
-    stopped = true;
+  // 3. particles: one canvas, one burst
+  const stopParticles = (): void => {
     cancelAnimationFrame(raf);
-    canvas.remove();
+    raf = 0;
+    canvas?.remove();
+    canvas = null;
   };
-  const done = Promise.all(anims.map((a) => a.finished.catch(() => undefined))).then(() => new Promise<void>((r) => setTimeout(r, 450)));
-  return { done, stop };
+  const startParticles = (): void => {
+    if (stopped || document.hidden) return;
+    const W = L.width;
+    const H = L.height;
+    const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
+    const cv = document.createElement('canvas');
+    cv.className = 'celebrate';
+    cv.width = Math.round(W * dpr);
+    cv.height = Math.round(H * dpr);
+    cv.style.width = `${W}px`;
+    cv.style.height = `${H}px`;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    canvas = cv;
+    board.el.append(cv);
+    const st = getComputedStyle(board.el);
+    const colours = ['--accent', '--face', '--ink-red'].map((n, i) => st.getPropertyValue(n).trim() || ['#e8b65a', '#f7f4ec', '#c21e32'][i] as string);
+    const shapes = suitPaths();
+    const parts: Particle[] = makeParticles(effectRandom((Math.random() * 2 ** 31) | 0));
+    const begin = performance.now();
+    const frame = (now: number): void => {
+      raf = 0;
+      if (stopped || !canvas) return;
+      const t = now - begin;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      let alive = false;
+      for (const q of parts) {
+        const st2 = particleAt(q, t);
+        if (!st2.alive) continue;
+        alive = true;
+        if (st2.alpha <= 0) continue;
+        const cos = Math.cos(st2.rot) * dpr;
+        const sin = Math.sin(st2.rot) * dpr;
+        const sz = q.size / 100;
+        ctx.globalAlpha = st2.alpha * 0.9;
+        ctx.fillStyle = colours[q.colour % colours.length] as string;
+        ctx.setTransform(cos * sz, sin * sz, -sin * sz, cos * sz, (cx + st2.x) * dpr, (cy + st2.y) * dpr);
+        ctx.translate(-50, -50);
+        ctx.fill(shapes[q.suit] as Path2D);
+      }
+      if (alive) raf = requestAnimationFrame(frame);
+      else stopParticles();
+    };
+    raf = requestAnimationFrame(frame);
+  };
+
+  const onVisibility = (): void => {
+    if (document.hidden) {
+      stopParticles(); // a single burst: it is not resumed
+      for (const a of spins) a.pause();
+    } else {
+      for (const a of spins) a.play();
+    }
+  };
+  document.addEventListener('visibilitychange', onVisibility);
+
+  let resolveDone: () => void = () => undefined;
+  const done = new Promise<void>((r) => (resolveDone = r));
+  timers.push(window.setTimeout(startParticles, t0 + 200));
+  timers.push(window.setTimeout(() => resolveDone(), MOTION.winSheetAt));
+
+  const c: Celebration = {
+    done,
+    stop: () => {
+      if (stopped) return;
+      stopped = true;
+      for (const id of timers) clearTimeout(id);
+      stopParticles();
+      document.removeEventListener('visibilitychange', onVisibility);
+      for (const a of [...anims, ...spins]) a.cancel();
+      for (const el of board.cardElements) el.classList.remove('win');
+      board.invalidate();
+      resolveDone();
+      if (active === c) active = null;
+    },
+  };
+  active = c;
+  return c;
 }
 
-/** Removes the rosette styling (before the next deal is rendered). */
+/** Removes every trace of a celebration (before the next deal is rendered). */
 export function clearCelebration(board: BoardView): void {
+  active?.stop();
   for (const el of board.cardElements) {
     if (!el.classList.contains('win')) continue;
     for (const a of el.getAnimations()) a.cancel();
     el.classList.remove('win');
   }
   for (const cv of board.el.querySelectorAll('canvas.celebrate')) cv.remove();
+  board.invalidate();
 }

@@ -1,4 +1,9 @@
-/* Board: cards are absolutely positioned and moved with transforms only. */
+/*
+ * Board and cards. Cards are absolutely positioned and moved with transforms only.
+ * Every size scales with --cw (card width in px, set by BoardView from the layout), so
+ * the same rules draw the 48 px phone card, the 110 px tablet card and the small
+ * previews in the launcher and settings.
+ */
 .board {
   grid-area: board;
   position: relative;
@@ -7,8 +12,19 @@
   contain: layout paint;
   --cw: 60px;
   --ch: 84px;
-  --r: 5px;
+  --r: 4px;
 }
+/* Big cards (cw >= 72, tablets): smaller index relative to the card, real pip layouts. */
+.board.lg {
+  --rank-size: 0.34;
+  --pip-size: 0.2;
+}
+:root[data-print='large'] .board.lg {
+  --rank-size: 0.42;
+  --pip-size: 0.25;
+}
+
+/* ---------------------------------------------------------------- empty slots */
 .slot {
   position: absolute;
   left: 0;
@@ -16,116 +32,221 @@
   width: var(--cw);
   height: var(--ch);
   border-radius: var(--r);
-  border: 1.5px solid var(--slot-line);
-  background: var(--slot-bg);
+  border: 1.5px solid var(--table-line);
+  background: rgba(var(--shadow-rgb), 0.12);
   display: grid;
   place-items: center;
-  color: var(--slot-ink);
-  font: 700 calc(var(--cw) * 0.38) var(--font-rank);
+  color: var(--table-line);
+  font: 700 calc(var(--cw) * 0.4) / 1 var(--font-rank);
   pointer-events: none;
 }
+:root[data-print='large'] .slot {
+  border-width: 2px;
+  font-weight: var(--rank-weight);
+}
 .slot svg {
-  width: 45%;
-  height: 45%;
+  width: 44%;
+  height: 44%;
   fill: none;
   stroke: currentColor;
-  stroke-width: 2.4;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .slot.done {
   opacity: 0.45;
 }
+
+/* ---------------------------------------------------------------- card */
 .card {
   position: absolute;
   left: 0;
   top: 0;
+  z-index: 0;
   width: var(--cw);
   height: var(--ch);
   pointer-events: none; /* hit-testing is geometric (layout engine), not by DOM target */
   contain: layout style;
 }
+/* Shadows are pre-rendered pseudo-elements; only their OPACITY ever changes
+   (never animate box-shadow). ::before = resting, ::after = lifted. */
+.card::before,
+.card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--r);
+  pointer-events: none;
+}
+.card::before {
+  box-shadow:
+    0 0.5px 0 rgba(var(--shadow-rgb), 0.22),
+    0 1px 2.5px rgba(var(--shadow-rgb), 0.34);
+}
+.card::after {
+  box-shadow:
+    0 4px 8px rgba(var(--shadow-rgb), 0.22),
+    0 12px 26px rgba(var(--shadow-rgb), 0.4);
+  opacity: 0;
+  transition: opacity 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.card.dragging::after {
+  opacity: 1;
+}
+.card.flying::after {
+  opacity: 0.55;
+}
+.card.flying.dealt::after {
+  opacity: 0;
+}
+/* Cards buried in a pile that stacks in one place (stock, foundations, waste): their
+   resting shadows would add up to a dark halo, so only the top two keep it (BoardView). */
+.card.deep::before {
+  opacity: 0;
+}
+.card.deep.win::before {
+  opacity: 1; /* the win rosette spreads every card out */
+}
+/* Flip = scaleX on .cin plus a face swap at the midpoint (BoardView), no 3D: cheaper and
+   no backface glitches in Samsung Internet. The hidden face only has opacity 0, so the
+   flip can cross over by animating opacity. */
 .card .cin {
   position: absolute;
   inset: 0;
-  transform-style: preserve-3d;
-}
-.card.down .cin {
-  transform: rotateY(180deg);
 }
 .card .front,
 .card .back {
   position: absolute;
   inset: 0;
   border-radius: var(--r);
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-  box-shadow: var(--card-shadow), inset 0 0 0 0.5px var(--card-edge);
-  background: var(--card);
+  box-shadow: inset 0 0 0 var(--face-edge-w) var(--face-edge);
+}
+.card.down .front,
+.card:not(.down) .back {
+  opacity: 0;
 }
 .card .front {
-  color: var(--black);
+  background: var(--face);
+  color: var(--ink-black);
+  overflow: hidden;
 }
-.card.red .front {
-  color: var(--red);
+.card.s0 .front {
+  color: var(--ink-s0);
 }
+.card.s1 .front {
+  color: var(--ink-s1);
+}
+.card.s2 .front {
+  color: var(--ink-s2);
+}
+.card.s3 .front {
+  color: var(--ink-s3);
+}
+/* "Ringe" back: one data-URI SVG (built from --back-1/--back-2 in src/app/theme.ts), shared by every card. */
 .card .back {
-  transform: rotateY(180deg);
+  background: var(--card-back, none) center / 100% 100% no-repeat, var(--back-1);
 }
-.card .back::before {
-  content: '';
-  position: absolute;
-  /* Same frame width on all sides (a % inset would be 6 % of the HEIGHT at the top, as
-     much as a fully squeezed face-down step, so only white would show). */
-  inset: calc(var(--cw) * 0.055);
-  border-radius: calc(var(--r) * 0.6);
-  background:
-    repeating-linear-gradient(45deg, var(--back-line) 0 1.5px, transparent 1.5px 6px),
-    repeating-linear-gradient(-45deg, var(--back-line) 0 1.5px, transparent 1.5px 6px),
-    radial-gradient(circle at 50% 50%, var(--back-1), var(--back-2));
+/* Großdruck: a stronger card edge (1.5 px, 60 % ink). Set on .card so it beats the theme value. */
+:root[data-print='large'] .card {
+  --face-edge-w: 1.5px;
+  --face-edge: rgba(23, 25, 28, 0.6);
 }
+@media (prefers-contrast: more) {
+  /* ...but never weaker than the high-contrast black edge (tokens.css) */
+  :root[data-print='large'] .card {
+    --face-edge: #000000;
+  }
+}
+
+/* ---------------------------------------------------------------- face: index band */
 .card .ix {
   position: absolute;
-  left: 7%;
-  top: 2%;
-  font: 700 calc(var(--cw) * 0.36) / 1.05 var(--font-rank);
-  letter-spacing: -0.05em;
+  inset: 0;
+  pointer-events: none;
 }
-.card .is {
+.card .ix2 {
+  display: none;
+  transform: rotate(180deg);
+}
+.lg .card .ix2 {
+  display: block;
+}
+.card .rk {
   position: absolute;
-  right: 6%;
-  top: 6%;
-  width: 27%;
-  height: 27%;
+  left: calc(var(--cw) * var(--ix-left));
+  top: calc(var(--cw) * var(--ix-top));
+  /* line-height 1 box; pull it up so the CAP TOP sits at the padding line */
+  margin-top: calc(-1 * var(--rank-cap-top));
+  font: var(--rank-weight) calc(var(--cw) * var(--rank-size)) / 1 var(--font-rank);
+  letter-spacing: -0.04em;
+  font-variant-numeric: lining-nums;
+  white-space: nowrap;
+}
+.card .rk.ten {
+  letter-spacing: -0.07em;
+}
+:root[data-print='large'] .card .rk.ten {
+  transform: scaleX(0.9);
+  transform-origin: 0 0;
+}
+.card .ip {
+  position: absolute;
+  right: calc(var(--cw) * var(--ix-right));
+  top: calc(var(--cw) * var(--ix-top));
+  width: calc(var(--cw) * var(--pip-size));
+  height: calc(var(--cw) * var(--pip-size));
   fill: currentColor;
+  overflow: visible;
 }
-.card .big {
+
+/* ---------------------------------------------------------------- face: centre */
+.card .ctr {
   position: absolute;
-  left: 50%;
-  bottom: 8%;
-  width: 56%;
-  height: 44%;
-  transform: translateX(-50%);
+  inset: 0;
+  width: 100%;
+  height: 100%;
   fill: currentColor;
+  overflow: visible;
 }
-.card.court .front::after {
-  content: '';
-  position: absolute;
-  left: 12%;
-  right: 12%;
-  top: 40%;
-  bottom: 5%;
-  border: 1.5px solid currentColor;
-  border-radius: calc(var(--r) * 0.7);
-  opacity: 0.35;
+.card .ctr .cn {
+  display: none;
 }
-.card.court .big {
-  width: 44%;
-  height: 36%;
-  bottom: 12%;
+.lg .card .ctr .c1 {
+  display: none;
 }
-.card.dragging .front,
-.card.dragging .back {
-  box-shadow: var(--card-lift-shadow);
+.lg .card .ctr .cn {
+  display: inline;
 }
+.card .ctr .cp {
+  fill: var(--court-panel);
+  stroke: currentColor;
+  stroke-opacity: 0.35;
+  stroke-width: 1.1;
+}
+.card .ctr .ring {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  opacity: 0.4;
+}
+/* Großdruck: no centre pip on number cards and aces (courts keep their emblem). */
+:root[data-print='large'] .card:not(.court) .ctr {
+  display: none;
+}
+/* Großdruck fans cards further apart (and the index is taller): the court panel shrinks
+   towards the bottom so its top edge stays hidden under the next card (card-art.ts,
+   COURT_TOP_LARGE: 56 / 52). transform-origin is in face units (viewBox 100 × 140). */
+:root[data-print='large'] .card .ctr .c1 {
+  transform: scale(0.929);
+  transform-origin: 50px 134px;
+}
+:root[data-print='large'] .card .ctr .cn {
+  transform: scale(0.82);
+  transform-origin: 50px 108.5px;
+}
+
+/* ---------------------------------------------------------------- states */
 .card.dragging,
 .card.flying {
   will-change: transform;
@@ -133,36 +254,90 @@
 .card.hint .front,
 .card.hint .back,
 .slot.hint {
-  box-shadow: 0 0 0 3px var(--hint), 0 0 16px var(--hint);
+  box-shadow:
+    inset 0 0 0 var(--face-edge-w) var(--face-edge),
+    0 0 0 2.5px var(--hint),
+    0 0 14px 2px color-mix(in srgb, var(--hint) 55%, transparent);
 }
 .card.target .front,
 .slot.target {
-  box-shadow: 0 0 0 2px var(--target), 0 0 10px var(--target);
+  box-shadow:
+    inset 0 0 0 var(--face-edge-w) var(--face-edge),
+    0 0 0 2px color-mix(in srgb, var(--target) 75%, transparent);
 }
 .card.target-hot .front,
 .slot.target-hot {
-  box-shadow: 0 0 0 3px var(--gold), 0 0 18px var(--gold);
+  box-shadow:
+    inset 0 0 0 var(--face-edge-w) var(--face-edge),
+    0 0 0 2.5px var(--target),
+    0 0 16px 2px color-mix(in srgb, var(--target) 45%, transparent);
 }
 .card.selected .front {
-  box-shadow: 0 0 0 3px var(--select), 0 0 14px var(--select);
+  box-shadow:
+    inset 0 0 0 var(--face-edge-w) var(--face-edge),
+    0 0 0 3px var(--select),
+    0 0 14px color-mix(in srgb, var(--select) 50%, transparent);
 }
+/* the selected run also looks lifted (its own hue + the lifted shadow), targets do not */
+.card.selected::after {
+  opacity: 0.6;
+}
+/* Win rosette: cards are placed in polar form around the rosette centre (effects/win.ts). */
 .card.win {
-  transform-origin: 50% 100%;
+  transform-origin: 0 0;
 }
+/* Invalid move with reduced motion / animations off: a short red outline instead of the shake. */
+.card.nope .front {
+  box-shadow:
+    inset 0 0 0 var(--face-edge-w) var(--face-edge),
+    0 0 0 3px var(--nope);
+}
+/* Hint ghost: a copy of the run that shows the move (BoardView.hintGhost). */
+.card.ghost {
+  opacity: 0;
+}
+.card.ghost::before,
+.card.ghost::after {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- landing effects */
+/* Ring ripple from a foundation slot (scale + opacity only, accent colour). */
+.slot .ripple {
+  position: absolute;
+  inset: -1.5px;
+  border-radius: inherit;
+  border: 2px solid var(--table-accent);
+  opacity: 0;
+  pointer-events: none;
+}
+/* Suit complete: a light sweep across the king (lives inside .front, which clips it). */
+.card .sweep {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(100deg, transparent 25%, rgba(255, 255, 255, 0.75) 50%, transparent 75%);
+  transform: translateX(110%);
+}
+
+/* ---------------------------------------------------------------- overlays */
 .board .auto {
   position: absolute;
   left: 50%;
   bottom: 0.75rem;
   transform: translateX(-50%);
   z-index: 6000;
-  background: var(--gold);
-  color: var(--gold-ink);
+  background: var(--accent);
+  color: var(--on-accent);
   border: 0;
   border-radius: 99px;
-  padding: 0 1.4rem;
-  min-height: 2.9rem;
+  padding: 0 1.5rem;
+  min-height: 3rem;
   font-weight: 650;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  letter-spacing: 0.01em;
+  box-shadow:
+    0 2px 4px rgba(var(--shadow-rgb), 0.25),
+    0 10px 24px rgba(var(--shadow-rgb), 0.35);
   cursor: pointer;
 }
 .board .auto[hidden] {
@@ -173,4 +348,56 @@
   inset: 0;
   z-index: 7000;
   pointer-events: none;
+}
+
+/* Static card rows outside the board (launcher, settings preview). */
+.card-preview {
+  --cw: 3.4rem;
+  --ch: calc(var(--cw) * 1.4);
+  --r: calc(var(--cw) * 0.07);
+  display: flex;
+  gap: 0.6rem;
+  margin: 0.2rem 0 0.4rem;
+  padding: 0.75rem;
+  border-radius: var(--radius-ctl);
+  background:
+    radial-gradient(ellipse 120% 100% at 50% 30%, var(--table-c), var(--table-e));
+}
+.card-preview .card,
+.thumb .card {
+  position: relative;
+  flex: none;
+}
+
+/* ---------------------------------------------------------------- forced colours */
+/* Windows High Contrast and similar (design.md §5.4): box-shadows are dropped there, so
+   cards and slots get a real system-colour outline, and the court panel uses Canvas. */
+@media (forced-colors: active) {
+  .card .front,
+  .card .back,
+  .slot {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+  .card .front {
+    background: Canvas;
+    color: CanvasText;
+  }
+  .card .ctr .cp {
+    fill: Canvas;
+    stroke: CanvasText;
+    stroke-opacity: 1;
+  }
+  .card .back {
+    forced-color-adjust: none;
+  }
+  .card.selected .front,
+  .card.target .front,
+  .card.target-hot .front,
+  .card.hint .front,
+  .slot.target,
+  .slot.target-hot,
+  .slot.hint {
+    outline: 3px solid Highlight;
+  }
 }

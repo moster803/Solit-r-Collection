@@ -16,14 +16,15 @@ const fmtTime = (ms: number): string => {
 
 export const de = {
   lang: 'de',
-  appName: 'Solitär',
-  appNameBeta: 'Solitär (Test)',
+  appName: 'Solitär Kollektion',
+  appNameBeta: 'Solitär Kollektion (Test)',
   fmtTime,
   fmtInt: (n: number): string => n.toLocaleString('de-DE'),
   fmtPercent: (x: number): string => `${Math.round(x * 100)} %`,
 
   launcher: {
-    title: 'Solitär',
+    title: 'Solitär Kollektion',
+    testBadge: 'Test',
     subtitle: 'Kartenspiele ohne Werbung, ohne Konto, offline spielbar.',
     betaNote:
       'Testversion: Deine Spielstände und Statistik hier sind eine Kopie und getrennt von der bisherigen App. Die bisherige App bleibt unverändert.',
@@ -33,6 +34,7 @@ export const de = {
     resumeInfo: (moves: number, ms: number): string => `Laufende Partie: ${moves} ${moves === 1 ? 'Zug' : 'Züge'}, ${fmtTime(ms)}`,
     stats: 'Statistik',
     settings: 'Einstellungen',
+    about: 'Über & Lizenzen',
     footer: 'Läuft komplett offline. Keine Werbung, kein Konto, keine Daten verlassen das Gerät.',
     version: (v: string): string => `Version ${v}`,
   },
@@ -141,9 +143,52 @@ export const de = {
     on: 'An',
     off: 'Aus',
     close: 'Fertig',
-    about: 'Über diese App',
-    aboutText:
-      'Solitär ohne Werbung und ohne Konto. Alle Daten bleiben auf deinem Gerät. Kartenbilder, Symbole und Animationen sind eigene Gestaltung.',
+    groupLook: 'Darstellung',
+    groupCards: 'Karten',
+    groupPlay: 'Steuerung',
+    groupFeedback: 'Ton und Vibration',
+    groupAbout: 'Über diese App',
+    theme: 'Design',
+    animation: 'Animationen',
+    animationChoices: { normal: 'Normal', reduced: 'Reduziert', off: 'Aus' },
+    animationNote: '„Reduziert“: Karten springen statt zu fliegen, nur kurze Überblendungen. Folgt auch der Einstellung „Animationen entfernen“ deines Geräts.',
+    scheme: 'Hell oder dunkel',
+    schemeChoices: { system: 'System', light: 'Hell', dark: 'Dunkel' },
+    schemeNote: (dark: string, light: string): string => `„System“ folgt der Einstellung deines Geräts. Dunkel heißt „${dark}“, hell heißt „${light}“.`,
+    cardLabels: 'Beschriftung',
+    // non-breaking spaces (\u00a0): the letters never wrap apart on narrow phones
+    cardLabelChoices: { de: 'Deutsch (B,\u00a0D,\u00a0K)', intl: 'International (J,\u00a0Q,\u00a0K)' },
+    largePrint: 'Großdruck',
+    largePrintNote: 'Größere, fettere Werte, ohne Bild in der Kartenmitte. Die offenen Karten liegen weiter auseinander.',
+    suitColors: 'Farben der Kartensymbole',
+    suitColorChoices: { two: '2\u00a0Farben', international: '4\u00a0Farben', tournament: 'Turnierbild' },
+    suitColorNote: '4 Farben: Karo blau, Kreuz grün. Turnierbild (wie beim Skat-Turnier): Pik grün, Karo gelb-braun.',
+    aboutButton: 'Über & Lizenzen',
+    aboutText: 'Solitär ohne Werbung und ohne Konto. Alle Daten bleiben auf deinem Gerät.',
+  },
+
+  /** Theme names (src/app/theme.ts): the theme and its dark / light variant. */
+  themes: {
+    kiefer: { label: 'Kiefer', dark: 'Kiefer', light: 'Salbei' },
+  },
+
+  about: {
+    title: 'Über & Lizenzen',
+    version: (v: string): string => `Version ${v}`,
+    privacyTitle: 'Datenschutz',
+    privacy: [
+      'Die App läuft komplett offline, sobald sie einmal geladen ist.',
+      'Keine Werbung, kein Konto, keine Anmeldung.',
+      'Spielstände, Statistik und Einstellungen bleiben auf deinem Gerät. Die App sendet nichts ins Internet und nutzt keine Analyse- oder Tracking-Dienste.',
+    ],
+    artTitle: 'Gestaltung',
+    art: 'Kartenbilder, Bildkarten-Motive, Kartenrückseite, Symbole und Animationen sind eigene Gestaltung.',
+    fontsTitle: 'Schriften',
+    fontsIntro: 'Die App bringt diese Schriften mit. Sie stehen unter der SIL Open Font License 1.1 und wurden für die App auf die benötigten Zeichen verkleinert.',
+    fontUse: { ranks: 'Kartenwerte', large: 'Kartenwerte im Großdruck', headings: 'Überschriften' },
+    license: 'Lizenz: SIL Open Font License 1.1',
+    showLicense: 'Lizenztext anzeigen',
+    close: 'Schließen',
   },
 
   stats: {

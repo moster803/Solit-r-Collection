@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chooseOrientation, computeLayout, dropTarget, hitTest } from '../../src/render/layout-engine';
+import { DEFAULT_TUNING, LARGE_PRINT_TUNING, buriedCards, chooseOrientation, computeLayout, dropTarget, hitTest, minFaceUpStep } from '../../src/render/layout-engine';
 import { klondike } from '../../src/games/klondike';
 import { board, c } from './helpers';
 
@@ -39,6 +39,48 @@ describe('layout engine', () => {
     expect(L.cw).toBeLessThanOrEqual(L0.cw);
   });
 
+  it('face-up steps never go below max(0.26·ch, rank cap height + 6 px); face-down compress first (>= 0.07·ch)', () => {
+    const down = ['#As', '#2s', '#3s', '#4s', '#5s', '#6s'];
+    const run = ['Kh', 'Qc', 'Jh', '10c', '9h', '8c', '7h', '6c', '5h', '4c', '3h', '2c'];
+    const s = board({ t0: [...down, ...run] }, { fill: true });
+    for (const [w, h, o] of [
+      [360, 640, 'portrait'],
+      [412, 760, 'portrait'],
+      [740, 300, 'landscape'],
+      [640, 230, 'landscape'],
+    ] as const) {
+      const L = computeLayout(klondike.layout(opts, o), s, vp(w, h));
+      const col = L.piles.get('t0')!;
+      const ys = col.cards.map((p) => p.y);
+      const steps = ys.slice(1).map((y, i) => y - (ys[i] as number));
+      const minUp = Math.max(0.26 * L.ch, 0.44 * 0.7 * L.cw + 6);
+      for (const st of steps.slice(6)) expect(st).toBeGreaterThanOrEqual(minUp - 0.01);
+      for (const st of steps.slice(0, 6)) expect(st).toBeGreaterThanOrEqual(0.07 * L.ch - 0.01);
+      expect((ys.at(-1) as number) + L.ch).toBeLessThanOrEqual(h - 6 + 0.01); // still fits
+    }
+  });
+
+  it('a fresh deal keeps the preferred spacing; the minimum face-up step is never below the preferred one', () => {
+    const s = klondike.deal(1234, opts);
+    const L = computeLayout(klondike.layout(opts, 'portrait'), s, vp(360, 600));
+    const t6 = L.piles.get('t6')!.cards;
+    expect((t6[1] as { y: number }).y - (t6[0] as { y: number }).y).toBeCloseTo(0.11 * L.ch, 5); // face-down step uncompressed
+    // at cw = 48 the index rule (14.8 px cap + 6 px) beats 0.26·ch
+    expect(minFaceUpStep(48, 1.4, DEFAULT_TUNING) * 67.2).toBeCloseTo(0.308 * 48 + 6, 5);
+  });
+
+  it('Großdruck: face-up overlap at least 0.34·ch', () => {
+    const s = board({ t0: ['#As', 'Kh', 'Qc', 'Jh', '10c'], t1: ['Ks'] }, { fill: true });
+    const L = computeLayout(klondike.layout(opts, 'portrait'), s, vp(360, 600), LARGE_PRINT_TUNING);
+    const col = L.piles.get('t0')!.cards;
+    for (let j = 2; j < col.length; j++) expect((col[j] as { y: number }).y - (col[j - 1] as { y: number }).y).toBeGreaterThanOrEqual(0.34 * L.ch - 0.01);
+  });
+
+  it('card corner radius is 7 % of the card width', () => {
+    const L = computeLayout(klondike.layout(opts, 'portrait'), klondike.deal(1, opts), vp(360, 600));
+    expect(L.radius).toBeCloseTo(Math.max(3, 0.07 * L.cw), 5);
+  });
+
   it('hit-tests buried face-up cards by their visible strip, and the gap between columns', () => {
     const s = board({ t0: ['#As', 'Kh', 'Qc', 'Jh'], t1: ['Ks'] }, { fill: true });
     const L = computeLayout(klondike.layout(opts, 'portrait'), s, vp(360, 560));
@@ -71,5 +113,20 @@ describe('layout engine', () => {
     const Lh = computeLayout(klondike.layout(opts, 'portrait'), s, vp(360, 560), { leftHanded: true });
     expect(R.piles.get('stock')!.slot.x).toBeLessThan(R.piles.get('f3')!.slot.x);
     expect(Lh.piles.get('stock')!.slot.x).toBeGreaterThan(Lh.piles.get('f3')!.slot.x);
+  });
+
+  it('buried cards: everything under the top two of a stacked pile, never fanned cards', () => {
+    const s = board({ f0: ['As', '2s', '3s', '4s'], t0: ['#Kh', '#Qc', 'Jh', '10c'] }, { fill: true });
+    const L = computeLayout(klondike.layout(opts, 'portrait'), s, vp(360, 560));
+    const deep = buriedCards(L, s);
+    expect(deep.has(c('As'))).toBe(true);
+    expect(deep.has(c('2s'))).toBe(true);
+    expect(deep.has(c('3s'))).toBe(false); // top two keep their shadow
+    expect(deep.has(c('4s'))).toBe(false);
+    for (const x of ['Kh', 'Qc', 'Jh', '10c']) expect(deep.has(c(x))).toBe(false); // tableau fans
+    const stock = s.piles.stock ?? [];
+    expect(stock.length).toBeGreaterThan(3);
+    expect(deep.has(stock[0]!)).toBe(true);
+    expect(deep.has(stock.at(-1)!)).toBe(false);
   });
 });

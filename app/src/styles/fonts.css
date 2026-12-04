@@ -1,0 +1,26 @@
+/*
+ * Self-hosted, subset fonts (SIL OFL 1.1). Sources, versions and licenses:
+ * src/assets/fonts/README.md. Rank fonts use font-display: block so the card indices
+ * never re-flow; the rank font is also preloaded in index.html.
+ */
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  font-style: normal;
+  font-weight: 700;
+  font-display: block;
+  src: url('../assets/fonts/barlow-semi-condensed-700-ranks.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next';
+  font-style: normal;
+  font-weight: 800;
+  font-display: block;
+  src: url('../assets/fonts/atkinson-hyperlegible-next-800-ranks.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Fraunces';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('../assets/fonts/fraunces-600-latin.woff2') format('woff2');
+}

@@ -30,6 +30,14 @@ export const SUIT_NAMES_DE = ['Pik', 'Herz', 'Karo', 'Kreuz'] as const;
 
 /** Index labels as used today (A, 2–10, B, D, K). Index 0 is unused. */
 export const RANK_LABELS_DE = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'B', 'D', 'K'] as const;
+/** International index labels (A, 2–10, J, Q, K), Settings → Karten → Beschriftung. */
+export const RANK_LABELS_INTL = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'] as const;
+
+/** Index labels for the "Beschriftung" setting. */
+export function rankLabels(kind: 'de' | 'intl'): readonly string[] {
+  return kind === 'intl' ? RANK_LABELS_INTL : RANK_LABELS_DE;
+}
+
 export const RANK_NAMES_DE = ['', 'Ass', 'Zwei', 'Drei', 'Vier', 'Fünf', 'Sechs', 'Sieben', 'Acht', 'Neun', 'Zehn', 'Bube', 'Dame', 'König'] as const;
 
 export function cardId(suit: Suit, rank: Rank, deck = 0): CardId {

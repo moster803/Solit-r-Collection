@@ -1,0 +1,126 @@
+/*
+ * Design tokens shared by every theme.
+ *
+ * THEME TOKENS (each theme file in ./themes/ sets all of these on
+ * :root[data-theme='<id>'][data-scheme='dark'|'light']):
+ *
+ *   --chrome          browser/status bar colour (copied to <meta name="theme-color">)
+ *   --table-c/-e      table radial gradient: centre / edge
+ *   --table-text      text and icons drawn directly on the table (HUD, launcher)
+ *   --table-muted     secondary text on the table           (>= 4.5:1 on --table-c AND --table-e)
+ *   --table-line      empty-slot outlines on the table       (>= 3:1 on --table-c AND --table-e)
+ *   --surface/-2      sheets, dialogs, tiles / raised controls on them
+ *   --surface-line    hairlines and control borders on surfaces
+ *   --text/--muted    text on surfaces                        (>= 4.5:1)
+ *   --accent          primary buttons, focus ring and highlights on surfaces
+ *   --on-accent       text on --accent                       (>= 4.5:1)
+ *   --table-accent    accent drawn ON THE TABLE: hint/target rings, ripple, focus ring
+ *                     (>= 3:1 on the whole table gradient)
+ *   --select          two-step selection ring; a different hue than --table-accent, so the
+ *                     selected card and its targets never look alike (>= 3:1 on the table)
+ *   --nope            "not possible" outline flash on the table (reduced motion; >= 3:1 on --table-c)
+ *   --face/-edge      card paper / card hairline
+ *   --ink-black/-red  suit inks (two-colour deck)
+ *   --ink-blue/-green/-amber   extra inks for the 4-colour presets (>= 4.5:1 on --face)
+ *   --back-1/-2       card back: ground / line colour ("Ringe" pattern, built in JS)
+ *   --court-accent    second colour of the court emblems
+ *   --court-panel     pale panel behind the court emblems
+ *   --shadow-rgb      r, g, b of card and sheet shadows
+ *   --noise-opacity   opacity of the table noise texture (0.03–0.05)
+ *   --vignette        colour at the table's outer edge
+ *   --scrim           backdrop behind dialogs
+ *
+ * Adding a theme: one CSS file in ./themes/ + one entry in src/app/theme.ts.
+ */
+
+:root {
+  /* type */
+  --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-head: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-rank: 'Barlow Semi Condensed', 'Arial Narrow', system-ui, sans-serif;
+  --rank-weight: 700;
+  /* where the cap top sits below the top of a line-height:1 box, in em (font metrics) */
+  --rank-cap-top: 0.2em;
+
+  /* card face proportions, in card widths (design.md §2) */
+  --rank-size: 0.44;
+  --pip-size: 0.26;
+  --ix-left: 0.07;
+  --ix-top: 0.04;
+  --ix-right: 0.06;
+  --face-edge-w: 0.5px;
+
+  /* sizes */
+  --touch: 2.75rem; /* 44 px minimum target */
+  --bar-h: 3.4rem;
+  --radius-panel: 1.25rem;
+  --radius-ctl: 0.85rem;
+
+  /* suit inks (2 colours); data-suits switches to a 4-colour preset */
+  --ink-s0: var(--ink-black);
+  --ink-s1: var(--ink-red);
+  --ink-s2: var(--ink-red);
+  --ink-s3: var(--ink-black);
+
+  /* motion (design.md §3); the same numbers live in src/render/motion.ts (T, EASE) */
+  --t-xs: 90ms;
+  --t-s: 140ms;
+  --t-m: 200ms;
+  --t-l: 280ms;
+  --t-xl: 420ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --ease-io: cubic-bezier(0.65, 0, 0.35, 1);
+  /* 1 normally; 0 under reduced motion and Animationen "Aus" (data-motion on <html>) */
+  --motion-scale: 1;
+
+  /* highlights on the table (--select is a theme token) */
+  --hint: var(--table-accent);
+  --target: var(--table-accent);
+}
+
+:root[data-motion='reduced'],
+:root[data-motion='off'] {
+  --motion-scale: 0;
+}
+
+/* 4-colour presets (design.md §2): International ♦ blue ♣ green; Turnierbild ♠ green ♦ amber. */
+:root[data-suits='international'] {
+  --ink-s2: var(--ink-blue);
+  --ink-s3: var(--ink-green);
+}
+:root[data-suits='tournament'] {
+  --ink-s0: var(--ink-green);
+  --ink-s2: var(--ink-amber);
+}
+
+/* Großdruck (large print): bigger, heavier ranks in Atkinson Hyperlegible Next, stronger edges. */
+:root[data-print='large'] {
+  --font-rank: 'Atkinson Hyperlegible Next', 'Barlow Semi Condensed', system-ui, sans-serif;
+  --rank-weight: 800;
+  --rank-cap-top: 0.166em;
+  --rank-size: 0.52;
+  --pip-size: 0.3;
+  --ix-left: 0.06;
+  --ix-right: 0.05;
+}
+
+/* Higher contrast when the system asks for it (design.md §5.3). */
+@media (prefers-contrast: more) {
+  :root:root[data-theme][data-scheme] {
+    --face: #ffffff;
+    --face-edge: #000000;
+    --ink-black: #000000;
+    --ink-red: #a00018;
+    --noise-opacity: 0;
+    --face-edge-w: 1.5px;
+    /* secondary text and slot outlines as strong as the main table text */
+    --table-muted: var(--table-text);
+    --table-line: var(--table-text);
+  }
+  /* a solid table (app.css drops the gradient): the darkest tone in dark, the lightest in light */
+  :root:root[data-theme][data-scheme='light'] {
+    --table-e: var(--table-c);
+  }
+}

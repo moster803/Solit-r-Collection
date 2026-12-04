@@ -29,6 +29,32 @@ test.describe('small screens', () => {
     });
   }
 
+  for (const w of [320, 360]) {
+    test(`settings segment labels never wrap inside "(B, D, K)" or "2 Farben" at ${w} px`, async ({ page }) => {
+      await page.setViewportSize({ width: w, height: 740 });
+      await openGame(page);
+      await page.locator('[data-action=menu]').click();
+      await page.locator('#menu-settings').click();
+      const split = await page.$$eval('dialog[data-dialog=settings] [data-setting=cardLabels] button, dialog[data-dialog=settings] [data-setting=suitColors] button', (els) =>
+        els
+          .filter((b) => {
+            const text = b.firstChild;
+            if (!text || text.nodeType !== Node.TEXT_NODE) return false;
+            const s = text.textContent ?? '';
+            // the part that must stay on one line: "(…)" or the whole "2 Farben"
+            const from = s.includes('(') ? s.indexOf('(') : 0;
+            const r = document.createRange();
+            r.setStart(text, from);
+            r.setEnd(text, s.length);
+            const tops = new Set([...r.getClientRects()].map((x) => Math.round(x.top)));
+            return tops.size > 1;
+          })
+          .map((b) => b.textContent),
+      );
+      expect(split).toEqual([]);
+    });
+  }
+
   test('HUD fits at 320 px with 3 cards, 3 passes and scoring', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await openGame(page);
@@ -62,6 +88,28 @@ test.describe('small screens', () => {
       expect(r.last.height).toBeGreaterThanOrEqual(39);
     });
   }
+
+  for (const [w, h] of [
+    [740, 360],
+    [640, 300],
+    [800, 400],
+  ] as const) {
+    test(`landscape ${w}×${h}, text 130 %: the rail goes icons-only and every button fits`, async ({ page }) => {
+      await page.setViewportSize({ width: w, height: h });
+      await openGame(page);
+      await load(page, position({ t0: ['Ks'] }, { started: true }), { draw: 3, passes: 3, scoring: 'cash' });
+      await page.evaluate(() => (document.documentElement.style.fontSize = `${16 * 1.3}px`));
+      const r = await page.evaluate(() => {
+        const buttons = [...document.querySelectorAll('.bar button')].map((b) => b.getBoundingClientRect());
+        return { bottom: Math.max(...buttons.map((b) => b.bottom)), minH: Math.min(...buttons.map((b) => b.height)), ih: innerHeight };
+      });
+      expect(r.bottom).toBeLessThanOrEqual(r.ih);
+      expect(r.minH).toBeGreaterThanOrEqual(44);
+      // the labels are gone, the buttons keep their names
+      await expect(page.locator('.bar button span').first()).toBeHidden();
+      await expect(page.locator('.bar button[data-action=menu]')).toHaveAttribute('aria-label', /.+/);
+    });
+  }
 });
 
 test.describe('toasts and dialogs', () => {
@@ -70,6 +118,9 @@ test.describe('toasts and dialogs', () => {
     await openGame(page);
     await page.locator('[data-action=menu]').click();
     await expect(page.locator('dialog[data-dialog=menu]')).toBeVisible();
+    // Phase 1b motion: the sheet slides up for 280 ms; while its transform runs, the toast
+    // (which lives inside the top-layer dialog) is positioned relative to the moving sheet.
+    await page.waitForFunction(() => (document.querySelector('dialog[data-dialog=menu]') as HTMLElement).getAnimations().length === 0);
     const tapped = page.evaluate(() => (window as unknown as { __solitaire: { actionToast(): Promise<boolean> } }).__solitaire.actionToast());
     const btn = page.locator('#toast-test');
     await expect(btn).toBeVisible();
@@ -87,18 +138,63 @@ test.describe('toasts and dialogs', () => {
 });
 
 test.describe('reduced motion', () => {
-  test('switching reduced motion on while playing stops animations', async ({ page }) => {
+  // Phase 1b (design.md §3): reduced motion means no MOVEMENT — cards jump; only short
+  // opacity crossfades remain (flip 120 ms, deal 150 ms). "Animationen: Aus" means nothing at all.
+  // (Phase 1a expected zero animations for reduced motion; the spec now allows the fades.)
+  const tapStock = async (page: Page): Promise<{ transform: number; long: number; other: number; total: number }> => {
+    const box = await page.locator('.slot[data-pile="stock"]').boundingBox();
+    // Tap and inspect animations in the same task (no waiting for the board to settle).
+    await page.touchscreen.tap((box?.x ?? 0) + (box?.width ?? 0) / 2, (box?.y ?? 0) + (box?.height ?? 0) / 2);
+    return page.evaluate(() => {
+      const anims = document.getAnimations().filter((a) => a.playState === 'running');
+      let transform = 0;
+      let long = 0;
+      let other = 0;
+      for (const a of anims) {
+        const eff = a.effect as KeyframeEffect;
+        const props = new Set(eff.getKeyframes().flatMap((k) => Object.keys(k).filter((p) => !['offset', 'easing', 'composite', 'computedOffset'].includes(p))));
+        if (props.has('transform')) transform++;
+        else if ([...props].some((p) => p !== 'opacity')) other++;
+        if (Number(eff.getComputedTiming().endTime) > 150) long++;
+      }
+      return { transform, long, other, total: anims.length };
+    });
+  };
+
+  test('switching reduced motion on while playing: cards jump, only short fades', async ({ page }) => {
     await presetSettings(page, { autoPlay: 'off' });
     await openGame(page);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.waitForTimeout(50);
-    const box = await page.locator('.slot[data-pile="stock"]').boundingBox();
-    // Tap and count animations in the same task (no waiting for the board to settle).
-    await page.touchscreen.tap((box?.x ?? 0) + (box?.width ?? 0) / 2, (box?.y ?? 0) + (box?.height ?? 0) / 2);
-    const running = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length);
-    expect(running).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.dataset.motion)).toBe('reduced');
+    const r = await tapStock(page);
+    expect(r.transform).toBe(0);
+    expect(r.other).toBe(0);
+    expect(r.long).toBe(0);
     await settle(page);
     expect((await page.evaluate(() => (window as unknown as { __solitaire: { state(): { moves: number } } }).__solitaire.state().moves))).toBe(1);
+    expect(await page.evaluate(() => (window as unknown as { __solitaire: { audit(): string[] } }).__solitaire.audit())).toEqual([]);
+  });
+
+  test('Animationen "Aus": no animation at all, live from the settings', async ({ page }) => {
+    await presetSettings(page, { autoPlay: 'off' });
+    await openGame(page);
+    await page.locator('[data-action=menu]').click();
+    await page.locator('#menu-settings').click();
+    await page.locator('[data-setting=animation] [data-value=off]').click();
+    expect(await page.evaluate(() => document.documentElement.dataset.motion)).toBe('off');
+    await page.locator('#settings-close').click();
+    await expect(page.locator('dialog')).toHaveCount(0);
+    expect(await page.evaluate(() => document.getAnimations().length)).toBe(0); // sheets close without animation, too
+    const r = await tapStock(page);
+    expect(r.total).toBe(0);
+    // a new deal appears at once
+    await page.locator('[data-action=new]').click();
+    await page.locator('#confirm-yes').click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __solitaire: { state(): { moves: number } } }).__solitaire.state().moves)).toBe(0);
+    expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+    expect(await page.evaluate(() => (window as unknown as { __solitaire: { idle(): boolean } }).__solitaire.idle())).toBe(true);
+    expect(await page.evaluate(() => (window as unknown as { __solitaire: { audit(): string[] } }).__solitaire.audit())).toEqual([]);
   });
 });
 
