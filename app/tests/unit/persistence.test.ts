@@ -227,6 +227,49 @@ describe('settings', () => {
   });
 });
 
+describe('settings: Ton und Vibration (Phase 2)', () => {
+  it('defaults: sound off, volume 70 %, vibration Normal; old settings keep "Vibration aus"', () => {
+    expect(defaultSettings().global).toMatchObject({ sound: false, volume: 0.7, vibration: 'normal', haptics: true });
+    const kv = new Kv(new MemoryStorage());
+    kv.set('settings', { v: 1, global: { haptics: false }, games: {} });
+    expect(loadSettings(kv).global).toMatchObject({ vibration: 'off', volume: 0.7, sound: false });
+    kv.set('settings', { v: 1, global: { haptics: true, vibration: 'loud', volume: 7 }, games: {} });
+    expect(loadSettings(kv).global).toMatchObject({ vibration: 'normal', volume: 1 });
+    kv.set('settings', { v: 1, global: { vibration: 'light', volume: -1, sound: true }, games: {} });
+    expect(loadSettings(kv).global).toMatchObject({ vibration: 'light', volume: 0, sound: true });
+    kv.set('settings', { v: 1, global: { volume: 'laut' }, games: {} });
+    expect(loadSettings(kv).global.volume).toBe(0.7);
+  });
+
+  it('writes the Phase 1a flag `haptics` from the level, so a rollback (and back) keeps "Aus"', () => {
+    const kv = new Kv(new MemoryStorage());
+    const s = defaultSettings();
+    s.global.vibration = 'off';
+    s.global.haptics = true; // stale in memory: the save corrects it
+    saveSettings(kv, s);
+    const raw = JSON.parse(kv.getRaw('settings') ?? '{}') as { global: Record<string, unknown> };
+    expect(raw.global.haptics).toBe(false);
+    // an older build drops `vibration` (and `volume`) when it rewrites the object
+    const { vibration: _v, volume: _vol, ...rest } = raw.global;
+    kv.set('settings', { v: 1, global: rest, games: {} });
+    expect(loadSettings(kv).global).toMatchObject({ vibration: 'off', volume: 0.7 });
+  });
+
+  it('soundAsked: additive flag, default false; kept when stored, a bad value means "not asked"', () => {
+    expect(defaultSettings().global.soundAsked).toBe(false);
+    const kv = new Kv(new MemoryStorage());
+    const s = defaultSettings();
+    s.global.soundAsked = true;
+    saveSettings(kv, s);
+    expect(loadSettings(kv).global.soundAsked).toBe(true);
+    // Phase 1 settings (no flag) and garbage: ask once
+    kv.set('settings', { v: 1, global: { sound: false }, games: {} });
+    expect(loadSettings(kv).global.soundAsked).toBe(false);
+    kv.set('settings', { v: 1, global: { soundAsked: 'ja' }, games: {} });
+    expect(loadSettings(kv).global.soundAsked).toBe(false);
+  });
+});
+
 describe('migration runner', () => {
   it('runs pending migrations once, writes meta last, skips when schema is newer', () => {
     const st = new MemoryStorage();

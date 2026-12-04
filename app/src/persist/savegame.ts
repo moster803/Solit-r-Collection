@@ -266,6 +266,23 @@ export interface SaveSummary {
   won: boolean;
   savedAt: number;
   opts: unknown;
+  /**
+   * The saved board (piles + faceUp of the snapshot) for the launcher preview; null unless it is
+   * well-formed: pile arrays of card ids, a '0'/'1' faceUp string. Not checked against the rules.
+   */
+  board: { piles: Record<string, number[]>; faceUp: string } | null;
+}
+
+function peekBoard(snap: Partial<SerializedState>): SaveSummary['board'] {
+  const { piles, faceUp } = snap;
+  if (!isObj(piles) || typeof faceUp !== 'string' || !/^[01]*$/.test(faceUp)) return null;
+  const n = faceUp.length;
+  const out: Record<string, number[]> = {};
+  for (const [id, p] of Object.entries(piles)) {
+    if (!Array.isArray(p) || !p.every((c) => Number.isInteger(c) && c >= 0 && c < n)) return null;
+    out[id] = p as number[];
+  }
+  return { piles: out, faceUp };
 }
 
 /** Cheap look at a slot for the launcher ("Weiterspielen") without loading the game module. */
@@ -276,15 +293,18 @@ export function peekSavedGame(kv: Kv, gameId: string): SaveSummary | null {
     const x = JSON.parse(raw) as Partial<SavedGame>;
     const snap = x.snapshot;
     if (x.v !== 1 || x.game !== gameId || !snap || typeof snap.moves !== 'number') return null;
+    // never show absurd numbers from a damaged save ("-1:-1:-1")
+    const count = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0);
     return {
       game: gameId,
       seed: x.seed ?? 0,
-      moves: snap.moves,
-      timeMs: typeof snap.timeMs === 'number' ? snap.timeMs : 0,
+      moves: count(snap.moves),
+      timeMs: count(snap.timeMs),
       started: snap.started === true,
       won: snap.won === true,
       savedAt: typeof x.savedAt === 'number' ? x.savedAt : 0,
       opts: x.opts,
+      board: peekBoard(snap),
     };
   } catch {
     return null;

@@ -1,0 +1,134 @@
+/**
+ * Mini board: a small, static picture of a saved position for the launcher's
+ * "Weiterspielen" card (design.md §4: "a live SVG thumbnail of the current position").
+ *
+ * DOM-free. `miniBoard()` lays the saved piles out with the real layout engine (same fans,
+ * same compression as the board) in a virtual box of `width` × `height` units; `miniBoardSvg()`
+ * turns that into ONE SVG string: plain rects, a rank and a suit per visible card, the
+ * card back as one <use>d group. No card elements, no images, so it costs a few ms.
+ * Colours come from CSS classes (theme tokens, see .mini in styles/launcher.css), so the
+ * picture follows Kiefer / Salbei and the 4-colour presets without being rebuilt.
+ */
+
+import { rankOf, suitOf, type CardId } from '../engine/card';
+import type { LayoutSpec, PileKind } from '../engine/pile';
+import type { GameState, PileId } from '../engine/state';
+import { computeLayout, type LayoutTuning } from './layout-engine';
+
+export interface SavedBoard {
+  piles: Record<PileId, number[]>;
+  /** '0'/'1' per card id. */
+  faceUp: string;
+}
+
+export interface MiniCard {
+  card: CardId;
+  x: number;
+  y: number;
+  up: boolean;
+  /** Last card of its pile: fully visible (gets the big centre pip). */
+  top: boolean;
+}
+
+export interface MiniSlot {
+  pile: PileId;
+  kind: PileKind;
+  x: number;
+  y: number;
+}
+
+export interface MiniBoard {
+  width: number;
+  height: number;
+  cw: number;
+  ch: number;
+  r: number;
+  slots: MiniSlot[];
+  /** Visible cards in paint order (bottom first). Cards lying exactly under another are left out. */
+  cards: MiniCard[];
+  /** Cards on foundation piles / all cards on the board. */
+  foundationCards: number;
+  totalCards: number;
+}
+
+/** The index needs less room at this size than on the real board (only the rank is drawn). */
+const MINI_TUNING: Partial<LayoutTuning> = { maxCardWidth: 1000, minCardWidth: 4, minUpStep: 0.2, minDownStep: 0.06, indexCap: 0.3, indexPad: 1 };
+
+export function miniBoard(spec: LayoutSpec, board: SavedBoard, width: number, height: number, leftHanded = false): MiniBoard {
+  const faceUp = new Uint8Array(board.faceUp.length);
+  for (let i = 0; i < faceUp.length; i++) faceUp[i] = board.faceUp.charCodeAt(i) === 49 ? 1 : 0;
+  const piles: Record<PileId, CardId[]> = {};
+  for (const p of spec.piles) piles[p.id] = (board.piles[p.id] ?? []).slice();
+  const s: GameState = { piles, faceUp, counters: {}, moves: 0, timeMs: 0, started: true, won: false };
+  const pad = Math.max(2, width * 0.02);
+  const L = computeLayout(spec, s, { width, height, padX: pad, padTop: pad, padBottom: pad }, { ...MINI_TUNING, leftHanded });
+
+  const slots: MiniSlot[] = [];
+  const cards: MiniCard[] = [];
+  let foundationCards = 0;
+  let totalCards = 0;
+  for (const [id, g] of L.piles) {
+    slots.push({ pile: id, kind: g.spec.kind, x: g.slot.x, y: g.slot.y });
+    const ids = piles[id] ?? [];
+    totalCards += ids.length;
+    if (g.spec.kind === 'foundation') foundationCards += ids.length;
+    ids.forEach((c, j) => {
+      const p = g.cards[j];
+      if (!p) return;
+      const next = g.cards[j + 1];
+      // hidden under the next card of the same pile (stock, foundations, the waste's buried part)
+      if (next && Math.abs(next.x - p.x) < 0.25 && Math.abs(next.y - p.y) < 0.25) return;
+      cards.push({ card: c, x: p.x, y: p.y, up: faceUp[c] === 1, top: j === ids.length - 1 });
+    });
+  }
+  return { width, height, cw: L.cw, ch: L.ch, r: Math.max(1.5, L.cw * 0.08), slots, cards, foundationCards, totalCards };
+}
+
+const f = (n: number): string => String(Math.round(n * 10) / 10);
+
+/**
+ * SVG markup for a mini board. `labels` = rank labels (B/D/K or J/Q/K). The suit shapes are
+ * the app's sprite symbols #s0…#s3 (index.html). `id` prefixes the ids of the shared defs.
+ */
+export function miniBoardSvg(m: MiniBoard, labels: readonly string[], id = 'mb'): string {
+  const { cw, ch, r } = m;
+  const inset = cw * 0.07;
+  const frame = cw * 0.15;
+  // Card back: paper margin, ground, fine lattice, inner frame (a small "Gitter"). It is <use>d,
+  // and document CSS does not reach into <use> copies, so the colours are inline var()s.
+  const back =
+    `<g id="${id}-b">` +
+    `<rect style="fill:var(--face);stroke:rgba(var(--shadow-rgb),.3)" stroke-width=".6" width="${f(cw)}" height="${f(ch)}" rx="${f(r)}"/>` +
+    `<rect style="fill:var(--back-1)" x="${f(inset)}" y="${f(inset)}" width="${f(cw - 2 * inset)}" height="${f(ch - 2 * inset)}" rx="${f(r * 0.6)}"/>` +
+    `<rect fill="url(#${id}-l)" x="${f(frame)}" y="${f(frame)}" width="${f(cw - 2 * frame)}" height="${f(ch - 2 * frame)}"/>` +
+    `<rect style="fill:none;stroke:var(--back-2)" stroke-width=".8" x="${f(frame)}" y="${f(frame)}" width="${f(cw - 2 * frame)}" height="${f(ch - 2 * frame)}" rx="${f(r * 0.4)}"/>` +
+    `</g>`;
+  const cell = Math.max(2, cw * 0.16);
+  const lattice =
+    `<pattern id="${id}-l" width="${f(cell)}" height="${f(cell * 1.4)}" patternUnits="userSpaceOnUse">` +
+    `<path style="stroke:var(--back-2)" stroke-width=".5" stroke-opacity=".45" d="M0 0L${f(cell)} ${f(cell * 1.4)}M${f(cell)} 0L0 ${f(cell * 1.4)}"/></pattern>`;
+
+  let out = '';
+  for (const s of m.slots) out += `<rect class="ms" x="${f(s.x)}" y="${f(s.y)}" width="${f(cw)}" height="${f(ch)}" rx="${f(r)}"/>`;
+
+  const rk = cw * 0.38;
+  const pip = cw * 0.26;
+  const big = cw * 0.5;
+  for (const c of m.cards) {
+    if (!c.up) {
+      out += `<use href="#${id}-b" x="${f(c.x)}" y="${f(c.y)}"/>`;
+      continue;
+    }
+    const s = suitOf(c.card);
+    const label = labels[rankOf(c.card)] ?? '?';
+    out +=
+      `<rect class="mc" x="${f(c.x)}" y="${f(c.y)}" width="${f(cw)}" height="${f(ch)}" rx="${f(r)}"/>` +
+      `<text class="i${s}${label.length > 1 ? ' t' : ''}" x="${f(c.x + cw * 0.07)}" y="${f(c.y + cw * 0.06 + rk * 0.72)}" font-size="${f(rk)}">${label}</text>` +
+      `<use class="i${s}" href="#s${s}" x="${f(c.x + cw - pip - cw * 0.07)}" y="${f(c.y + cw * 0.09)}" width="${f(pip)}" height="${f(pip)}"/>`;
+    if (c.top) out += `<use class="i${s}" href="#s${s}" x="${f(c.x + (cw - big) / 2)}" y="${f(c.y + ch * 0.58 - big / 2)}" width="${f(big)}" height="${f(big)}"/>`;
+  }
+  return (
+    `<svg class="mini" viewBox="0 0 ${f(m.width)} ${f(m.height)}" aria-hidden="true" focusable="false">` +
+    `<defs>${lattice}${back}</defs>${out}</svg>`
+  );
+}

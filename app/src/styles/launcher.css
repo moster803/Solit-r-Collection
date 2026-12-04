@@ -1,0 +1,511 @@
+/* Launcher (src/app/shell/launcher.ts). Colours only from theme tokens, text in rem.
+   Every box has a fixed size or aspect ratio, so nothing shifts after the first paint. */
+
+.launcher {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.launcher .inner {
+  container: launcher / inline-size;
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 0.9rem max(1rem, 4vw) 1.4rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.35rem;
+}
+.launcher .eyebrow {
+  display: block;
+  margin: 0;
+  font: 650 0.72rem/1.2 var(--font-ui);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--table-muted);
+}
+
+/* ---------------------------------------------------------------- header */
+.lhead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 0.6rem;
+  align-items: start;
+  padding-top: 0.35rem;
+}
+.lhead h1 {
+  margin: 0.15rem 0 0;
+  font: 600 clamp(1.75rem, 8.6vw, 2.4rem) / 1.04 var(--font-head);
+  font-variation-settings: 'opsz' 72;
+  letter-spacing: -0.012em;
+  color: var(--table-text);
+  text-wrap: balance;
+}
+.lhead h1 .nowrap {
+  white-space: nowrap;
+}
+/* small text: the table text colour (≥ 4.5:1), the accent only in the outline */
+.lhead h1 .badge {
+  color: var(--table-text);
+  border-color: var(--table-accent);
+  vertical-align: 0.42em;
+}
+.lhead .quick {
+  display: flex;
+  gap: 0.3rem;
+  margin-right: -0.2rem;
+}
+.qbtn {
+  width: var(--touch);
+  height: var(--touch);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--table-text) 16%, transparent);
+  background: rgba(var(--shadow-rgb), 0.14);
+  color: var(--table-text);
+  cursor: pointer;
+}
+.qbtn .icon {
+  width: 1.3rem;
+  height: 1.3rem;
+  stroke-width: 1.8;
+}
+.qbtn:active {
+  background: color-mix(in srgb, var(--table-text) 14%, transparent);
+}
+/* with a running game the "Weiterspielen" card says enough: the games move up */
+.has-hero .lhead .sub {
+  display: none;
+}
+.lhead .sub {
+  grid-column: 1 / -1;
+  margin: 0.5rem 0 0;
+  max-width: 30rem;
+  font-size: 0.95rem;
+  color: var(--table-muted);
+}
+
+/* ---------------------------------------------------------------- "Weiterspielen" */
+.hero {
+  container: hero / inline-size;
+  display: block;
+  width: 100%;
+  padding: 0.5rem;
+  margin: 0;
+  text-align: start;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--surface-line) 85%, transparent);
+  border-radius: 1.4rem;
+  box-shadow:
+    0 16px 36px rgba(var(--shadow-rgb), 0.3),
+    0 2px 6px rgba(var(--shadow-rgb), 0.14);
+  cursor: pointer;
+  transition: transform var(--t-s) var(--ease-out);
+}
+.hero:active {
+  transform: scale(calc(1 - 0.012 * var(--motion-scale)));
+}
+.hero-in {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+/* the saved board on a strip of table */
+.hero-pv {
+  display: block;
+  aspect-ratio: 320 / 212;
+  border-radius: 1rem;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 140% 100% at 50% 28%, transparent 60%, var(--vignette) 100%),
+    radial-gradient(ellipse 125% 95% at 50% 28%, var(--table-c), var(--table-e));
+  box-shadow: inset 0 0 0 1px rgba(var(--shadow-rgb), 0.2);
+}
+.hero-body {
+  display: grid;
+  align-content: start;
+  gap: 0.55rem;
+  padding: 0.85rem 0.5rem 0.25rem;
+}
+.hero .eyebrow {
+  color: var(--muted);
+}
+.hero-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.65rem;
+}
+.hero-name {
+  font: 600 1.55rem/1.1 var(--font-head);
+  font-variation-settings: 'opsz' 48;
+}
+.chip {
+  padding: 0.14rem 0.6rem;
+  border-radius: 99px;
+  border: 1px solid var(--surface-line);
+  background: var(--surface-2);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1.25rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.hero-meta b {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text);
+}
+.hero-prog {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.meter {
+  position: relative;
+  flex: 0 0 4.5rem;
+  height: 0.38rem;
+  border-radius: 99px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--surface-line);
+  overflow: hidden;
+}
+.meter::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--p, 0%);
+  border-radius: inherit;
+  background: var(--accent);
+}
+.cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  min-height: 3.1rem;
+  margin-top: 0.3rem;
+  padding: 0 1rem;
+  border-radius: var(--radius-ctl);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+.cta .icon,
+.tile .play .icon {
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  width: 1.15rem;
+  height: 1.15rem;
+}
+/* wide cards (landscape phones, tablets): picture left, text right */
+@container hero (min-width: 33rem) {
+  .hero-in {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.4rem;
+  }
+  /* height-led: at most 56 % of the card's width and never taller than the screen allows */
+  .hero-pv {
+    justify-self: start;
+    height: min(19rem, 56cqi * 212 / 320, 100dvh - 7.6rem);
+    min-height: 9rem;
+  }
+  .hero-body {
+    align-content: center;
+    padding: 0.7rem 0.9rem;
+  }
+}
+
+/* mini board (render/mini-board.ts): classes, so the theme and the suit colours apply */
+.mini {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.mini .ms {
+  fill: rgba(var(--shadow-rgb), 0.12);
+  stroke: var(--table-line);
+  stroke-width: 1.2;
+}
+.mini .mc {
+  fill: var(--face);
+  stroke: var(--face-edge);
+  stroke-width: 0.6;
+}
+:root[data-scheme='dark'] .mini .mc {
+  stroke: rgba(0, 0, 0, 0.35);
+}
+.mini text {
+  font-family: var(--font-rank);
+  font-weight: var(--rank-weight);
+}
+.mini .t {
+  letter-spacing: -0.06em;
+}
+.mini .i0 {
+  fill: var(--ink-s0);
+}
+.mini .i1 {
+  fill: var(--ink-s1);
+}
+.mini .i2 {
+  fill: var(--ink-s2);
+}
+.mini .i3 {
+  fill: var(--ink-s3);
+}
+
+/* ---------------------------------------------------------------- game tiles */
+.games {
+  display: grid;
+  gap: 0.7rem;
+}
+.tiles {
+  display: grid;
+  /* auto-fit: one game fills the row; with more games phones get two columns */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: 0.8rem;
+}
+.tile {
+  container: tile / inline-size;
+  position: relative;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--surface-line) 85%, transparent);
+  border-radius: 1.3rem;
+  overflow: hidden;
+  box-shadow: 0 10px 28px rgba(var(--shadow-rgb), 0.22);
+}
+.tile-in {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.tile-art {
+  --cw: 2.45rem;
+  --ch: calc(var(--cw) * 1.4);
+  --r: calc(var(--cw) * 0.07);
+  display: grid;
+  place-items: center;
+  height: 8.2rem;
+  /* the cards' soft shadows stay on the table strip */
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 140% 100% at 50% 25%, transparent 55%, var(--vignette) 100%),
+    radial-gradient(ellipse 120% 100% at 50% 20%, var(--table-c), var(--table-e));
+}
+.tile-art .fan {
+  position: relative;
+  width: calc(var(--fw) * var(--cw));
+  height: calc(var(--fh) * var(--cw));
+}
+.tile-art .card {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.tile-art .card::after {
+  opacity: 0.45;
+}
+.tile-body {
+  display: grid;
+  align-content: start;
+  gap: 0.6rem;
+  padding: 0.85rem 0.9rem 0.95rem;
+}
+.tile h3 {
+  margin: 0;
+  font: 600 1.45rem/1.1 var(--font-head);
+  font-variation-settings: 'opsz' 48;
+}
+.tile .desc {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.tile-stats {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 0.65rem;
+  align-items: center;
+  font-size: 0.85rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.tile-stats .ring {
+  grid-row: 1 / span 2;
+  width: 2.5rem;
+  height: 2.5rem;
+}
+.tile-stats.empty {
+  display: block;
+}
+.tile-stats b {
+  font-size: 1.05rem;
+  color: var(--text);
+}
+.ring {
+  fill: none;
+  stroke-width: 4;
+}
+.ring .track {
+  stroke: color-mix(in srgb, var(--muted) 45%, transparent);
+}
+.ring .val {
+  stroke: var(--accent);
+  stroke-linecap: round;
+}
+.tile-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.15rem;
+}
+.tile-actions {
+  flex-wrap: wrap;
+}
+.tile-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 3rem;
+  padding: 0 0.9rem;
+}
+.tile .new.wide {
+  flex: 1 1 auto;
+}
+.tile .new {
+  position: relative;
+  z-index: 3;
+  flex: 0 0 auto;
+}
+.tile .new .icon {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+/* the play button covers the whole tile, so a tap on the art plays too */
+.tile .play::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+/* the running game's tile: a tap anywhere (but "Neues Spiel") continues, as the card above */
+.tile-hit {
+  position: absolute;
+  inset: 0;
+  z-index: 2; /* above the positioned card art */
+  cursor: pointer;
+}
+.tile:has(.play:active),
+.tile:has(.tile-hit:active) {
+  transform: scale(calc(1 - 0.012 * var(--motion-scale)));
+}
+.tile {
+  transition: transform var(--t-s) var(--ease-out);
+}
+@container tile (min-width: 25rem) {
+  .tile-in {
+    grid-template-columns: 13rem minmax(0, 1fr);
+  }
+  .tile-art {
+    --cw: 2.85rem;
+    height: auto;
+    min-height: 11rem;
+  }
+  .tile-body {
+    padding: 1rem 1.05rem 1.05rem;
+  }
+}
+
+/* ---------------------------------------------------------------- "Töne einschalten?" (once) */
+.ask {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.2rem 0.85rem;
+  padding: 1rem 1rem 1.05rem;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--surface-line) 85%, transparent);
+  border-radius: 1.3rem;
+  box-shadow: 0 10px 28px rgba(var(--shadow-rgb), 0.22);
+  --focus: var(--accent);
+}
+.ask-icon {
+  display: grid;
+  place-items: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-2));
+  color: var(--text);
+}
+.ask-icon .icon {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+.ask h2 {
+  margin: 0.25rem 0 0.3rem;
+  font: 600 1.25rem/1.15 var(--font-head);
+  font-variation-settings: 'opsz' 48;
+}
+.ask p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.ask-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.8rem;
+}
+.ask-actions .btn {
+  min-height: 3rem;
+  flex: 1 1 auto;
+}
+
+/* ---------------------------------------------------------------- footer */
+.launcher footer {
+  display: grid;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  color: var(--table-muted);
+}
+.launcher footer p {
+  margin: 0;
+}
+.beta-note {
+  font-size: 0.82rem;
+  background: rgba(var(--shadow-rgb), 0.16);
+  border: 1px solid color-mix(in srgb, var(--table-text) 14%, transparent);
+  border-radius: var(--radius-ctl);
+  padding: 0.6rem 0.8rem;
+  color: var(--table-muted);
+}
+
+/* ---------------------------------------------------------------- phones held sideways */
+@media (orientation: landscape) and (max-height: 540px) {
+  .launcher .inner {
+    gap: 1rem;
+    padding-top: 0.5rem;
+  }
+  .lhead {
+    align-items: center;
+  }
+  .lhead h1 {
+    font-size: 1.7rem;
+  }
+  .lhead .sub {
+    display: none;
+  }
+}

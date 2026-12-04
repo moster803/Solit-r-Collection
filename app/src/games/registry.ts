@@ -3,17 +3,24 @@
  * (still precached by the service worker, so all games work offline).
  */
 
-import type { AnyGameModule } from './types';
+import type { AnyGameModule, GameShelf } from './types';
+import { klondikeShelf } from './klondike/shelf';
 
+/**
+ * A new game appears on the launcher with one entry here: its tile (art, description, win
+ * rate from the stats) and, while a game of it runs, the "Weiterspielen" card with a preview.
+ */
 export interface GameEntry {
   id: string;
   /** German title for the launcher (duplicated here so the launcher needs no chunk). */
   title: string;
+  /** Launcher data that must not need the module (sync; see GameShelf). */
+  shelf: GameShelf;
   load: () => Promise<AnyGameModule>;
 }
 
 export const GAMES: readonly GameEntry[] = [
-  { id: 'klondike', title: 'Klondike', load: () => import('./klondike').then((m) => m.klondike) },
+  { id: 'klondike', title: 'Klondike', shelf: klondikeShelf, load: () => import('./klondike').then((m) => m.klondike) },
 ];
 
 export function findGame(id: string): GameEntry | undefined {

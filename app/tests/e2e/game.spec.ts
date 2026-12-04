@@ -253,7 +253,7 @@ test.describe('legacy data', () => {
     }, sc);
     await page.goto('/?test=1#/');
     await expect(page.locator('[data-action=resume]')).toBeVisible();
-    await expect(page.locator('.resume-info')).toContainText('18 Züge');
+    await expect(page.locator('.resume-info')).toContainText('Züge 18');
     await page.locator('[data-action=resume]').click();
     await settle(page);
     const legacy = JSON.parse(sc['klondike.game'] as string) as { S: { t: number[][]; moves: number } };

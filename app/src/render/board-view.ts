@@ -25,7 +25,9 @@ import { faceMarkup } from './card-art';
 import { buriedCards, chooseOrientation, computeLayout, landingRect, type BoardLayout, type CardPos, type LayoutTuning, type Rect, type Viewport } from './layout-engine';
 import { EASE, MOTION, approach, liftScaleAt, tiltDecay, tiltFor, type MotionLevel } from './motion';
 
-export type FxEvent = 'pick' | 'place' | 'nope' | 'flip' | 'foundation' | 'suitComplete';
+export type FxEvent = 'pick' | 'place' | 'nope' | 'flip' | 'draw' | 'recycle' | 'foundation' | 'suitComplete';
+/** What a card's arrival sounds like (by the piles it left and reached). */
+type LandFx = 'place' | 'draw' | 'recycle' | 'foundation';
 export type FxContext = 'player' | 'deal' | 'auto' | 'undo';
 
 export interface RenderOptions {
@@ -45,7 +47,7 @@ export interface RenderOptions {
   flipAt?: number;
   /** Foundation landing pulse + ripple (default true). */
   land?: boolean;
-  /** Who caused this (for sound/haptics later). */
+  /** Who caused this (sound/haptics: no vibration for deal, auto and undo). */
   context?: FxContext;
   /**
    * Leave lifted/dragged cards alone (they are about to be played: their flight must
@@ -77,6 +79,9 @@ interface Flight {
   anim: Animation;
   from: Vis;
   to: Vis;
+  /** Sound/haptics event due when this card lands (carried over when a new render retargets it). */
+  fx?: LandFx;
+  ctx?: FxContext;
 }
 
 interface DragState {
@@ -127,6 +132,15 @@ export function relabelCard(el: HTMLElement, c: CardId, labels: readonly string[
 const RECYCLE_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg>';
 
+/** The sound of a card arriving: on a foundation, coming off / going back to the stock, else a plain place. */
+function landFx(fromKind: string | undefined, toKind: string | undefined): LandFx {
+  if (toKind === 'foundation') return 'foundation';
+  // cards going back onto the stock: the waste turned over (or an undone draw)
+  if (toKind === 'stock') return 'recycle';
+  if (fromKind === 'stock') return 'draw';
+  return 'place';
+}
+
 const r2 = (n: number): number => Math.round(n * 100) / 100;
 const restTransform = (x: number, y: number): string => `translate3d(${r2(x)}px,${r2(y)}px,0)`;
 const fullTransform = (v: Vis): string => `translate3d(${r2(v.x)}px,${r2(v.y)}px,0) rotate(${r2(v.rot)}deg) scale(${r2(v.sc)})`;
@@ -139,7 +153,11 @@ export class BoardView {
   tuning: Partial<LayoutTuning> = {};
   /** Extra layer for overlays (auto-complete button, celebration canvas). */
   readonly overlay: HTMLElement;
-  /** Sound/haptics hook (Phase 2); called for pick-up, landing, flips, invalid moves. */
+  /**
+   * Sound/haptics hook (src/app/feedback.ts): pick-up, landings (place / draw / foundation /
+   * suitComplete), flips in place, invalid moves. Fired for every motion level, at the
+   * moment the card visibly arrives; each event at most once per render.
+   */
   onFx: ((e: FxEvent, c: CardId | null, ctx: FxContext) => void) | null = null;
 
   private cards: HTMLElement[] = [];
@@ -297,8 +315,25 @@ export class BoardView {
     const travel = animate && level === 'normal';
     const dealSlot = animate && o.dealFrom ? L.piles.get(o.dealFrom)?.slot : undefined;
     // an explicit settle (or a new deal) ends everything; with motion off, renders just jump
-    if (o.animate === false || dealSlot) this.stopAll();
+    if (o.animate === false || dealSlot) {
+      // cards snapped mid-flight have landed now (a quick next tap must not swallow their sound)
+      if (!dealSlot) this.flushLandings();
+      this.stopAll();
+    }
     const ctx = o.context ?? 'player';
+    // Sound/haptics. A settle and the deal are silent here (the game screen sounds the
+    // deal); otherwise each event once per render, when its first card arrives.
+    const quiet = o.animate === false || ctx === 'deal';
+    const said = new Set<FxEvent>();
+    const say = (e: FxEvent, c: CardId, cx: FxContext = ctx): void => {
+      if (quiet || said.has(e)) return;
+      said.add(e);
+      this.onFx?.(e, c, cx);
+    };
+    const arrive = (c: CardId, ev: LandFx, cx: FxContext = ctx): void => {
+      say(ev, c, cx);
+      if (ev === 'foundation' && rankOf(c) === 13) say('suitComplete', c, cx);
+    };
     const durOf = (dist: number): number => (typeof o.duration === 'function' ? o.duration(dist) : (o.duration ?? MOTION.dropMs));
     const easing = o.easing ?? EASE.out;
     const waits: Promise<unknown>[] = [];
@@ -312,6 +347,7 @@ export class BoardView {
       moved: boolean;
       delay: number;
       dur: number;
+      ev: LandFx | undefined;
     }
     const changes: Change[] = [];
     let landAt = 0;
@@ -340,13 +376,15 @@ export class BoardView {
       const delay = travel && o.delay ? o.delay(c, p) : 0;
       const dur = moved ? durOf(dist) : 0;
       if (moved) landAt = Math.max(landAt, delay + dur);
-      changes.push({ c, p, from, wasUp, moved, delay, dur });
+      // a card that changes piles makes a sound when it arrives; one still flying keeps its due sound
+      const ev = prev && prev.pile !== p.pile ? landFx(this.kindOf(L, prev.pile), this.kindOf(L, p.pile)) : this.flights[c]?.fx;
+      changes.push({ c, p, from, wasUp, moved, delay, dur, ev });
     }
 
     // pass 2: commit final places, start flights and flips
     const flipStill = o.flipAt ?? (landAt > 0 ? landAt + MOTION.flipAfterLanding : 0);
     for (const ch of changes) {
-      const { c, p, from, wasUp, moved, delay, dur } = ch;
+      const { c, p, from, wasUp, moved, delay, dur, ev } = ch;
       const el = this.cards[c] as HTMLElement;
       this.stopCard(c);
       this.held.delete(c);
@@ -365,7 +403,7 @@ export class BoardView {
         // dealt cards wait stacked on the stock: 28 lifted shadows there would add up
         el.classList.toggle('dealt', !!dealSlot);
         const anim = el.animate([{ transform: fullTransform(from) }, { transform: fullTransform(to) }], { duration: dur, delay, easing, fill: 'backwards' });
-        const rec: Flight = { anim, from, to };
+        const rec: Flight = { anim, from, to, ...(ev && !quiet ? { fx: ev, ctx } : {}) };
         this.flights[c] = rec;
         const kind = this.layout?.piles.get(p.pile)?.spec.kind;
         waits.push(
@@ -374,25 +412,35 @@ export class BoardView {
             this.flights[c] = null;
             el.style.zIndex = String(p.z);
             el.classList.remove('flying', 'dealt');
-            if (kind === 'foundation' && o.land !== false) this.landed(c, p.pile, ctx);
-            else if (o.land !== false && ctx === 'player') this.onFx?.('place', c, ctx);
+            if (kind === 'foundation' && o.land !== false) this.landed(c, p.pile);
+            if (ev) arrive(c, ev);
           }),
         );
       } else {
         el.style.zIndex = String(p.z);
         el.classList.remove('flying', 'dealt');
+        // no flight (reduced motion / off, or no distance): it has arrived now
+        if (ev) arrive(c, ev);
       }
+      // a card turning over in place (revealed tableau card, undo turning it back): when the flip starts
+      const flipsHere = !dealSlot && !ev && wasUp !== p.faceUp;
 
       if (dealSlot && level === 'reduced') {
         // reduced motion: the whole deal fades in at once
         waits.push(this.trackFlip(c, el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION.reducedDealFade, easing: 'linear' })));
         continue;
       }
+      if (flipsHere && !quiet && !said.has('flip')) {
+        const at = travel ? (moved ? delay + dur * 0.3 : flipStill) : 0;
+        if (at > 0) {
+          said.add('flip');
+          this.later(at, () => this.onFx?.('flip', c, ctx));
+        } else say('flip', c);
+      }
       if (!animate || wasUp === p.faceUp) continue;
       if (travel) {
         const at = moved ? (o.flipOnArrival ? delay + dur : delay + dur * 0.3) : flipStill;
         waits.push(this.flip(c, p.faceUp, at));
-        if (!moved && ctx !== 'deal') this.onFx?.('flip', c, ctx);
       } else {
         waits.push(this.crossfade(c, p.faceUp));
       }
@@ -450,8 +498,7 @@ export class BoardView {
   }
 
   /** Foundation landing: pulse on the card, ring ripple from the slot, sweep on a king. */
-  private landed(c: CardId, pile: PileId, ctx: FxContext): void {
-    this.onFx?.('foundation', c, ctx);
+  private landed(c: CardId, pile: PileId): void {
     if (this.motion !== 'normal') return;
     const inner = this.inners[c] as HTMLElement;
     void this.track(
@@ -470,7 +517,6 @@ export class BoardView {
       );
     }
     if (rankOf(c) === 13) {
-      this.onFx?.('suitComplete', c, ctx);
       const front = this.fronts[c] as HTMLElement;
       const sweep = document.createElement('i');
       sweep.className = 'sweep';
@@ -502,6 +548,25 @@ export class BoardView {
       fn();
     }, ms);
     this.timers.add(id);
+  }
+
+  private kindOf(L: BoardLayout, pile: PileId): string | undefined {
+    return L.piles.get(pile)?.spec.kind;
+  }
+
+  /** Plays the due landing sounds of cards still in flight (before a settle snaps them home). */
+  private flushLandings(): void {
+    const said = new Set<string>();
+    for (let c = 0; c < this.flights.length; c++) {
+      const f = this.flights[c];
+      if (!f?.fx || !f.ctx) continue;
+      const evs: FxEvent[] = f.fx === 'foundation' && rankOf(c) === 13 ? ['foundation', 'suitComplete'] : [f.fx];
+      for (const e of evs) {
+        if (said.has(e)) continue;
+        said.add(e);
+        this.onFx?.(e, c, f.ctx);
+      }
+    }
   }
 
   /**
@@ -552,9 +617,10 @@ export class BoardView {
 
   /**
    * Lifts `cards` (bottom first) at once (pointer down, before the drag threshold): they
-   * scale to 1.04 and get the lifted shadow. `dragTo` then moves them.
+   * scale to 1.04 and get the lifted shadow. `dragTo` then moves them. `announce: false`
+   * lifts silently (the press may still become a tap; `announcePick` sounds it once it drags).
    */
-  beginDrag(cards: CardId[]): void {
+  beginDrag(cards: CardId[], announce = true): void {
     if (!this.layout) return;
     this.endDrag();
     const now = performance.now();
@@ -591,8 +657,17 @@ export class BoardView {
       dirty: true,
       raf: 0,
     };
-    this.onFx?.('pick', cards[0] ?? null, 'player');
+    if (announce) this.announcePick();
     this.kick();
+  }
+
+  /**
+   * Sound/haptic "pick" for the lifted cards. Only for a real drag: a tap-to-move already
+   * sounds where the card lands, so a tap gives one buzz, not two (pick + place).
+   */
+  announcePick(): void {
+    const c = this.drag?.cards[0];
+    if (c !== undefined) this.onFx?.('pick', c, 'player');
   }
 
   /** Moves the lifted cards by (dx, dy) from their places (follows the finger 1:1). */

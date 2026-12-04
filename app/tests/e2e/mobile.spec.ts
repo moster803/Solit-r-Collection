@@ -135,6 +135,49 @@ test.describe('toasts and dialogs', () => {
     await page.locator('#menu-close').click();
     await expect(page.locator('dialog[data-dialog=menu]')).toHaveCount(0);
   });
+  test('a plain message never covers or swallows the tap on "Automatisch ablegen"; the pill stays on one line', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await presetSettings(page, { autoPlay: 'off' });
+    await openGame(page);
+    const spec: Record<string, string[]> = { t0: ['Ks', 'Qh'], t1: ['Kh', 'Qs'], t2: ['Kd', 'Qc'], t3: ['Kc', 'Qd'] };
+    const ranks = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J'];
+    ['s', 'h', 'd', 'c'].forEach((suit, i) => (spec[`f${i}`] = ranks.map((r) => r + suit)));
+    await load(page, { ...position(spec), moves: 100, started: true });
+    const pill = page.locator('[data-action=autocomplete]');
+    await expect(pill).toBeVisible();
+    // one line at 320 px (an absolutely placed box at left 50 % used to shrink to half the board)
+    const lines = await pill.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return new Set([...range.getClientRects()].map((x) => Math.round(x.top))).size;
+    });
+    expect(lines).toBe(1);
+    // a toast like "Bereit für offline", built the way toast() builds it
+    const r = await page.evaluate(() => {
+      let box = document.querySelector('.toasts');
+      if (!box) {
+        box = document.createElement('div');
+        box.className = 'toasts';
+        document.body.append(box);
+      }
+      const m = document.createElement('div');
+      m.className = 'toast';
+      m.textContent = 'Bereit für offline – du kannst ohne Internet spielen.';
+      box.append(m);
+      const p = (document.querySelector('[data-action=autocomplete]') as HTMLElement).getBoundingClientRect();
+      const tr = m.getBoundingClientRect();
+      return {
+        hit: (document.elementFromPoint(p.x + p.width / 2, p.y + p.height / 2) as HTMLElement | null)?.dataset.action ?? null,
+        overlap: tr.bottom > p.top && tr.top < p.bottom,
+        events: getComputedStyle(m).pointerEvents,
+      };
+    });
+    expect(r.hit).toBe('autocomplete');
+    expect(r.overlap).toBe(false);
+    expect(r.events).toBe('none');
+    await pill.click();
+    await expect(page.locator('dialog[data-dialog=win]')).toBeVisible({ timeout: 10_000 });
+  });
 });
 
 test.describe('reduced motion', () => {

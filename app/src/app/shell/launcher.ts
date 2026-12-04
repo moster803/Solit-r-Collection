@@ -1,86 +1,253 @@
-/** Launcher (#/): one tile per game, with "Weiterspielen" for a saved game. */
+/**
+ * Launcher (#/), design.md §4 "Home":
+ *   header      name (+ Test badge on /next/), quick links Statistik · Einstellungen · Über
+ *   hero        "Weiterspielen": mini picture of the saved board (one SVG, render/mini-board.ts),
+ *               game, variant, time, moves, foundation progress; one tap continues
+ *   ask         once: "Töne einschalten?" (design.md §3, sound is off by default)
+ *   Spiele      one tile per registry entry: real card art, description, win rate of the
+ *               finished games, games played, best time, streak. One clear action per state:
+ *               nothing running → "Spielen"; running (shown in the hero) → only "Neues Spiel",
+ *               a tap on the tile continues; running but not in the hero → "Weiterspielen" + "Neues Spiel"
+ *   footer      offline note, beta note, version
+ *
+ * Built synchronously from data that is already in memory or one localStorage read per game
+ * (no game module is loaded), so it is on screen in the same frame. Every box has a fixed
+ * size or aspect ratio: nothing moves once it is painted.
+ */
 
-import { GAMES } from '../../games/registry';
-import { cardId, rankLabels } from '../../engine/card';
+import { GAMES, type GameEntry } from '../../games/registry';
+import { rankLabels } from '../../engine/card';
 import { createCardElement } from '../../render/board-view';
+import { miniBoard, miniBoardSvg } from '../../render/mini-board';
 import { peekSavedGame } from '../../persist/savegame';
-import { h } from '../dom';
+import { ICONS, h, svg } from '../dom';
 import { t } from '../i18n';
 import { APP_VERSION, BUILD_ID, IS_BETA } from '../context';
+import { boardFits, isResumable, pickContinue, tileStats, type ContinueInfo } from './launcher-model';
+import { toast } from './toast';
 import type { App } from '../app';
 
-const DESCRIPTIONS: Record<string, string> = {
-  klondike: 'Der Klassiker: Baue vier Ablagen von Ass bis König.',
-};
+/** Virtual size of the mini board (SVG units ≈ CSS px on a phone); the box keeps this aspect ratio. */
+export const PREVIEW_W = 320;
+export const PREVIEW_H = 212;
 
-/** A small fan of real cards (same component as the board): two backs, A♥, K♠. */
-function thumb(labels: readonly string[]): HTMLElement {
-  const fan = h('div', { class: 'thumb', 'aria-hidden': 'true' });
-  const cards = [
-    { c: cardId(0, 7), up: false },
-    { c: cardId(3, 2), up: false },
-    { c: cardId(1, 1), up: true },
-    { c: cardId(0, 13), up: true },
-  ];
-  for (const { c, up } of cards) {
-    const { el } = createCardElement(c, labels);
+function iconButton(action: string, label: string, icon: string, onclick: () => void): HTMLElement {
+  return h('button', { type: 'button', class: 'qbtn', 'data-action': action, 'aria-label': label, title: label, onclick }, svg(icon));
+}
+
+function header(app: App, focusGame: string): HTMLElement {
+  const L = t.launcher;
+  const cut = L.title.lastIndexOf(' ') + 1;
+  return h(
+    'header',
+    { class: 'lhead' },
+    // the last word and the TEST badge stay together when the name wraps
+    h(
+      'h1',
+      {},
+      L.title.slice(0, cut),
+      h('span', { class: 'nowrap' }, L.title.slice(cut), IS_BETA ? h('span', { class: 'badge', title: t.appNameBeta }, L.testBadge) : null),
+    ),
+    h(
+      'nav',
+      { class: 'quick', 'aria-label': L.quickLinks },
+      iconButton('stats', L.stats, ICONS.stats, () => void app.openStats(focusGame)),
+      iconButton('settings', L.settings, ICONS.settings, () => void app.openSettings(focusGame)),
+      iconButton('about', L.about, ICONS.info, () => void app.openAbout()),
+    ),
+    h('p', { class: 'sub' }, L.subtitle),
+  );
+}
+
+function hero(app: App, info: ContinueInfo): HTMLElement {
+  const L = t.launcher;
+  const { entry, save, variant } = info;
+  const pv = h('span', { class: 'hero-pv' });
+  let progress: HTMLElement | null = null;
+  if (save.board && boardFits(save.board, entry.shelf.nCards)) {
+    try {
+      const spec = entry.shelf.layout(save.opts, 'portrait');
+      const m = miniBoard(spec, save.board, PREVIEW_W, PREVIEW_H, app.ctx.settings.global.leftHanded);
+      pv.innerHTML = miniBoardSvg(m, rankLabels(app.ctx.settings.global.cardLabels), 'pv');
+      if (m.totalCards > 0) {
+        const pct = Math.round((100 * m.foundationCards) / m.totalCards);
+        progress = h(
+          'span',
+          { class: 'hero-prog' },
+          h('span', { class: 'meter', style: `--p:${pct}%` }),
+          h('span', { class: 'prog-text' }, L.progress(m.foundationCards, m.totalCards)),
+        );
+      }
+    } catch {
+      /* no picture: the empty table stays */
+    }
+  }
+  const body = h(
+    'span',
+    { class: 'hero-body' },
+    h('span', { class: 'eyebrow' }, L.running),
+    h('span', { class: 'hero-title' }, h('span', { class: 'hero-name' }, entry.title), variant ? h('span', { class: 'chip', 'data-variant': '' }, variant) : null),
+    h(
+      'span',
+      { class: 'hero-meta resume-info' },
+      h('span', { 'data-stat': 'time' }, L.time, ' ', h('b', {}, t.fmtTime(save.timeMs))),
+      h('span', { 'data-stat': 'moves' }, L.moves, ' ', h('b', {}, t.fmtInt(save.moves))),
+    ),
+    progress,
+    h('span', { class: 'cta' }, svg(ICONS.play), h('span', {}, L.resume)),
+  );
+  return h(
+    'button',
+    {
+      type: 'button',
+      class: 'hero',
+      'data-action': 'resume',
+      'data-game': entry.id,
+      'aria-label': L.resumeLabel(entry.title, variant, save.timeMs, save.moves),
+      onclick: () => app.playGame(entry.id),
+    },
+    h('span', { class: 'hero-in' }, pv, body),
+  );
+}
+
+function art(entry: GameEntry, labels: readonly string[]): HTMLElement {
+  const box = h('div', { class: 'tile-art', 'aria-hidden': 'true' });
+  const fan = h('div', { class: 'fan' });
+  let w = 0;
+  let hgt = 0;
+  for (const a of entry.shelf.art) {
+    const { el } = createCardElement(a.card, labels);
     el.removeAttribute('title');
     el.removeAttribute('data-card');
-    if (up) el.classList.remove('down');
+    if (a.up) el.classList.remove('down');
+    el.style.transform = `translate(calc(var(--cw) * ${a.x}), calc(var(--cw) * ${a.y})) rotate(${a.rot ?? 0}deg)`;
     fan.append(el);
+    w = Math.max(w, a.x + 1);
+    hgt = Math.max(hgt, a.y + 1.4);
   }
-  return fan;
+  // the fan's box in card widths: CSS centres it
+  fan.style.setProperty('--fw', String(w));
+  fan.style.setProperty('--fh', String(hgt));
+  box.append(fan);
+  return box;
+}
+
+/** Win-rate ring (0–100) drawn with a dash of a circle whose circumference is 100. */
+function ring(v: number): SVGElement {
+  const tpl = document.createElement('template');
+  tpl.innerHTML =
+    `<svg class="ring" viewBox="0 0 36 36" aria-hidden="true" focusable="false">` +
+    `<circle class="track" cx="18" cy="18" r="15.9155"/>` +
+    (v > 0 ? `<circle class="val" cx="18" cy="18" r="15.9155" stroke-dasharray="${v} ${100 - v}" stroke-dashoffset="25"/>` : '') +
+    `</svg>`;
+  return tpl.content.firstElementChild as SVGElement;
+}
+
+function tileStatsEl(entry: GameEntry, st: ReturnType<typeof tileStats>, running: boolean): HTMLElement {
+  const L = t.launcher;
+  if (st.ratePct === null) {
+    return h('div', { class: 'tile-stats empty', 'data-played': '0' }, h('span', { class: 'none' }, running ? L.firstRunning : L.notPlayed));
+  }
+  const extra = [st.bestTimeMs !== null ? L.bestTime(st.bestTimeMs) : null, st.streak >= 2 ? L.streak(st.streak) : null].filter((x): x is string => !!x);
+  return h(
+    'div',
+    { class: 'tile-stats', 'data-played': String(st.played), 'data-rate': String(st.ratePct), 'aria-label': L.statsLabel(entry.title, st.ratePct, st.played, extra), role: 'img' },
+    ring(st.ratePct),
+    h('span', { class: 'rate' }, h('b', {}, `${st.ratePct} %`), ' ', L.winRate),
+    h('span', { class: 'played' }, [L.played(st.played), ...extra].join(' · ')),
+  );
+}
+
+/**
+ * One game tile. `inHero`: this game's running deal is the "Weiterspielen" card above, so the
+ * tile offers only "Neues Spiel" (a second yellow button for the same thing would compete).
+ */
+function tile(app: App, entry: GameEntry, labels: readonly string[], inHero: boolean): HTMLElement {
+  const L = t.launcher;
+  const running = isResumable(peekSavedGame(app.ctx.kv, entry.id));
+  const st = tileStats(app.ctx.stats, entry.id, running);
+  const newBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'btn new' + (inHero ? ' wide' : ''),
+      'data-action': 'new',
+      'aria-label': L.newLabel(entry.title),
+      onclick: () => app.confirmNewFromLauncher(entry.id),
+    },
+    svg(ICONS.plus),
+    h('span', {}, L.newGame),
+  );
+  // stretched over the whole tile (CSS): tapping the art plays too
+  const playBtn = (label: string): HTMLElement =>
+    h('button', { type: 'button', class: 'btn pri play', 'data-action': 'play', onclick: () => app.playGame(entry.id) }, svg(ICONS.play), h('span', {}, label));
+  const actions = !running ? [playBtn(L.play)] : inHero ? [newBtn] : [playBtn(L.resume), newBtn];
+  const body = h('div', { class: 'tile-body' }, h('h3', {}, entry.title), h('p', { class: 'desc' }, entry.shelf.description), tileStatsEl(entry, st, running), h('div', { class: 'tile-actions' }, ...actions));
+  // the hero's game: a tap on the tile continues it, like the card above (pointer only: for
+  // screen readers and keyboards the "Weiterspielen" card is that action, not a second copy)
+  const hit = inHero ? h('span', { class: 'tile-hit', 'aria-hidden': 'true', onclick: () => app.playGame(entry.id) }) : null;
+  return h('article', { class: 'tile' + (running ? ' running' : ''), 'data-game': entry.id }, hit, h('div', { class: 'tile-in' }, art(entry, labels), body));
+}
+
+/** Once: "Töne einschalten?" with [Töne an] [Nein danke]; the tap on "an" also unlocks audio. */
+function soundAsk(app: App): HTMLElement | null {
+  const L = t.launcher;
+  const g = app.ctx.settings.global;
+  if (g.sound || g.soundAsked || !app.fx.sound.supported) return null;
+  const answer = (on: boolean): void => {
+    g.soundAsked = true;
+    if (on) g.sound = true;
+    app.ctx.saveSettings();
+    app.fx.apply(g);
+    if (on) {
+      app.fx.previewSound();
+      toast(L.askDone, 4000);
+    }
+    const hadFocus = card.contains(document.activeElement);
+    card.remove();
+    if (hadFocus) document.querySelector<HTMLElement>('.launcher .hero, .launcher .tile button')?.focus({ preventScroll: true });
+  };
+  const card = h(
+    'section',
+    { class: 'ask', 'data-ask': 'sound', 'aria-labelledby': 'ask-h' },
+    h('span', { class: 'ask-icon', 'aria-hidden': 'true' }, svg(ICONS.sound)),
+    h(
+      'div',
+      { class: 'ask-body' },
+      h('h2', { id: 'ask-h' }, L.askTitle),
+      h('p', {}, L.askText),
+      h(
+        'div',
+        { class: 'ask-actions' },
+        h('button', { type: 'button', class: 'btn pri', 'data-action': 'sound-on', onclick: () => answer(true) }, L.askYes),
+        h('button', { type: 'button', class: 'btn', 'data-action': 'sound-no', onclick: () => answer(false) }, L.askNo),
+      ),
+    ),
+  );
+  return card;
 }
 
 export function renderLauncher(app: App): HTMLElement {
   const L = t.launcher;
   const labels = rankLabels(app.ctx.settings.global.cardLabels);
+  const cont = pickContinue(GAMES, (id) => peekSavedGame(app.ctx.kv, id));
+  const focusGame = cont?.entry.id ?? GAMES[0]?.id ?? 'klondike';
   const tiles = h('div', { class: 'tiles' });
-  for (const g of GAMES) {
-    const save = peekSavedGame(app.ctx.kv, g.id);
-    const resumable = !!save && save.started && !save.won;
-    const actions = h('div', { class: 'actions' });
-    if (resumable) {
-      actions.append(
-        h('button', { type: 'button', class: 'btn pri', 'data-action': 'resume', onclick: () => app.playGame(g.id) }, L.resume),
-        h('button', { type: 'button', class: 'btn', 'data-action': 'new', onclick: () => app.confirmNewFromLauncher(g.id) }, L.newGame),
-      );
-    } else {
-      actions.append(h('button', { type: 'button', class: 'btn pri', 'data-action': 'play', onclick: () => app.playGame(g.id) }, L.play));
-    }
-    tiles.append(
-      h(
-        'article',
-        { class: 'tile', 'data-game': g.id },
-        thumb(labels),
-        h('h2', {}, g.title),
-        h('p', {}, DESCRIPTIONS[g.id] ?? ''),
-        resumable && save ? h('div', { class: 'resume-info' }, L.resumeInfo(save.moves, save.timeMs)) : null,
-        actions,
-      ),
-    );
-  }
+  for (const g of GAMES) tiles.append(tile(app, g, labels, cont?.entry.id === g.id));
   const inner = h(
     'div',
-    { class: 'inner' },
-    // the last word and the TEST badge stay together when the name wraps (320 px phones)
+    { class: 'inner' + (cont ? ' has-hero' : '') },
+    header(app, focusGame),
+    cont ? hero(app, cont) : null,
+    soundAsk(app),
+    h('section', { class: 'games', 'aria-labelledby': 'games-h' }, h('h2', { id: 'games-h', class: 'eyebrow' }, L.games), tiles),
     h(
-      'h1',
+      'footer',
       {},
-      L.title.slice(0, L.title.lastIndexOf(' ') + 1),
-      h('span', { class: 'nowrap' }, L.title.slice(L.title.lastIndexOf(' ') + 1), IS_BETA ? h('span', { class: 'badge', title: t.appNameBeta }, L.testBadge) : null),
+      IS_BETA ? h('p', { class: 'beta-note' }, L.betaNote) : null,
+      h('p', {}, L.footer),
+      h('p', { class: 'ver' }, L.version(`${APP_VERSION} (${BUILD_ID})`)),
     ),
-    h('p', { class: 'sub' }, L.subtitle),
-    IS_BETA ? h('p', { class: 'beta-note' }, L.betaNote) : null,
-    tiles,
-    h(
-      'div',
-      { class: 'links' },
-      h('button', { type: 'button', class: 'btn', 'data-action': 'stats', onclick: () => app.openStats('klondike') }, L.stats),
-      h('button', { type: 'button', class: 'btn', 'data-action': 'settings', onclick: () => app.openSettings('klondike') }, L.settings),
-    ),
-    h('button', { type: 'button', class: 'link-btn', 'data-action': 'about', onclick: () => app.openAbout() }, L.about),
-    h('footer', {}, L.footer, h('br'), L.version(`${APP_VERSION} (${BUILD_ID})`)),
   );
   return h('section', { class: 'screen launcher', 'data-screen': 'launcher' }, inner);
 }

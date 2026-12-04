@@ -6,6 +6,9 @@
  * "Stapel umdrehen" (never "mischen"), foundations are "Ablagen".
  */
 
+/** "1 Spiel" / "1.234 Spiele". */
+const played = (n: number): string => (n === 1 ? '1 Spiel' : `${n.toLocaleString('de-DE')} Spiele`);
+
 const fmtTime = (ms: number): string => {
   const s = Math.floor(ms / 1000);
   const h = Math.floor(s / 3600);
@@ -28,10 +31,35 @@ export const de = {
     subtitle: 'Kartenspiele ohne Werbung, ohne Konto, offline spielbar.',
     betaNote:
       'Testversion: Deine Spielstände und Statistik hier sind eine Kopie und getrennt von der bisherigen App. Die bisherige App bleibt unverändert.',
-    play: 'Spielen',
+    quickLinks: 'Schnellzugriff',
+    // "Weiterspielen" card
+    running: 'Laufende Partie',
     resume: 'Weiterspielen',
+    // label first, as in the game's header ("Zeit 0:07  Züge 27")
+    time: 'Zeit',
+    moves: 'Züge',
+    progress: (done: number, total: number): string => `${done} von ${total} Karten abgelegt`,
+    resumeLabel: (game: string, variant: string, ms: number, moves: number): string =>
+      `Weiterspielen: ${game}${variant ? `, ${variant}` : ''}, Zeit ${fmtTime(ms)}, ${moves} ${moves === 1 ? 'Zug' : 'Züge'}`,
+    // game tiles
+    games: 'Spiele',
+    play: 'Spielen',
     newGame: 'Neues Spiel',
-    resumeInfo: (moves: number, ms: number): string => `Laufende Partie: ${moves} ${moves === 1 ? 'Zug' : 'Züge'}, ${fmtTime(ms)}`,
+    newLabel: (game: string): string => `Neues Spiel: ${game}`,
+    winRate: 'gewonnen',
+    played,
+    notPlayed: 'Noch nicht gespielt',
+    firstRunning: 'Deine erste Partie läuft',
+    bestTime: (ms: number): string => `Bestzeit ${fmtTime(ms)}`,
+    streak: (n: number): string => `Serie ${n}`,
+    /** Screen reader text of a tile's numbers; `extra` = best time, streak. */
+    statsLabel: (game: string, pct: number, n: number, extra: readonly string[] = []): string => [`${game}: ${pct} % gewonnen`, played(n), ...extra].join(', '),
+    // one-time question (design.md §3: sound is off by default and asked once)
+    askTitle: 'Töne einschalten?',
+    askText: 'Leise Klänge zu jedem Zug und eine kleine Melodie zum Gewinn. Jederzeit änderbar in den Einstellungen.',
+    askYes: 'Töne an',
+    askNo: 'Nein danke',
+    askDone: 'Töne sind an. Lautstärke und Vibration: Einstellungen → Ton und Vibration.',
     stats: 'Statistik',
     settings: 'Einstellungen',
     about: 'Über & Lizenzen',
@@ -43,6 +71,7 @@ export const de = {
     time: 'Zeit',
     moves: 'Züge',
     score: 'Punkte',
+    home: 'Alle Spiele',
   },
 
   bar: {
@@ -137,9 +166,16 @@ export const de = {
     tapChoices: { move: 'Bewegt sie automatisch', select: 'Auswählen, dann Ziel antippen' },
     autoComplete: '„Automatisch ablegen“ anbieten, wenn sicher gewonnen',
     leftHanded: 'Linkshänder-Modus (Stapel rechts)',
-    sound: 'Ton',
-    haptics: 'Vibration',
-    comingLater: 'kommt in einer späteren Version',
+    sound: 'Töne',
+    // Web Audio on Android plays on the media stream: the ringer's silent mode does not mute it
+    soundNote: 'Selbst erzeugte, leise Klänge für Karten, Ablagen und den Gewinn. Sie folgen der Medienlautstärke deines Handys und sind auch im Lautlos-Modus zu hören.',
+    noSound: 'Dieser Browser kann keine Töne erzeugen.',
+    volume: 'Lautstärke',
+    volumeValue: (pct: number): string => `${pct} Prozent`,
+    vibration: 'Vibration',
+    vibrationChoices: { off: 'Aus', light: 'Leicht', normal: 'Normal', strong: 'Stark' },
+    noVibration: 'Dieses Gerät oder dieser Browser kann nicht vibrieren.',
+    feedbackNote: 'Im Energiesparmodus oder bei „Nicht stören“ kann die Vibration ausbleiben.',
     on: 'An',
     off: 'Aus',
     close: 'Fertig',

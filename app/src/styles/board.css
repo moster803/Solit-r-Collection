@@ -355,8 +355,14 @@
   color: var(--on-accent);
   border: 0;
   border-radius: 99px;
-  padding: 0 1.5rem;
+  padding: 0 1.4rem;
   min-height: 3rem;
+  /* one line: as an absolutely placed box at left 50 % it would otherwise shrink to half the board */
+  width: max-content;
+  max-width: calc(100% - 1.5rem);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: 650;
   letter-spacing: 0.01em;
   box-shadow:

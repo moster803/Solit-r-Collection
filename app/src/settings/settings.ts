@@ -7,6 +7,7 @@
  */
 
 import type { AutoPlayPolicy } from '../engine/autoplay';
+import { DEFAULT_VOLUME, VIBRATION_LEVELS, type VibrationLevel } from '../fx/spec';
 import type { Kv } from '../persist/kv';
 
 export const SETTINGS_KEY = 'settings';
@@ -21,8 +22,22 @@ export interface GlobalSettings {
   leftHanded: boolean;
   /** Settings → Animationen: Normal / Reduziert / Aus (design.md §3). */
   animation: AnimationChoice;
+  /** Settings → Ton und Vibration: synthesised sounds (default off, design.md §3). */
   sound: boolean;
+  /** Sound volume 0..1 (slider). */
+  volume: number;
+  /**
+   * The start page asked once "Töne einschalten?" (design.md §3: sound is off by default and
+   * asked once). Additive: an older build drops it, so after a rollback the question comes once more.
+   */
+  soundAsked: boolean;
+  /**
+   * Phase 1a flag, kept for rollback: always written as `vibration !== 'off'` (an older
+   * build that rewrites the settings keeps "Aus" this way).
+   */
   haptics: boolean;
+  /** Vibration strength: Aus / Leicht / Normal / Stark. */
+  vibration: VibrationLevel;
   showTimer: boolean;
   /** Visual theme (registry: src/app/theme.ts). Only 'kiefer' exists so far. */
   theme: ThemeId;
@@ -56,7 +71,10 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
   leftHanded: false,
   animation: 'normal',
   sound: false,
+  volume: DEFAULT_VOLUME,
+  soundAsked: false,
   haptics: true,
+  vibration: 'normal',
   showTimer: true,
   theme: 'kiefer',
   scheme: 'system',
@@ -92,7 +110,11 @@ export function validateSettings(raw: unknown): Settings | null {
       // Phase 1a had an unused 'fast' value (never offered in the UI): it becomes 'normal'.
       animation: pick(g.animation, ['normal', 'reduced', 'off'] as const, d.animation),
       sound: bool('sound'),
+      volume: typeof g.volume === 'number' && Number.isFinite(g.volume) ? Math.min(1, Math.max(0, g.volume)) : d.volume,
+      soundAsked: bool('soundAsked'),
       haptics: bool('haptics'),
+      // older settings only had the on/off flag: off stays off
+      vibration: pick(g.vibration, VIBRATION_LEVELS, g.haptics === false ? 'off' : d.vibration),
       showTimer: bool('showTimer'),
       theme: pick(g.theme, THEME_IDS, d.theme),
       // Phase 1a stored the light/dark choice as `theme` ('system'|'light'|'dark').
@@ -116,5 +138,5 @@ export function loadSettings(kv: Kv): Settings {
 export function saveSettings(kv: Kv, s: Settings): boolean {
   // Rollback help: Phase 1a only knows `largeIndices` (and rebuilds the object on its first
   // save, dropping `largePrint`), so Großdruck is also written under the old name.
-  return kv.set(SETTINGS_KEY, { ...s, global: { ...s.global, largeIndices: s.global.largePrint } });
+  return kv.set(SETTINGS_KEY, { ...s, global: { ...s.global, largeIndices: s.global.largePrint, haptics: s.global.vibration !== 'off' } });
 }

@@ -22,6 +22,7 @@ import { buildSettingsBody } from './shell/settings-view';
 import { buildStatsBody } from './shell/stats-view';
 import { applyAppearance } from './theme';
 import { motionLevel, setAnimationSetting } from './motion';
+import { installFeedback, type FeedbackPlayer } from './feedback-player';
 import { EASE, MOTION } from '../render/motion';
 
 interface RouteState {
@@ -33,6 +34,8 @@ interface RouteState {
 export class App {
   readonly ctx = new AppContext();
   readonly dialogs = new Dialogs();
+  /** Sound and vibration (Settings → Ton und Vibration). */
+  readonly fx: FeedbackPlayer = installFeedback(this.ctx.settings.global);
   game: GameScreen | null = null;
   private screen: HTMLElement | null = null;
   private current: Route | null = null;
@@ -126,6 +129,15 @@ export class App {
     el.animate(frames, { duration: level === 'normal' ? MOTION.screenMs : MOTION.reducedSheet, easing: EASE.io });
   }
 
+  /** Rebuilds the launcher in place (no transition), e.g. after a settings change. */
+  refreshLauncher(): void {
+    const el = renderLauncher(this);
+    const top = this.screen?.scrollTop ?? 0;
+    this.screen?.replaceWith(el);
+    this.screen = el;
+    el.scrollTop = top;
+  }
+
   private teardown(): void {
     this.game?.destroy();
     this.game = null;
@@ -178,9 +190,11 @@ export class App {
         changed = true;
         applyAppearance(this.ctx.settings.global);
         setAnimationSetting(this.ctx.settings.global.animation);
+        this.fx.apply(this.ctx.settings.global);
         if (running) running.refresh();
       },
       openAbout: () => void this.openAbout(),
+      fx: this.fx,
     });
     const opts = {
       name: 'settings',
@@ -189,6 +203,8 @@ export class App {
       actions: [[{ label: t.settings.close, primary: true, id: 'settings-close' }]],
       onClose: () => {
         if (changed && running && this.game === running) running.settingsChanged();
+        // the launcher's card art and preview use the card labels / left-hand setting
+        if (changed && this.current?.name === 'launcher' && this.screen?.dataset.screen === 'launcher') this.refreshLauncher();
       },
     };
     if (replace && !replace.closed) this.dialogs.replace(replace, opts);

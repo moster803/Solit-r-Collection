@@ -39,10 +39,10 @@ import {
   type KlondikeOptions,
 } from './rules';
 import { planAutoComplete } from '../../engine/autoplay';
+import { DEFAULT_OPTIONS, normalizeOptions, variantKey, variantLabel } from './options';
 
 export type { KlondikeOptions } from './rules';
-
-export const DEFAULT_OPTIONS: KlondikeOptions = { draw: 1, passes: 'unlimited', scoring: 'none' };
+export { DEFAULT_OPTIONS, normalizeOptions };
 
 const OPTIONS: OptionSpec[] = [
   {
@@ -73,15 +73,6 @@ const OPTIONS: OptionSpec[] = [
     note: 'Standard: +10 je Karte auf einer Ablage, +5 je aufgedeckte Karte. Kasse: Einsatz 52, +5 je Karte auf einer Ablage.',
   },
 ];
-
-export function normalizeOptions(raw: unknown): KlondikeOptions {
-  const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
-  return {
-    draw: r.draw === 3 ? 3 : r.draw === 1 ? 1 : DEFAULT_OPTIONS.draw,
-    passes: r.passes === 1 || r.passes === 3 || r.passes === 'unlimited' ? r.passes : DEFAULT_OPTIONS.passes,
-    scoring: r.scoring === 'standard' || r.scoring === 'cash' || r.scoring === 'none' ? r.scoring : DEFAULT_OPTIONS.scoring,
-  };
-}
 
 /* ------------------------------------------------------------------ deal */
 
@@ -292,9 +283,8 @@ export const klondike: GameModule<KlondikeOptions> = {
   options: OPTIONS,
   defaultOptions: DEFAULT_OPTIONS,
   normalizeOptions,
-  variantKey: (o) => `draw${o.draw}` + (o.passes === 'unlimited' ? '' : `-p${o.passes}`),
-  variantLabel: (o) =>
-    (o.draw === 3 ? '3 Karten' : '1 Karte') + (o.passes === 'unlimited' ? '' : o.passes === 1 ? ' · 1 Durchgang' : ` · ${o.passes} Durchgänge`),
+  variantKey,
+  variantLabel,
   nCards: 52,
   pileIds: () => PILE_IDS.slice(),
   layout: (o: KlondikeOptions, orientation: Orientation) => klondikeLayout(o, orientation),

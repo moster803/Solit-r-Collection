@@ -77,7 +77,13 @@ export class GameScreen implements InputHost {
     const score = h('b', { 'data-hud': 'score' }, '0');
     const scoreWrap = h('span', { hidden: true }, `${L.hud.score} `, score);
     const tag = h('span', { class: 'tag', 'data-hud': 'variant' });
-    const hud = h('header', { class: 'hud' }, h('span', {}, `${L.hud.time} `, time), h('span', {}, `${L.hud.moves} `, moves), scoreWrap, h('span', { class: 'sp' }), tag);
+    // back to the start page (design.md §4 "back chevron"); the menu and the Back gesture do the same
+    const home = h('button', { type: 'button', class: 'home', 'data-action': 'home', 'aria-label': L.hud.home, title: L.hud.home }, svg(ICONS.back));
+    home.addEventListener('click', () => {
+      this.input.cancel();
+      void this.app.goLauncher();
+    });
+    const hud = h('header', { class: 'hud' }, home, h('span', {}, `${L.hud.time} `, time), h('span', {}, `${L.hud.moves} `, moves), scoreWrap, h('span', { class: 'sp' }), tag);
     this.hud = { time, moves, score, scoreWrap, tag };
 
     const mk = (icon: string, label: string, aria: string, name: string): HTMLButtonElement =>
@@ -96,8 +102,8 @@ export class GameScreen implements InputHost {
     this.root = h('section', { class: 'screen game', 'data-screen': 'game' }, hud, boardEl, bar);
 
     this.board = new BoardView(boardEl, (o) => this.game.layout(this.session.opts, o), game.nCards);
-    // sound/haptics hook (no-op until Phase 2)
-    this.board.onFx = (e, c, context) => feedback(e === 'nope' ? 'nope' : e, { ...(c !== null ? { card: c } : {}), context });
+    // sound/haptics (feedback-player.ts): the board reports pick-up, landings, flips, invalid moves
+    this.board.onFx = (e, c, context) => feedback(e, { ...(c !== null ? { card: c } : {}), context });
     boardEl.append(this.autoBtn);
     this.input = new BoardInput(this.board, this);
     this.applySettings();
@@ -462,7 +468,8 @@ export class GameScreen implements InputHost {
         if (token !== this.animToken || this.disposed) return;
         applyEffects(sim, (entry.steps[i] as HistoryEntry['steps'][number]).effects);
         const last = i === entry.steps.length - 1;
-        const o: RenderOptions = i === 0 ? first : { duration: auto ? MOTION.autoTravel : 170, context };
+        // the autoplay moves after a player move sound, but do not vibrate ('auto')
+        const o: RenderOptions = i === 0 ? first : { duration: auto ? MOTION.autoTravel : 170, context: 'auto' };
         flights.push(this.board.render(last ? this.session.state : sim, o));
         if (!last) await wait(auto ? MOTION.autoStagger : i === 0 ? 150 : 110);
       }

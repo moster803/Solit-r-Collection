@@ -164,8 +164,8 @@ export class BoardInput {
       /* ignore */
     }
     if (pickable) {
-      // lift at once, without waiting for the drag threshold
-      this.board.beginDrag(cards);
+      // lift at once, without waiting for the drag threshold (silent: it may still be a tap)
+      this.board.beginDrag(cards, false);
       this.press.lifted = true;
     }
   };
@@ -196,7 +196,7 @@ export class BoardInput {
     if (!p.lifted) {
       this.board.beginDrag(p.cards);
       p.lifted = true;
-    }
+    } else this.board.announcePick();
     this.board.setDragLift(p.type === 'touch' || p.type === 'pen' ? Math.min(L.ch * 0.32, 30) : 0);
     p.targets = this.host.targets(p.pile, p.index);
     this.markTargets(p.targets, null);
@@ -290,7 +290,12 @@ export class BoardInput {
       if (this.host.version() === before) this.host.returnCards();
       return;
     }
-    this.endDrag(same && to !== null && this.host.drop(p.pile as PileId, p.index, to));
+    const played = same && to !== null && this.host.drop(p.pile as PileId, p.index, to);
+    // dropped somewhere it cannot go (not just put back on its own pile): "nope" sound/buzz
+    if (!played && same && L && r && p.pile !== null && !insideRect(L.piles.get(p.pile)?.hit, r.x + r.w / 2, r.y + r.h / 2)) {
+      this.board.onFx?.('nope', p.cards[0] ?? null, 'player');
+    }
+    this.endDrag(played);
   }
 
   private slipped(p: Press, x: number, y: number): boolean {
@@ -320,4 +325,8 @@ export class BoardInput {
     el.removeEventListener('pointercancel', this.onCancel);
     el.removeEventListener('lostpointercapture', this.onCancel);
   }
+}
+
+function insideRect(r: Rect | undefined, x: number, y: number): boolean {
+  return !!r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 }

@@ -21,8 +21,8 @@ Die ausführlichen Analysen, auf denen dieser Plan beruht, liegen in [`docs/anal
 |---|---|---|
 | 0 | Bestätigte Fehler in der jetzigen App beheben | fertig, live |
 | 1a | Neues Fundament: Spielkern, Klondike darauf, Tests, Testversion unter `/next/` | fertig, live unter `/next/` |
-| 1b | Neues Design und Animationen | fertig auf dem Branch; Bildkarten Variante A werden eingebaut, danach gemeinsam live |
-| 2 | Komfort, Feinschliff von Bedienung und Optik, Umstieg auf die Hauptadresse | als Nächstes |
+| 1b | Neues Design und Animationen | fertig, live unter /next/ (mit Bildkarten Variante A) |
+| 2 | Komfort, Feinschliff von Bedienung und Optik, Umstieg auf die Hauptadresse | Teil 1 fertig auf dem Branch (Töne, Vibration, neue Startseite, App-Symbol); Umstieg erst nach Test auf dem Handy |
 | 3 | Lösbare Spiele, Tagesaufgabe, Punkte-Modi, Statistik, weitere Designs | offen |
 | 4 | FreeCell | offen |
 | 5 | Spider (1, 2 oder 4 Farben) | offen |

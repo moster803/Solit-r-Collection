@@ -8,6 +8,8 @@ import type { AutoPlayPolicy } from '../../engine/autoplay';
 import { cardId, rankLabels, type CardId } from '../../engine/card';
 import { createCardElement } from '../../render/board-view';
 import type { AnimationChoice, CardLabels, ColorScheme, SuitColors } from '../../settings/settings';
+import { VIBRATION_LEVELS, type VibrationLevel } from '../../fx/spec';
+import type { FeedbackPlayer } from '../feedback-player';
 import { h } from '../dom';
 import { t } from '../i18n';
 import type { AppContext } from '../context';
@@ -42,6 +44,38 @@ export interface SettingsViewOptions {
   onChange: () => void;
   /** Opens "Über & Lizenzen" on top of the settings. */
   openAbout?: () => void;
+  /** Sound and vibration player (previews; absent: the controls only store the choice). */
+  fx?: FeedbackPlayer;
+}
+
+/**
+ * Volume slider 0–100 %. `onSet(value, done, sample)`: while dragging at most every 160 ms
+ * (with a sample sound), and once more when the finger lets go (done).
+ */
+function volumeSlider(value: number, disabled: boolean, onSet: (v: number, done: boolean, sample: boolean) => void): { wrap: HTMLElement; input: HTMLInputElement } {
+  const pct = Math.round(value * 100);
+  // named by its "Lautstärke" label (linkLabels); the value is read as "70 Prozent", not "70"
+  const input = h('input', { type: 'range', min: '0', max: '100', step: '5', value: String(pct), disabled, 'aria-valuetext': t.settings.volumeValue(pct) });
+  const out = h('output', { 'aria-hidden': 'true' }, `${pct} %`);
+  let last = 0;
+  const read = (): number => Math.min(100, Math.max(0, Number(input.value) || 0));
+  input.addEventListener('input', () => {
+    const v = read();
+    out.textContent = `${v} %`;
+    input.setAttribute('aria-valuetext', t.settings.volumeValue(v));
+    // a sample now and then while dragging, not one per step
+    const now = performance.now();
+    if (now - last < 160) return;
+    last = now;
+    onSet(v / 100, false, true);
+  });
+  input.addEventListener('change', () => {
+    const now = performance.now();
+    const sample = now - last >= 160;
+    if (sample) last = now;
+    onSet(read() / 100, true, sample);
+  });
+  return { wrap: h('div', { class: 'range', 'data-setting': 'volume' }, input, out), input };
 }
 
 /** Four sample cards (A♠, 10♥, D♦, K♣) that follow the card settings live. */
@@ -57,6 +91,23 @@ function cardPreview(labels: readonly string[]): HTMLElement {
     row.append(el);
   }
   return row;
+}
+
+let labelSeq = 0;
+
+/**
+ * Gives every control the text of the label above it as its accessible name: a screen reader
+ * says "Vibration, Gruppe: Aus, Leicht …" instead of a bare "Aus" (there are several of those).
+ */
+function linkLabels(out: HTMLElement[]): void {
+  out.forEach((el, i) => {
+    const next = out[i + 1];
+    if (!el.classList.contains('lbl') || !next) return;
+    const target = next.classList.contains('seg') ? next : next.querySelector('input');
+    if (!target) return;
+    el.id ||= `set-lbl-${++labelSeq}`;
+    target.setAttribute('aria-labelledby', el.id);
+  });
 }
 
 export function buildSettingsBody(o: SettingsViewOptions): HTMLElement[] {
@@ -188,15 +239,42 @@ export function buildSettingsBody(o: SettingsViewOptions): HTMLElement[] {
   onOff('autoComplete', S.autoComplete, g.autoComplete, (v) => (g.autoComplete = v));
   onOff('leftHanded', S.leftHanded, g.leftHanded, (v) => (g.leftHanded = v));
 
-  /* ---------------- Ton und Vibration: placeholders, arrive in a later phase (off, disabled) */
+  /* ---------------- Ton und Vibration (design.md §3): independent of the motion level */
   out.push(h('h3', {}, S.groupFeedback));
-  for (const [name, text] of [
-    ['sound', S.sound],
-    ['haptics', S.haptics],
-  ] as const) {
-    label(`${text} (${S.comingLater})`);
-    out.push(segment(name, [{ value: true, label: S.on }, { value: false, label: S.off }], false, () => undefined, true));
-  }
+  const fx = o.fx;
+  const soundOk = !!fx?.sound.supported;
+  const volume = volumeSlider(g.volume, !g.sound || !soundOk, (v, done, sample) => {
+    g.volume = v;
+    fx?.sound.configure(g.sound, v);
+    if (sample) fx?.previewSound();
+    // stored when the finger lets go (no settings write per slider step)
+    if (done) save();
+  });
+  label(S.sound);
+  out.push(
+    segment('sound', [{ value: true, label: S.on }, { value: false, label: S.off }], g.sound && soundOk, (v) => {
+      g.sound = v;
+      volume.input.disabled = !v;
+      save();
+      if (v) fx?.previewSound();
+    }, !soundOk),
+  );
+  out.push(h('p', { class: 'note' }, soundOk ? S.soundNote : S.noSound));
+  label(S.volume);
+  out.push(volume.wrap);
+  const vibOk = !!fx?.canVibrate;
+  const vc = S.vibrationChoices;
+  label(S.vibration);
+  out.push(
+    segment<VibrationLevel>('vibration', VIBRATION_LEVELS.map((v) => ({ value: v, label: vc[v] })), g.vibration, (v) => {
+      g.vibration = v;
+      g.haptics = v !== 'off';
+      save();
+      fx?.previewVibration(v);
+    }, !vibOk),
+  );
+  if (!vibOk) out.push(h('p', { class: 'note', 'data-note': 'no-vibration' }, S.noVibration));
+  out.push(h('p', { class: 'note' }, S.feedbackNote));
 
   /* ---------------- Über */
   out.push(h('h3', {}, S.groupAbout));
@@ -205,5 +283,6 @@ export function buildSettingsBody(o: SettingsViewOptions): HTMLElement[] {
     const open = o.openAbout;
     out.push(h('button', { type: 'button', class: 'link-btn', 'data-action': 'about', onclick: () => open() }, S.aboutButton));
   }
+  linkLabels(out);
   return out;
 }

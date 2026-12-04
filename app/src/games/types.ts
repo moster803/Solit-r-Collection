@@ -117,6 +117,33 @@ export interface GameModule<O extends object = Record<string, OptionValue>> {
   deals?: Record<string, () => Promise<Uint32Array>>;
 }
 
+/** One card of a launcher tile's artwork. Positions in card widths from the art's top-left. */
+export interface ShelfCard {
+  card: CardId;
+  up: boolean;
+  x: number;
+  y: number;
+  /** Degrees. */
+  rot?: number;
+}
+
+/**
+ * What the launcher needs about a game WITHOUT loading its module: small, synchronous and
+ * DOM-free (it lives in the main bundle). Must agree with the module (tests/unit/registry.test.ts).
+ */
+export interface GameShelf {
+  /** One-line German description (= meta.description). */
+  description: string;
+  /** Tile artwork: a few real cards. */
+  art: readonly ShelfCard[];
+  /** Total number of cards (validates a saved board for the preview). */
+  nCards: number;
+  /** Board layout for the "Weiterspielen" preview (= module.layout(normalizeOptions(raw), orientation)). */
+  layout(rawOpts: unknown, orientation: Orientation): LayoutSpec;
+  /** = module.variantLabel(normalizeOptions(raw)). */
+  variantLabel(rawOpts: unknown): string;
+}
+
 /** Erased form used by registries and generic code. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyGameModule = GameModule<any>;

@@ -164,10 +164,15 @@ test.describe('motion', () => {
     await page.touchscreen.tap((stock?.x ?? 0) + 5, (stock?.y ?? 0) + 5);
     const vp = page.viewportSize();
     if (!vp) throw new Error('no viewport');
+    // two frames: the ResizeObserver reports the new size before "idle" is asked (under load
+    // the check could otherwise run before the board even knows it was resized)
+    const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     await page.setViewportSize({ width: vp.height, height: vp.width });
+    await frames();
     await settle(page);
     expect(await audit(page)).toEqual([]);
     await page.setViewportSize(vp);
+    await frames();
     await settle(page);
     expect(await audit(page)).toEqual([]);
   });

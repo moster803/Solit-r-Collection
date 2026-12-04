@@ -9,7 +9,9 @@ theme system with "Kiefer" (dark) / "Salbei" (light), new card faces and back, s
 card options (Beschriftung, Großdruck, 4 Farben), "Über & Lizenzen", new name and icon. Phase 1b part 2 (motion,
 design.md §3 without sound, haptics and "Tempo"): motion tokens, Settings → Animationen (Normal / Reduziert / Aus),
 lift/tilt/magnet drag, deal in dealing order, scaleX flips, foundation pulse + ripple, hint ghost, own win rosette,
-sheet slide + swipe-to-close, screen fade.
+sheet slide + swipe-to-close, screen fade. Phase 2 (part): synthesised sounds and vibration (design.md §3,
+Settings → Ton und Vibration), app icon with the "Gitter" back, new start page ("Weiterspielen" card with a mini
+preview of the saved board, game tiles with card art and win rate).
 This build is the `/next/` beta (`APP_CHANNEL=next`, the default): storage prefix `solitaire-beta/`,
 manifest name "Solitär Kollektion (Test)" (short "Solitär Test") with its own `id`, and cache names `solitaire-next-*`.
 `APP_CHANNEL=stable npm run build` builds the real app identity (`solitaire/`, "Solitär Kollektion").
@@ -43,23 +45,28 @@ src/engine/     DOM-free core (barrel: src/engine/index.ts)
   session.ts    GameSession – the object the UI talks to
 src/games/
   types.ts      GameModule contract
-  registry.ts   lazy-loaded game list
-  klondike/     rules.ts, analysis.ts (moves, hints, stuck, autoplay), layout.ts, index.ts
+  registry.ts   lazy-loaded game list; each entry carries a small sync `shelf` (GameShelf: description, tile art,
+                preview layout, variant label) so the launcher never loads a game module
+  klondike/     rules.ts, analysis.ts (moves, hints, stuck, autoplay), layout.ts, options.ts (defaults,
+                normalizeOptions, variant key/label), shelf.ts (launcher data), index.ts
 src/persist/    kv.ts (namespaced, corruption-safe), savegame.ts, schema.ts (migrations), migrations/001-legacy-klondike.ts
 src/stats/      per game + variant statistics (incl. 'legacy' bucket)
 src/settings/   typed settings with defaults
 src/app/        shell (DOM): app.ts (routes #/ and #/play/<id>, Back handling), context.ts (kv/settings/stats,
                 runs migrations), router.ts, game/game-screen.ts (one running game: HUD, thumb bar, timer,
-                autosave, win/stuck dialogs), shell/ (dialogs, toast, launcher, settings, stats),
+                autosave, win/stuck dialogs), shell/ (dialogs, toast, launcher + launcher-model, settings, stats),
                 update-prompt.ts (SW prompt), i18n/de.ts (ALL UI strings)
 src/render/     layout-engine.ts (pure: spec + size + state → pixels, hit-testing, index-safe overlap),
                 board-view.ts (card elements, WAAPI FLIP animations, z-order, drag loop, flips, landing
                 effects, hint ghost, `audit()`), card-art.ts (DOM-free face markup, pip layouts, court picture geometry, "Gitter" back,
-                table noise), motion.ts (DOM-free motion spec: tokens, levels, deal schedule, tilt, rosette,
+                table noise), mini-board.ts (DOM-free: saved board → one small SVG for the launcher), motion.ts (DOM-free motion spec: tokens, levels, deal schedule, tilt, rosette,
                 particles, sheet swipe), effects/win.ts (own rosette celebration)
 src/input/      board-input.ts (pointer → tap / drag, one pointer at a time, double safety)
 src/app/motion.ts  motion level (setting + prefers-reduced-motion, live) → <html data-motion>
-src/app/feedback.ts  no-op hook for sound/haptics (Phase 2)
+src/app/feedback.ts  hook for sound/haptics (who emits which event: see its header); feedback-player.ts plays them
+src/fx/         spec.ts (DOM-free: which event sounds/vibrates in which context, pitches, patterns, voice limit,
+                coalescing), synth.ts (Web Audio recipes, also for offline renders), sound.ts (lazy AudioContext,
+                master chain, voices), haptics.ts (navigator.vibrate, feature-detected)
 src/app/theme.ts  theme registry + applyAppearance() (data-theme/-scheme/-print/-suits on <html>, theme-color)
 src/styles/     tokens.css (token list + shared tokens), themes/kiefer.css (colour tokens, both schemes),
                 fonts.css (@font-face), app.css, board.css
@@ -98,7 +105,10 @@ tests/unit/     Vitest; fixtures in tests/fixtures (captured from the legacy app
 ## Adding a game
 
 1. Create `src/games/<id>/` and implement `GameModule` (see `types.ts`). Use the effect helpers.
-2. Add an entry to `src/games/registry.ts`.
+2. Add an entry to `src/games/registry.ts` with a `shelf` (`src/games/<id>/shelf.ts`: description, a few
+   tile-art cards, `layout`/`variantLabel` from the module's own layout and options files). That entry alone
+   puts the game on the launcher: tile, win rate, "Neu", and the "Weiterspielen" preview.
+   `tests/unit/registry.test.ts` checks that the shelf agrees with the module.
 3. Add tests: a rules table and a random playout. Copy `tests/unit/playout.test.ts`: it
    checks invariants and undo/redo/replay round-trips.
 4. Add the layout for portrait and landscape, and extend `tests/unit/layout.test.ts`.
@@ -138,4 +148,26 @@ tests/unit/     Vitest; fixtures in tests/fixtures (captured from the legacy app
 - Test hook `__solitaire.audit()` lists every difference between the DOM and the model (place, face, z-order,
   leftover classes/will-change, running animations, effect elements); `tests/e2e/motion.spec.ts` uses it after
   interruptions.
-- Test hook: open the app with `?test=1` to get `window.__solitaire` (state, load, idle, layout).
+- Launcher (`shell/launcher.ts`, `styles/launcher.css`): built synchronously from memory and one localStorage read per
+  game, no game module; every box has a fixed size or aspect ratio (no layout shift). The "Weiterspielen" card is the
+  most recently saved started, unfinished game; its preview is `render/mini-board.ts` (real layout engine, one SVG,
+  colours via CSS classes, so theme/scheme/4-colour changes apply without a rebuild). `tests/e2e/launcher.spec.ts`
+  checks numbers, navigation, 320 px overflow, light/dark and render time (< 50 ms at 4× CPU throttling, test hook
+  `__solitaire.launcherRenderMs()`).
+- Test hook: open the app with `?test=1` to get `window.__solitaire` (state, load, idle, layout, `fx()` = AudioContexts
+  created, context state and the last sound/vibration events with what they did).
+- Sound and vibration (design.md §3): the board reports events through `feedback()` for EVERY motion level, when the
+  card visibly arrives, once per event kind and render (a settle plays the due landing sounds of cards it snaps home).
+  Policy lives in `src/fx/spec.ts` (unit-tested): no vibration during deal, auto-complete/autoplay and undo; undo only
+  plays a soft "place". One move = one buzz: the press lifts silently, "pick" sounds only when the press becomes a drag
+  (a tap-to-move sounds where the card lands). Cards going back onto the stock are a "recycle" (short riffle). Pulses
+  are never shorter than 10 ms (`MIN_PULSE_MS`, phone motors). The AudioContext is created only on a user gesture while
+  Töne is on and the volume is above 0 (never otherwise, `tests/e2e/feedback.spec.ts`); it is suspended while the page
+  is hidden and after 30 s without a sound (battery), and the next tap wakes it. Sounds are synthesised (no audio
+  files); their balance is `LEVEL` in `synth.ts`, measured by rendering offline (`app/design/README.md`, "Sounds").
+- Launcher states: one clear action each. Nothing running → the tile's "Spielen"; a running game → the
+  "Weiterspielen" card (its tile offers only "Neues Spiel", a tap on the tile also continues). Tile numbers leave the
+  running game out (the statistics count a game from its first move). The preview draws a saved board only if every
+  card is there exactly once (`boardFits`). Settings `soundAsked`: the one-time "Töne einschalten?" card.
+- The in-game header starts with a back chevron to the start page (portrait and tablets; the landscape side rail has
+  no room for it, there it is Menü → Alle Spiele and the Back gesture).

@@ -11,4 +11,21 @@ describe('game registry', () => {
     }
     await expect(loadGame('nope')).rejects.toThrow();
   });
+
+  it('the launcher data (shelf) agrees with the module', async () => {
+    for (const g of GAMES) {
+      const m = await loadGame(g.id);
+      expect(g.shelf.description).toBe(m.meta.description);
+      expect(g.shelf.nCards).toBe(m.nCards);
+      expect(g.shelf.art.length).toBeGreaterThan(0);
+      // every combination of the option choices, plus garbage
+      let combos: Record<string, unknown>[] = [{}];
+      for (const o of m.options) combos = combos.flatMap((c) => o.choices.map((ch) => ({ ...c, [o.key]: ch.value })));
+      for (const raw of [...combos, undefined, { draw: 'x' }]) {
+        const opts = m.normalizeOptions(raw);
+        expect(g.shelf.variantLabel(raw)).toBe(m.variantLabel(opts));
+        for (const orientation of ['portrait', 'landscape'] as const) expect(g.shelf.layout(raw, orientation)).toEqual(m.layout(opts, orientation));
+      }
+    }
+  });
 });
