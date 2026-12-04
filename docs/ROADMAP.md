@@ -19,10 +19,10 @@ Die ausführlichen Analysen, auf denen dieser Plan beruht, liegen in [`docs/anal
 
 | Phase | Inhalt | Stand |
 |---|---|---|
-| 0 | Bestätigte Fehler in der jetzigen App beheben | fertig und getestet, auf dem Branch – wartet auf deine Freigabe für main |
-| 1a | Neues Fundament: Spielkern, Klondike darauf, Tests, Testversion unter `/next/` | fertig und getestet, auf dem Branch (184 Unit-Tests, 56 E2E-Tests). Veröffentlichung über `deploy.yml`, sobald die Pages-Quelle umgestellt ist |
-| 1b | Neues Design und Animationen | wartet auf deine Design-Entscheidung |
-| 2 | Komfort, Einstellungen, Umstieg auf die Hauptadresse | offen |
+| 0 | Bestätigte Fehler in der jetzigen App beheben | fertig, live |
+| 1a | Neues Fundament: Spielkern, Klondike darauf, Tests, Testversion unter `/next/` | fertig, live unter `/next/` |
+| 1b | Neues Design und Animationen | fertig auf dem Branch; Bildkarten Variante A werden eingebaut, danach gemeinsam live |
+| 2 | Komfort, Feinschliff von Bedienung und Optik, Umstieg auf die Hauptadresse | als Nächstes |
 | 3 | Lösbare Spiele, Tagesaufgabe, Punkte-Modi, Statistik, weitere Designs | offen |
 | 4 | FreeCell | offen |
 | 5 | Spider (1, 2 oder 4 Farben) | offen |
@@ -153,20 +153,13 @@ Diese Ideen sind kein Muss. Such dir aus, was dir gefällt.
 | Turnier-Farben | Kreuz schwarz, Pik grün, Herz rot, Karo orange. Weniger Verwechslungen. |
 | Eigener App-Name und eigenes Logo | Wirkt fertiger und klar eigenständig. |
 
-## Entscheidungen, die bei dir liegen
+## Getroffene Entscheidungen
 
-1. **Standard-Design**
-   - a) „Kiefer“: tiefes Tannengrün mit Messing, die moderne Weiterentwicklung des jetzigen Looks. *Empfehlung.*
-   - b) „Papier“: hell wie Leinen, gut bei Sonne.
-   - c) „Mitternacht“: fast schwarz mit Mint, akkuschonend auf OLED.
-   - Die beiden anderen kommen später als Auswahl dazu.
-2. **Welche Spiele zuerst**
-   - a) FreeCell, dann Spider. *Empfehlung*, weil sie die meisten Bausteine für weitere Spiele mitbringen.
-   - b) Die schnellen Spiele TriPeaks, Golf und Pyramide.
-   - c) Deine eigene Wunschliste.
-3. **App-Name**
-   - „Solitär“ ist die wörtliche Übersetzung eines bekannten Produktnamens, ein eigener Name wäre eigenständiger.
-   - Vorschläge folgen gern. Festlegen müssen wir ihn vor dem Umstieg in Phase 2.
-4. **Veröffentlichung der Testversion**
-   - Die neue App wird beim Hochladen automatisch gebaut. Dafür stellst du einmal unter Settings → Pages → Source auf „GitHub Actions“ um.
-   - Die jetzige App bleibt dabei unter derselben Adresse erreichbar. Der Bau liefert sie unverändert mit aus.
+| Thema | Entscheidung |
+|---|---|
+| Standard-Design | „Kiefer“ (dunkel) mit hellem „Salbei“, folgt dem Dunkelmodus des Handys |
+| Bildkarten | Variante A „Klassisch modern“ mit passender Rückseite (Rautengitter mit Rosette) |
+| App-Name | „Solitär Kollektion“ |
+| Veröffentlichung | Über GitHub Actions; neue Version unter `/next/`, bisherige App an der Hauptadresse |
+| Reihenfolge | Erst Funktion und Optik optimieren und Komfort (Phase 2), darauf aufbauend die weiteren Spiele: FreeCell, dann Spider |
+
