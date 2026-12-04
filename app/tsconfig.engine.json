@@ -1,0 +1,10 @@
+{
+  "//": "DOM-free check: engine, games, persistence, stats and settings must run in node, workers and tests.",
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2022"],
+    "types": []
+  },
+  "include": ["src/engine", "src/games", "src/persist", "src/stats", "src/settings"],
+  "exclude": ["src/**/*.test.ts"]
+}

@@ -1,0 +1,9 @@
+{
+  "//": "Service worker: WebWorker libs instead of DOM.",
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2022", "webworker"],
+    "types": []
+  },
+  "include": ["src/sw.ts"]
+}

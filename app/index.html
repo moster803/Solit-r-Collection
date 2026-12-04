@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0d3d2d" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="description" content="Kartenspiele ohne Werbung, ohne Konto, offline spielbar." />
+    <title>Solitär</title>
+    <link rel="icon" href="./icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  </head>
+  <body>
+    <!-- Suit symbols (own drawings, as in the current app) -->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="s0" viewBox="0 0 100 100"><path d="M50 4C38 24 10 38 10 61c0 13 10 21 21 21 7 0 12-3 15-8-1 9-4 15-11 22h30c-7-7-10-13-11-22 3 5 8 8 15 8 11 0 21-8 21-21C90 38 62 24 50 4z" /></symbol>
+      <symbol id="s1" viewBox="0 0 100 100"><path d="M50 92C29 73 6 57 6 33 6 19 17 8 30 8c9 0 16 5 20 13 4-8 11-13 20-13 13 0 24 11 24 25 0 24-23 40-44 59z" /></symbol>
+      <symbol id="s2" viewBox="0 0 100 100"><path d="M50 3C61 21 73 36 88 50 73 64 61 79 50 97 39 79 27 64 12 50 27 36 39 21 50 3z" /></symbol>
+      <symbol id="s3" viewBox="0 0 100 100"><circle cx="50" cy="27" r="19" /><circle cx="27" cy="57" r="19" /><circle cx="73" cy="57" r="19" /><circle cx="50" cy="50" r="12" /><path d="M45 52h10c0 18 4 31 14 42H31c10-11 14-24 14-42z" /></symbol>
+    </svg>
+    <div id="app"></div>
+    <noscript>Für dieses Spiel muss JavaScript aktiviert sein.</noscript>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

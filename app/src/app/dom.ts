@@ -1,0 +1,47 @@
+/** Tiny DOM helpers (no framework). */
+
+type Attrs = Record<string, string | number | boolean | null | undefined | EventListener>;
+type Child = Node | string | null | undefined | false;
+
+/**
+ * h('button', { class: 'pri', onclick: fn, 'aria-label': 'x' }, 'Text')
+ * Attributes starting with "on" become event listeners; boolean true sets an empty
+ * attribute, false/null/undefined omit it.
+ */
+export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = String(v);
+    else if (k === 'html') el.innerHTML = String(v);
+    else el.setAttribute(k, v === true ? '' : String(v));
+  }
+  for (const c of children) if (c !== null && c !== undefined && c !== false) el.append(c);
+  return el;
+}
+
+/** SVG from trusted markup (our own icon strings). */
+export function svg(markup: string, cls = 'icon'): SVGElement {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${markup}</svg>`;
+  return tpl.content.firstElementChild as SVGElement;
+}
+
+export function $(sel: string, root: ParentNode = document): HTMLElement | null {
+  return root.querySelector<HTMLElement>(sel);
+}
+
+export const prefersReducedMotion = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+export const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** Button icons (stroke-only, 24×24). Own drawings. */
+export const ICONS = {
+  newGame: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M12 9v6M9 12h6"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+  redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>',
+  hint: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  recycle: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/>',
+} as const;

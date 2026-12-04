@@ -1,0 +1,176 @@
+/* Board: cards are absolutely positioned and moved with transforms only. */
+.board {
+  grid-area: board;
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+  contain: layout paint;
+  --cw: 60px;
+  --ch: 84px;
+  --r: 5px;
+}
+.slot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--cw);
+  height: var(--ch);
+  border-radius: var(--r);
+  border: 1.5px solid var(--slot-line);
+  background: var(--slot-bg);
+  display: grid;
+  place-items: center;
+  color: var(--slot-ink);
+  font: 700 calc(var(--cw) * 0.38) var(--font-rank);
+  pointer-events: none;
+}
+.slot svg {
+  width: 45%;
+  height: 45%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+}
+.slot.done {
+  opacity: 0.45;
+}
+.card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--cw);
+  height: var(--ch);
+  pointer-events: none; /* hit-testing is geometric (layout engine), not by DOM target */
+  contain: layout style;
+}
+.card .cin {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+.card.down .cin {
+  transform: rotateY(180deg);
+}
+.card .front,
+.card .back {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  box-shadow: var(--card-shadow), inset 0 0 0 0.5px var(--card-edge);
+  background: var(--card);
+}
+.card .front {
+  color: var(--black);
+}
+.card.red .front {
+  color: var(--red);
+}
+.card .back {
+  transform: rotateY(180deg);
+}
+.card .back::before {
+  content: '';
+  position: absolute;
+  /* Same frame width on all sides (a % inset would be 6 % of the HEIGHT at the top, as
+     much as a fully squeezed face-down step, so only white would show). */
+  inset: calc(var(--cw) * 0.055);
+  border-radius: calc(var(--r) * 0.6);
+  background:
+    repeating-linear-gradient(45deg, var(--back-line) 0 1.5px, transparent 1.5px 6px),
+    repeating-linear-gradient(-45deg, var(--back-line) 0 1.5px, transparent 1.5px 6px),
+    radial-gradient(circle at 50% 50%, var(--back-1), var(--back-2));
+}
+.card .ix {
+  position: absolute;
+  left: 7%;
+  top: 2%;
+  font: 700 calc(var(--cw) * 0.36) / 1.05 var(--font-rank);
+  letter-spacing: -0.05em;
+}
+.card .is {
+  position: absolute;
+  right: 6%;
+  top: 6%;
+  width: 27%;
+  height: 27%;
+  fill: currentColor;
+}
+.card .big {
+  position: absolute;
+  left: 50%;
+  bottom: 8%;
+  width: 56%;
+  height: 44%;
+  transform: translateX(-50%);
+  fill: currentColor;
+}
+.card.court .front::after {
+  content: '';
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  top: 40%;
+  bottom: 5%;
+  border: 1.5px solid currentColor;
+  border-radius: calc(var(--r) * 0.7);
+  opacity: 0.35;
+}
+.card.court .big {
+  width: 44%;
+  height: 36%;
+  bottom: 12%;
+}
+.card.dragging .front,
+.card.dragging .back {
+  box-shadow: var(--card-lift-shadow);
+}
+.card.dragging,
+.card.flying {
+  will-change: transform;
+}
+.card.hint .front,
+.card.hint .back,
+.slot.hint {
+  box-shadow: 0 0 0 3px var(--hint), 0 0 16px var(--hint);
+}
+.card.target .front,
+.slot.target {
+  box-shadow: 0 0 0 2px var(--target), 0 0 10px var(--target);
+}
+.card.target-hot .front,
+.slot.target-hot {
+  box-shadow: 0 0 0 3px var(--gold), 0 0 18px var(--gold);
+}
+.card.selected .front {
+  box-shadow: 0 0 0 3px var(--select), 0 0 14px var(--select);
+}
+.card.win {
+  transform-origin: 50% 100%;
+}
+.board .auto {
+  position: absolute;
+  left: 50%;
+  bottom: 0.75rem;
+  transform: translateX(-50%);
+  z-index: 6000;
+  background: var(--gold);
+  color: var(--gold-ink);
+  border: 0;
+  border-radius: 99px;
+  padding: 0 1.4rem;
+  min-height: 2.9rem;
+  font-weight: 650;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.board .auto[hidden] {
+  display: none;
+}
+.celebrate {
+  position: absolute;
+  inset: 0;
+  z-index: 7000;
+  pointer-events: none;
+}

@@ -1,0 +1,203 @@
+/**
+ * App shell: routes between the launcher and game screens, owns dialogs and services.
+ *
+ * History model (Android Back button / Back swipe):
+ *   launcher entry  →  game entry (pushed)  →  one entry per open dialog
+ * Back closes the top dialog first, then leaves the game for the launcher, then leaves
+ * the app. A game opened directly (start URL / bookmark) gets a launcher entry inserted
+ * below it at boot.
+ */
+
+import { loadGame } from '../games/registry';
+import type { AnyGameModule } from '../games/types';
+import { AppContext } from './context';
+import { h } from './dom';
+import { t } from './i18n';
+import { GameScreen, type StartOptions } from './game/game-screen';
+import { parseRoute, routeHash, sameRoute, type Route } from './router';
+import { Dialogs, type DialogHandle } from './shell/dialogs';
+import { renderLauncher } from './shell/launcher';
+import { toast } from './shell/toast';
+import { buildSettingsBody } from './shell/settings-view';
+import { buildStatsBody } from './shell/stats-view';
+
+interface RouteState {
+  route?: true;
+  fromLauncher?: boolean;
+  dlg?: number;
+}
+
+export class App {
+  readonly ctx = new AppContext();
+  readonly dialogs = new Dialogs();
+  game: GameScreen | null = null;
+  private screen: HTMLElement | null = null;
+  private current: Route | null = null;
+  private showToken = 0;
+  private pendingStart: StartOptions = {};
+  /** Resolves once the first screen is on the page (tests, boot). */
+  ready: Promise<void>;
+  private markReady!: () => void;
+
+  constructor(private readonly root: HTMLElement) {
+    this.ready = new Promise((r) => (this.markReady = r));
+  }
+
+  start(): void {
+    addEventListener('popstate', () => this.onPop());
+    addEventListener('hashchange', () => this.onPop());
+    // back/forward cache: refresh "Weiterspielen" when the page is shown again
+    addEventListener('pageshow', (e) => {
+      if ((e as PageTransitionEvent).persisted && this.current?.name === 'launcher') void this.show({ name: 'launcher' });
+    });
+    const initial = parseRoute(location.hash);
+    if (initial.name === 'play') {
+      history.replaceState({ route: true }, '', routeHash({ name: 'launcher' }));
+      history.pushState({ route: true, fromLauncher: true } satisfies RouteState, '', routeHash(initial));
+      this.pendingStart = { deal: initial.deal };
+    } else {
+      history.replaceState({ route: true }, '', routeHash(initial));
+    }
+    void this.show(initial);
+    if (this.ctx.migration.newer) toast(t.toast.newerData, 8000);
+  }
+
+  private onPop(): void {
+    if (this.dialogs.handlePop()) return;
+    const r = parseRoute(location.hash);
+    if (sameRoute(this.current, r)) return;
+    if (r.name === 'play') this.pendingStart = { deal: r.deal };
+    void this.show(r);
+  }
+
+  private async show(r: Route): Promise<void> {
+    const token = ++this.showToken;
+    this.current = r;
+    if (r.name === 'play') {
+      let game: AnyGameModule;
+      try {
+        game = await loadGame(r.game);
+      } catch {
+        history.replaceState({ route: true }, '', routeHash({ name: 'launcher' }));
+        return this.show({ name: 'launcher' });
+      }
+      if (token !== this.showToken) return;
+      this.teardown();
+      const screen = new GameScreen(this, game);
+      this.game = screen;
+      this.mount(screen.root);
+      const opts = this.pendingStart;
+      this.pendingStart = {};
+      screen.start(opts);
+      if (r.deal !== null) {
+        // don't re-deal on reload
+        history.replaceState(history.state, '', routeHash({ name: 'play', game: r.game, deal: null }));
+        this.current = { name: 'play', game: r.game, deal: null };
+      }
+    } else {
+      this.teardown();
+      this.mount(renderLauncher(this));
+    }
+    document.title = r.name === 'play' ? `${this.game?.game.meta.title ?? ''} · ${t.appName}` : t.appName;
+    this.markReady();
+  }
+
+  private mount(el: HTMLElement): void {
+    this.screen = el;
+    this.root.replaceChildren(el);
+  }
+
+  private teardown(): void {
+    this.game?.destroy();
+    this.game = null;
+    this.screen?.remove();
+    this.screen = null;
+  }
+
+  /* ------------------------------------------------------------ navigation */
+
+  playGame(id: string, o: StartOptions = {}): void {
+    this.pendingStart = o;
+    const r: Route = { name: 'play', game: id, deal: null };
+    history.pushState({ route: true, fromLauncher: true } satisfies RouteState, '', routeHash(r));
+    void this.show(r);
+  }
+
+  async goLauncher(): Promise<void> {
+    await this.dialogs.closeAll();
+    this.game?.flushSave();
+    if ((history.state as RouteState | null)?.fromLauncher) {
+      history.back(); // popstate shows the launcher
+    } else {
+      history.replaceState({ route: true }, '', routeHash({ name: 'launcher' }));
+      void this.show({ name: 'launcher' });
+    }
+  }
+
+  confirmNewFromLauncher(id: string): void {
+    this.dialogs.open({
+      name: 'confirm-new',
+      title: t.confirm.newTitle,
+      body: [h('p', {}, t.confirm.newText)],
+      role: 'alertdialog',
+      kind: 'center',
+      actions: [[{ label: t.confirm.keepPlaying, onClick: () => this.playGame(id) }, { label: t.confirm.newYes, primary: true, id: 'confirm-yes', onClick: () => this.playGame(id, { fresh: true }) }]],
+    });
+  }
+
+  /* ------------------------------------------------------------ sheets */
+
+  async openSettings(gameId: string | null, replace?: DialogHandle): Promise<void> {
+    const game = gameId ? await loadGame(gameId).catch(() => null) : null;
+    const running = this.game && game && this.game.game.id === game.id ? this.game : null;
+    let changed = false;
+    const body = buildSettingsBody({
+      ctx: this.ctx,
+      game,
+      gameInProgress: !!running?.inProgress,
+      onChange: () => {
+        changed = true;
+        if (running) running.refresh();
+      },
+    });
+    const opts = {
+      name: 'settings',
+      title: t.settings.title,
+      body,
+      actions: [[{ label: t.settings.close, primary: true, id: 'settings-close' }]],
+      onClose: () => {
+        if (changed && running && this.game === running) running.settingsChanged();
+      },
+    };
+    if (replace && !replace.closed) this.dialogs.replace(replace, opts);
+    else this.dialogs.open(opts);
+  }
+
+  async openStats(gameId: string, replace?: DialogHandle): Promise<void> {
+    const game = await loadGame(gameId).catch(() => null);
+    if (!game) return;
+    const variant = this.game && this.game.game.id === gameId ? this.game.session.variantKey() : game.variantKey(game.normalizeOptions(this.ctx.gameOptions(gameId)));
+    const opts = {
+      name: 'stats',
+      title: `${t.stats.title} · ${game.meta.title}`,
+      body: buildStatsBody(this.ctx.stats, game, variant),
+      actions: [[{ label: t.stats.close, primary: true, id: 'stats-close' }]],
+    };
+    if (replace && !replace.closed) this.dialogs.replace(replace, opts);
+    else this.dialogs.open(opts);
+  }
+
+  /* ------------------------------------------------------------ update support */
+
+  flushSave(): void {
+    this.game?.flushSave();
+  }
+
+  /** Resolves when no drag/animation is running (never reload mid-move). */
+  async whenIdle(): Promise<void> {
+    for (let i = 0; i < 600; i++) {
+      if (!this.game || this.game.isIdle()) return;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+}
