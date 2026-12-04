@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0d3d2d">
+<meta name="color-scheme" content="dark">
 <title>Solitär-Sammlung</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
@@ -67,11 +68,52 @@ h1{font:700 clamp(34px,8vw,52px)/1.05 Georgia,"Times New Roman",serif;margin:0 0
 </main>
 <script>
 {
-  try{
-    const g=JSON.parse(localStorage.getItem('klondike.game')||'null');
-    if(g&&g.S&&g.S.counted&&!g.S.won){document.getElementById('kGo').textContent='Weiterspielen →';document.getElementById('kInfo').textContent='Eine Partie läuft – '+g.S.moves+(g.S.moves===1?' Zug':' Züge')+' bisher.'}
-  }catch(e){}
-  if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+  const go=document.getElementById('kGo'),info=document.getElementById('kInfo'),info0=info.textContent;
+  // Dieselbe Prüfung wie beim Laden in klondike/index.html (validPiles/loadGame) – bei Änderungen beide anpassen.
+  const suitOf=c=>Math.floor(c/13),rankOf=c=>c%13+1,isRed=c=>{const s=suitOf(c);return s===1||s===2};
+  const isObj=o=>!!o&&typeof o==='object'&&!Array.isArray(o),A=Array.isArray;
+  const validPiles=o=>{
+    if(!isObj(o)||!A(o.stock)||!A(o.waste)||!A(o.f)||o.f.length!==4||!A(o.t)||o.t.length!==7||!A(o.up)||o.up.length!==52)return false;
+    if(!o.f.every(A)||!o.t.every(A)||!o.up.every(u=>typeof u==='boolean'))return false;
+    if(!Number.isInteger(o.moves)||o.moves<0)return false;
+    const all=[].concat(o.stock,o.waste,...o.f,...o.t);
+    if(all.length!==52)return false;
+    const seen=new Set();
+    for(const c of all){if(!Number.isInteger(c)||c<0||c>51||seen.has(c))return false;seen.add(c)}
+    for(const p of o.f)for(let j=0;j<p.length;j++)if(rankOf(p[j])!==j+1||suitOf(p[j])!==suitOf(p[0]))return false;
+    for(const p of o.t){
+      let open=false;
+      for(let j=0;j<p.length;j++){
+        if(o.up[p[j]]){if(open){const a=p[j-1],b=p[j];if(isRed(a)===isRed(b)||rankOf(b)!==rankOf(a)-1)return false}open=true}
+        else if(open)return false;
+      }
+    }
+    return true;
+  };
+  const resumable=g=>{
+    if(!isObj(g))return false;
+    const v=g.v===undefined?0:g.v,s=g.S;
+    if(v!==0&&v!==1)return false;
+    if(!validPiles(s)||(s.draw!==1&&s.draw!==3)||!Number.isInteger(s.seed))return false;
+    return s.counted===true&&s.won!==true&&!s.f.every(p=>p.length===13);
+  };
+  // Beim Zurückkehren (auch aus dem Zwischenspeicher des Browsers) den Stand neu lesen.
+  const refresh=()=>{
+    let run=null;
+    try{
+      const g=JSON.parse(localStorage.getItem('klondike.game')||'null');
+      if(resumable(g))run=g.S.moves;
+    }catch(e){}
+    go.textContent=run===null?'Spielen →':'Weiterspielen →';
+    info.textContent=run===null?info0:'Eine Partie läuft – '+run+(run===1?' Zug':' Züge')+' bisher.';
+  };
+  refresh();
+  addEventListener('pageshow',refresh);
+  if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
+    navigator.serviceWorker.register('sw.js').then(reg=>{if(!reg)return;
+      document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh();reg.update().catch(()=>{})}});
+    }).catch(()=>{});
+  }
 }
 </script>
 </body>
