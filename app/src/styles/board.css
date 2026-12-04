@@ -143,7 +143,7 @@
 .card.s3 .front {
   color: var(--ink-s3);
 }
-/* "Ringe" back: one data-URI SVG (built from --back-1/--back-2 in src/app/theme.ts), shared by every card. */
+/* "Gitter" back: one data-URI SVG (built from --back-1/--back-2 in src/app/theme.ts), shared by every card. */
 .card .back {
   background: var(--card-back, none) center / 100% 100% no-repeat, var(--back-1);
 }
@@ -218,11 +218,28 @@
 .lg .card .ctr .cn {
   display: inline;
 }
+/* Court pictures (card-art.ts, COURT): pale panel, half-figures, frame drawn over them, and
+   on big cards a brass divider between the two halves. */
 .card .ctr .cp {
   fill: var(--court-panel);
+}
+.card .ctr .cf {
+  fill: none;
   stroke: currentColor;
-  stroke-opacity: 0.35;
+  stroke-opacity: 0.4;
   stroke-width: 1.1;
+}
+.card .ctr .cd {
+  fill: none;
+  stroke: var(--court-accent);
+  stroke-width: 1.6;
+}
+/* Turnierbild ♦: amber ink on the usual brass reads as one orange mass, so these courts get a paler
+   brass (kept out of forced colours, where the brass becomes Canvas). */
+@media (forced-colors: none) {
+  :root[data-suits='tournament'] .card.s2 .front {
+    --court-accent: var(--court-accent-pale);
+  }
 }
 .card .ctr .ring {
   fill: none;
@@ -230,20 +247,27 @@
   stroke-width: 1.3;
   opacity: 0.4;
 }
-/* Großdruck: no centre pip on number cards and aces (courts keep their emblem). */
+/* Großdruck: no centre pip on number cards and aces (courts keep their picture). */
 :root[data-print='large'] .card:not(.court) .ctr {
   display: none;
 }
-/* Großdruck fans cards further apart (and the index is taller): the court panel shrinks
-   towards the bottom so its top edge stays hidden under the next card (card-art.ts,
-   COURT_TOP_LARGE: 56 / 52). transform-origin is in face units (viewBox 100 × 140). */
+/* Großdruck fans cards further apart (and the index is taller): the court panel shrinks so its
+   top edge stays hidden under the next card (card-art.ts, COURT_TOP_LARGE: 56 / 52).
+   Big cards: the cartouche would have to shrink to about two thirds to clear the bigger mirrored
+   bottom index, so Großdruck shows the upright phone picture there instead (one figure, head about
+   half as big again), top 52, bottom 102.4, above the bottom index. transform-origin is in face
+   units (viewBox 100 × 140). */
 :root[data-print='large'] .card .ctr .c1 {
   transform: scale(0.929);
   transform-origin: 50px 134px;
 }
-:root[data-print='large'] .card .ctr .cn {
-  transform: scale(0.82);
-  transform-origin: 50px 108.5px;
+:root[data-print='large'] .lg .card .ctr .c1 {
+  display: inline;
+  transform: scale(0.6);
+  transform-origin: 50px 55px;
+}
+:root[data-print='large'] .lg .card .ctr .cn {
+  display: none;
 }
 
 /* ---------------------------------------------------------------- states */
@@ -382,9 +406,16 @@
   .card .front {
     background: Canvas;
     color: CanvasText;
+    /* court figures become line art in the system colours: paper and brass areas take Canvas,
+       their ink outlines CanvasText (also readable in a dark high-contrast theme) */
+    --face: Canvas;
+    --court-accent: Canvas;
   }
   .card .ctr .cp {
     fill: Canvas;
+  }
+  .card .ctr .cf,
+  .card .ctr .cd {
     stroke: CanvasText;
     stroke-opacity: 1;
   }

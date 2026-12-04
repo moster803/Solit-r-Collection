@@ -1,12 +1,13 @@
 /**
  * Card artwork as markup strings (DOM-free, unit-testable): the face of every card and
- * the shared "Ringe" card back. All drawings are original (design.md §2).
+ * the shared "Gitter" card back. All drawings are original (design.md §2).
  *
  * Face = index band (rank + suit pip, top left) + one centre <svg> (viewBox 100 × 140,
  * i.e. card-width units) + a mirrored index for big cards. The centre holds two variants
  * that CSS switches by card size: `.c1` (phones: one big pip) and `.cn` (cw >= 72: the
- * classic pip layouts from PIP_LAYOUTS). Courts show an emblem (<symbol id="ck|cq|cj">
- * in index.html) on a pale panel.
+ * classic pip layouts from PIP_LAYOUTS). Courts show a half-figure (<symbol id="fj|fq|fk">,
+ * design/courts/, written into index.html at build time) on a pale panel: one upright figure on
+ * phones, a double-headed picture in a cartouche on big cards (see COURT).
  */
 
 import { rankOf, suitOf, type CardId } from '../engine/card';
@@ -35,14 +36,17 @@ export const PIP_LAYOUTS: Readonly<Record<number, readonly (readonly [number, nu
  * Vertical room for the centre art, in face units (100 = card width). Everything in the
  * centre starts at or below `top`, so a fanned card shows only its index band, never a
  * sliver of a pip or panel: the face-up step is at least 0.364 cw on big cards (0.26 ch,
- * layout-engine minUpStep) and usually 0.392 cw, plus 2 px (2.8 units at cw 72). `bottom` keeps clear of the
- * mirrored bottom index of big cards (its cap top is at ~112).
+ * layout-engine minUpStep) and usually 0.392 cw, plus 2 px (2.8 units at cw 72). `bottom` keeps the pips
+ * clear of the mirrored bottom index of big cards (its cap top is at ~112); the court cartouche runs on
+ * down to 133 between the two bottom index corners, around them (COURT.cn, concave corners).
  * Großdruck (larger step, ≥ 0.476 cw) shrinks the court panels in CSS (board.css) so their
- * tops move to COURT_TOP_LARGE.
+ * tops move to COURT_TOP_LARGE; on big cards it shows the upright `.c1` picture between the indices.
  */
 export const CENTRE = { top: 42.5, bottom: 110 } as const;
-/** Top of the court panel on phones (`.c1`), normal print; and both variants in Großdruck. */
-export const COURT_TOP = { c1: 50, cn: CENTRE.top } as const;
+/**
+ * Top of the court panel in Großdruck: phones (`c1`) and big cards (`cn`). On big cards Großdruck shows
+ * the upright picture `.c1` instead of the cartouche, scaled down in CSS (board.css) so its top is here.
+ */
 export const COURT_TOP_LARGE = { c1: 56, cn: 52 } as const;
 
 /** Pip grid geometry for the big-card layout (face units): 3 columns, 7 rows inside CENTRE. */
@@ -64,22 +68,94 @@ function useSuit(s: number, x: number, y: number, w: number, flip = false): stri
   return `<use href="#s${s}" x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(w)}"${t}/>`;
 }
 
-const COURT_SYMBOL = ['', '', '', '', '', '', '', '', '', '', '', 'cj', 'cq', 'ck'] as const;
+/* ------------------------------------------------------------------ court cards */
+
+/** Symbol id of the half-figure for J, Q, K (`<symbol id="fj|fq|fk">`, design/courts/figures.ts). */
+export const COURT_FIGURE: Readonly<Record<11 | 12 | 13, string>> = { 11: 'fj', 12: 'fq', 13: 'fk' };
+
+/**
+ * Court picture geometry, face units (card = 100 × 140); figure units are the symbols' 0..100.
+ * - `c1` (phones): rounded panel; one upright half-figure, cropped to `crop` (figure units)
+ *   and scaled to fill the panel. The suit pip sits top left, beside the crown.
+ * - `cn` (cw >= 72): a cartouche whose four corners are concave quarter circles (`notch`), so the
+ *   mirrored bottom index (pip bottom left, rank bottom right) stays outside it and the panel can
+ *   run down between them. Two half-figures, the lower one turned 180° about the centre, each
+ *   clipped to its half above/below a brass divider (`<clipPath id="ccn">` in the sprite); the
+ *   collars and robes of the two halves meet at the divider (see COURT_CN_FIGURE).
+ */
+export const COURT = {
+  c1: { x: 8, y: 50, w: 84, h: 84, r: 6, crop: { x: 13, y: 1, w: 74 }, pip: 15 },
+  cn: { x: 8, y: CENTRE.top, w: 84, h: 90.5, notch: 28, pip: 11 },
+} as const;
+/** Top of the court panel (normal print): phones (`c1`) and big cards (`cn`). */
+export const COURT_TOP = { c1: COURT.c1.y, cn: COURT.cn.y } as const;
+/**
+ * Figure placement on big cards (figure units are the symbols' 0..100): scale `k`; the figure's top
+ * (`top`) sits `gap` below the cartouche top, so the brass divider cuts it at figure y ≈ 60, below
+ * the chin and beard, through the collar: the two halves meet in one broad "bow" of collar and
+ * robe. `wide` stretches the shoulders sideways (--court-bw in design/courts/figures.ts); `ax`
+ * moves the held attribute and its hand towards the head column, clear of the concave corners
+ * (--court-ax). The Bube sits a little lower so his plume and halberd keep clear of the corners.
+ */
+export const COURT_CN_FIGURE = { k: 0.74, top: 2, wide: 1.3 } as const;
+export const COURT_CN_RANK: Readonly<Record<11 | 12 | 13, { readonly gap: number; readonly ax: number }>> = {
+  11: { gap: 2.4, ax: -13 },
+  12: { gap: 1.4, ax: -7 },
+  13: { gap: 1.4, ax: -9 },
+};
+
+/** Outline of the big-card cartouche (concave corners), face units. */
+export function cartouchePath(): string {
+  const { x: L, y: T, w, h, notch: n } = COURT.cn;
+  const R = L + w;
+  const B = T + h;
+  return `M${f(L + n)} ${f(T)}H${f(R - n)}A${n} ${n} 0 0 0 ${f(R)} ${f(T + n)}V${f(B - n)}A${n} ${n} 0 0 0 ${f(R - n)} ${f(B)}H${f(L + n)}A${n} ${n} 0 0 0 ${f(L)} ${f(B - n)}V${f(T + n)}A${n} ${n} 0 0 0 ${f(L + n)} ${f(T)}Z`;
+}
+/** Upper half of the cartouche (clip of the top figure; the lower one is the same turned 180°). */
+export function cartoucheHalfPath(): string {
+  const { x: L, y: T, w, h, notch: n } = COURT.cn;
+  const R = L + w;
+  const M = T + h / 2;
+  return `M${f(L + n)} ${f(T)}H${f(R - n)}A${n} ${n} 0 0 0 ${f(R)} ${f(T + n)}V${f(M)}H${f(L)}V${f(T + n)}A${n} ${n} 0 0 0 ${f(L + n)} ${f(T)}Z`;
+}
+/** The clip paths the court markup refers to (part of the sprite in index.html). */
+export function courtClipDefs(): string {
+  const p = COURT.c1;
+  return `<clipPath id="cc1"><rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="${p.r}"/></clipPath><clipPath id="ccn"><path d="${cartoucheHalfPath()}"/></clipPath>`;
+}
+
+/** Centre markup of a court card: phone picture (`.c1`) + double-headed big-card picture (`.cn`). */
+function courtMarkup(r: number, s: number): string {
+  const id = COURT_FIGURE[r as 11 | 12 | 13];
+  const p = COURT.c1;
+  const k1 = Math.round((p.w / p.crop.w) * 1000) / 1000;
+  const c1 =
+    `<g class="c1"><rect class="cp" x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="${p.r}"/>` +
+    `<g clip-path="url(#cc1)"><use href="#${id}" transform="translate(${f(p.x - p.crop.x * k1)} ${f(p.y - p.crop.y * k1)}) scale(${k1})" width="100" height="100"/></g>` +
+    useSuit(s, p.x + 3.5, p.y + 4, p.pip) +
+    `<rect class="cf" x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="${p.r}"/></g>`;
+  const n = COURT.cn;
+  const g = COURT_CN_FIGURE;
+  const q = COURT_CN_RANK[r as 11 | 12 | 13];
+  const cx = n.x + n.w / 2;
+  const cy = n.y + n.h / 2;
+  const half =
+    `<g clip-path="url(#ccn)"><use href="#${id}" style="--court-bw:${g.wide};--court-ax:${q.ax}px" transform="translate(${f(cx - 50 * g.k)} ${f(n.y + q.gap - g.top * g.k)}) scale(${f(g.k)})" width="100" height="100"/></g>` +
+    useSuit(s, n.x + 1.5, n.y + n.notch + 1, n.pip);
+  const cart = cartouchePath();
+  const cn =
+    `<g class="cn"><path class="cp" d="${cart}"/>` +
+    `<g>${half}</g><g transform="rotate(180 ${f(cx)} ${f(cy)})">${half}</g>` +
+    `<path class="cd" d="M${n.x} ${f(cy)}H${n.x + n.w}"/>` +
+    `<path class="cf" d="${cart}"/></g>`;
+  return c1 + cn;
+}
 
 /** Inner markup of the centre <svg> for card `c`. */
 export function centreMarkup(c: CardId): string {
   const r = rankOf(c);
   const s = suitOf(c);
-  if (r > 10) {
-    const sym = COURT_SYMBOL[r];
-    // panel + emblem; the emblem's own pip sits on its chest (emblem units 39..61, 76..98)
-    const emblem = (x: number, y: number, k: number): string =>
-      `<g transform="translate(${f(x)} ${f(y)}) scale(${f(k)})"><use href="#${sym}" width="100" height="100"/>${useSuit(s, 39, 77, 22)}</g>`;
-    return (
-      `<g class="c1"><rect class="cp" x="8" y="${COURT_TOP.c1}" width="84" height="${134 - COURT_TOP.c1}" rx="7"/>${emblem(10.5, COURT_TOP.c1 + 3, 0.79)}</g>` +
-      `<g class="cn"><rect class="cp" x="14" y="${COURT_TOP.cn}" width="72" height="${f(CENTRE.bottom - 1 - COURT_TOP.cn)}" rx="7"/>${emblem(20, COURT_TOP.cn + 3, 0.6)}</g>`
-    );
-  }
+  if (r > 10) return courtMarkup(r, s);
   if (r === 1) {
     // ace: one big pip; the ace of spades gets a thin ring (an original touch)
     const ring = s === 0 ? '<circle class="ring" cx="50" cy="95" r="41"/>' : '';
@@ -109,50 +185,58 @@ export function faceMarkup(c: CardId, label: string): string {
 /* ------------------------------------------------------------------ card back */
 
 /**
- * "Ringe": concentric rounded rectangles plus a 45° row of small arcs, in two colours,
- * on a face-coloured margin of 6 % of the card width. One SVG for all cards (used as a
- * data-URI background), no logo.
+ * "Gitter": a face-coloured margin of 6 % of the card width, a ground with a double frame and
+ * small diamonds in its corners, a fine rhombus lattice with diamond nodes (one <pattern> tile,
+ * centred on the card) and an oval medallion with an eight-leaf rosette in the middle. Two
+ * colours, no logo. One SVG for all cards (used as a data-URI background).
  */
 export function cardBackSvg(ground: string, line: string, face: string): string {
   const m = 6; // margin, face units (= 6 % of the width on every side)
   const w = FACE_W - 2 * m;
   const h = FACE_H - 2 * m;
-  const rings: string[] = [];
-  // concentric rounded rectangles, from the frame inwards
-  for (let i = 0; i < 6; i++) {
-    const inset = 4 + i * 6.2;
-    const rw = w - 2 * inset;
-    const rh = h - 2 * inset;
-    if (rw <= 6) break;
-    const op = i === 0 ? 0.95 : 0.62 - i * 0.05;
-    const sw = i === 0 ? 1.4 : 0.9;
-    rings.push(`<rect x="${f(m + inset)}" y="${f(m + inset)}" width="${f(rw)}" height="${f(rh)}" rx="${f(Math.max(2, 7 - i))}" stroke-opacity="${f(op)}" stroke-width="${f(sw)}"/>`);
-  }
-  // a 45° row of small arcs through the centre (bottom-left → top-right): double arcs
-  // (an echo of the rings), all opening towards the bottom right
   const cx = FACE_W / 2;
   const cy = FACE_H / 2;
-  const ux = Math.SQRT1_2;
-  const uy = -Math.SQRT1_2;
-  const step = 10;
-  let d = '';
-  for (let k = -3; k <= 3; k++) {
-    const x = cx + k * step * ux;
-    const y = cy + k * step * uy;
-    for (const r of [4.2, 2]) {
-      // half circle from one side of the row line to the other, bulging towards the top left
-      d += `M${f(x - r * ux)} ${f(y - r * uy)}A${r} ${r} 0 0 1 ${f(x + r * ux)} ${f(y + r * uy)}`;
-    }
+  const fi = 9.5; // lattice field inset from the ground edge
+  const ins = m + 3.2; // outer frame line
+  const [pw, ph] = [8, 11.4]; // lattice tile
+  const node = (x: number, y: number): string => `M${f(x)} ${f(y - 1.1)}l1.1 1.1-1.1 1.1-1.1-1.1z`;
+  const tile =
+    `<pattern id="p" width="${pw}" height="${ph}" patternUnits="userSpaceOnUse" x="${f(cx - pw / 2)}" y="${f(cy - ph / 2)}">` +
+    `<path d="M0 0L${pw} ${ph}M${pw} 0L0 ${ph}" stroke="${line}" stroke-opacity=".38" stroke-width=".7"/>` +
+    `<path d="${[node(pw / 2, ph / 2), node(0, 0), node(pw, 0), node(0, ph), node(pw, ph)].join('')}" fill="${line}" fill-opacity=".75"/></pattern>`;
+  // eight-leaf rosette: long leaves on the axes, short ones on the diagonals
+  let ros = '';
+  for (let a = 0; a < 8; a++) {
+    const t = (a * Math.PI) / 4;
+    const len = a % 2 === 0 ? 15 : 10.5;
+    const wd = a % 2 === 0 ? 4.2 : 3.4;
+    const [sx, sy] = [Math.sin(t), -Math.cos(t)];
+    const [mx, my] = [cx + sx * len * 0.5, cy + sy * len * 0.5];
+    const [px, py] = [Math.cos(t) * wd, Math.sin(t) * wd];
+    ros += `M${cx} ${cy}Q${f(mx + px)} ${f(my + py)} ${f(cx + sx * len)} ${f(cy + sy * len)}Q${f(mx - px)} ${f(my - py)} ${cx} ${cy}Z`;
   }
-  const e = 4 * step;
-  const dots = [-1, 1].map((sg) => `<circle cx="${f(cx + sg * e * ux)}" cy="${f(cy + sg * e * uy)}" r="1.5"/>`).join('');
+  const field = `x="${m + fi}" y="${m + fi}" width="${w - 2 * fi}" height="${h - 2 * fi}" rx="2"`;
+  const c = m + 6.35; // corner diamonds, in the band between the two frames
+  const corners = [
+    [c, c],
+    [FACE_W - c, c],
+    [c, FACE_H - c],
+    [FACE_W - c, FACE_H - c],
+  ]
+    .map(([x, y]) => `M${f(x as number)} ${f((y as number) - 2.4)}l2.4 2.4-2.4 2.4-2.4-2.4z`)
+    .join('');
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${FACE_W} ${FACE_H}" preserveAspectRatio="none">` +
     `<rect width="${FACE_W}" height="${FACE_H}" fill="${face}"/>` +
     `<rect x="${m}" y="${m}" width="${w}" height="${h}" rx="5" fill="${ground}"/>` +
-    `<g fill="none" stroke="${line}">${rings.join('')}</g>` +
-    `<path d="${d}" fill="none" stroke="${line}" stroke-width="1.1" stroke-linecap="round"/>` +
-    `<g fill="${line}">${dots}</g>` +
+    tile +
+    `<rect ${field} fill="url(#p)"/>` +
+    `<g fill="none" stroke="${line}"><rect x="${f(ins)}" y="${f(ins)}" width="${f(FACE_W - 2 * ins)}" height="${f(FACE_H - 2 * ins)}" rx="3.4" stroke-width="1.3"/><rect ${field} stroke-width=".7"/></g>` +
+    `<path d="${corners}" fill="${line}"/>` +
+    `<ellipse cx="${cx}" cy="${cy}" rx="19" ry="25" fill="${ground}" stroke="${line}" stroke-width="1.3"/>` +
+    `<ellipse cx="${cx}" cy="${cy}" rx="16" ry="22" fill="none" stroke="${line}" stroke-width=".6" stroke-opacity=".7"/>` +
+    `<path d="${ros}" fill="${line}"/>` +
+    `<circle cx="${cx}" cy="${cy}" r="2.6" fill="${ground}" stroke="${line}" stroke-width=".9"/>` +
     `</svg>`
   );
 }

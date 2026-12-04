@@ -4,6 +4,6 @@
     "lib": ["es2022", "dom", "dom.iterable"],
     "types": ["vite/client", "node", "vite-plugin-pwa/vanillajs"]
   },
-  "include": ["src", "tests", "vite.config.ts", "playwright.config.ts"],
+  "include": ["src", "tests", "design", "vite.config.ts", "playwright.config.ts"],
   "exclude": ["src/sw.ts"]
 }

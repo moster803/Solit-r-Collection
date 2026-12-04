@@ -1,7 +1,8 @@
 /// <reference types="vitest/config" />
 import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { defineConfig, type Plugin } from 'vite';
+import { fileURLToPath } from 'node:url';
+import { defineConfig, runnerImport, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 // Release channel: 'next' = the beta deployed under /next/ (own storage prefix, own
@@ -31,6 +32,28 @@ const htmlTitle = (): Plugin => ({
   transformIndexHtml: (html) => html.replaceAll('%APP_TITLE%', appTitle).replaceAll('%STORAGE_PREFIX%', storagePrefix),
 });
 
+/**
+ * Writes the court figures (design/courts/) into the sprite in index.html. The generator is
+ * loaded through Vite itself (not imported by this config), so it can import app modules with
+ * extensionless imports: a direct import here works too, but makes Vite warn that the config
+ * would break under `configLoader: 'native'`. `runnerImport` is marked experimental (Vite 8.4,
+ * pinned); if a later Vite drops it, commit the generated sprite into index.html instead and keep
+ * the equality test in tests/unit/card-art.test.ts. The result is checked here, and the E2E tests
+ * check that the built page really has the figures (look.spec.ts).
+ */
+const courtSprite = (): Plugin => ({
+  name: 'court-sprite',
+  async transformIndexHtml(html) {
+    const file = fileURLToPath(new URL('./design/courts/sprite.ts', import.meta.url));
+    const { module } = await runnerImport<{ withCourtSprite(html: string): string }>(file, { configFile: false, logLevel: 'error' });
+    const out = module.withCourtSprite(html);
+    for (const id of ['symbol id="fk"', 'symbol id="fq"', 'symbol id="fj"', 'clipPath id="cc1"', 'clipPath id="ccn"']) {
+      if (!out.includes(`<${id}`)) throw new Error(`court-sprite: index.html has no <${id}>`);
+    }
+    return out;
+  },
+});
+
 // base './' keeps every asset URL relative, so the same build works at the site root,
 // under /Solit-r-Collection/ and under /Solit-r-Collection/next/.
 export default defineConfig({
@@ -49,6 +72,7 @@ export default defineConfig({
     ? []
     : [
         htmlTitle(),
+        courtSprite(),
         VitePWA({
           strategies: 'injectManifest',
           srcDir: 'src',

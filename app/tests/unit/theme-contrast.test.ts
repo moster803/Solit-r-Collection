@@ -92,6 +92,16 @@ const PAIRS: [string, string, number][] = [
   ['--ink-blue', '--court-panel', 4.5],
   ['--ink-green', '--court-panel', 4.5],
   ['--ink-amber', '--court-panel', 4.5],
+  // court figures: the brass (--court-accent) and paper (--face) areas sit on --court-panel with too
+  // little contrast of their own, so they are outlined in suit ink (card-art.test.ts checks the
+  // outlines; the ink-on-panel pairs above give their contrast). Black ink details on brass:
+  ['--ink-black', '--court-accent', 4.5],
+  // Red, blue, green and amber ink on brass reach only ~2.5:1. Accepted: on brass they draw
+  // outlines and small ornaments (jewels, placket diamonds), whose shape is carried by the
+  // outline against the panel above; no text or suit sign is drawn on brass. Turnierbild ♦
+  // (amber ink, the same hue as brass) gets a paler brass so the two do not merge:
+  ['--ink-amber', '--court-accent-pale', 3],
+  ['--back-2', '--back-1', 3], // card back "Gitter": frames, lattice and rosette on the ground
 ];
 
 const files = readdirSync(DIR).filter((f) => f.endsWith('.css'));

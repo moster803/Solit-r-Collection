@@ -54,7 +54,7 @@ src/app/        shell (DOM): app.ts (routes #/ and #/play/<id>, Back handling), 
                 update-prompt.ts (SW prompt), i18n/de.ts (ALL UI strings)
 src/render/     layout-engine.ts (pure: spec + size + state → pixels, hit-testing, index-safe overlap),
                 board-view.ts (card elements, WAAPI FLIP animations, z-order, drag loop, flips, landing
-                effects, hint ghost, `audit()`), card-art.ts (DOM-free face markup, pip layouts, "Ringe" back,
+                effects, hint ghost, `audit()`), card-art.ts (DOM-free face markup, pip layouts, court picture geometry, "Gitter" back,
                 table noise), motion.ts (DOM-free motion spec: tokens, levels, deal schedule, tilt, rosette,
                 particles, sheet swipe), effects/win.ts (own rosette celebration)
 src/input/      board-input.ts (pointer → tap / drag, one pointer at a time, double safety)
@@ -64,7 +64,8 @@ src/app/theme.ts  theme registry + applyAppearance() (data-theme/-scheme/-print/
 src/styles/     tokens.css (token list + shared tokens), themes/kiefer.css (colour tokens, both schemes),
                 fonts.css (@font-face), app.css, board.css
 src/assets/fonts/  subset woff2 fonts + OFL license texts + README (sources, versions, pyftsubset commands)
-design/         icon sources (SVG) and render-icons.mjs → public/icons/
+design/         icon sources (SVG) and render-icons.mjs → public/icons/; courts/ = court figure sources
+                (figures.ts, sprite.ts), written into index.html at build time (vite.config.ts)
 src/sw.ts       injectManifest service worker (precache everything, prompt-to-update)
 tests/unit/     Vitest; fixtures in tests/fixtures (captured from the legacy app)
 ```
@@ -124,6 +125,11 @@ tests/unit/     Vitest; fixtures in tests/fixtures (captured from the legacy app
   skips the deal. Lifted cards (`held`) are left alone by the settle that precedes playing their move.
   A move, undo or redo while cards still fly does not settle first: the new render retargets them from where they
   are drawn (`GameScreen.interruptForMove`); only the deal and the win celebration are ended at once.
+- Court pictures: edit only `design/courts/figures.ts` (and the geometry in `card-art.ts`, `COURT`). The figures are
+  generated into the sprite in `index.html` at the `<!-- court-sprite -->` mark at build/dev time (plugin `court-sprite`
+  in vite.config.ts); never paste them into index.html. Colours: `currentColor`, `--court-accent`, `--face` and ink tints
+  only, brass/paper areas outlined in ink (tests/unit/card-art.test.ts). The pictures must never peek out of a fanned card
+  and never touch the card index (tests/e2e/look.spec.ts, pixel check).
 - Buried cards of stacked piles (stock, foundations, hidden waste) get the class `deep` (no resting shadow, see
   `buriedCards` in layout-engine.ts), so stacks don't build a dark halo.
 - `index.html` has a tiny inline script that sets `data-scheme` from the stored settings before the first paint

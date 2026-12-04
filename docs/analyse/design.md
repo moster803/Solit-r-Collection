@@ -34,7 +34,7 @@ Shared implementation for every theme: CSS custom properties on `:root[data-them
 
 - **Type:** ranks in **Barlow Semi Condensed 700**. It is narrow, so "10" fits in the corner, and its figures are very clear. Headings and the win title in **Fraunces 600** (variable soft serif, `SOFT 50`, `opsz 72`). UI in system-ui.
 - **Card face:** warm paper. Radius = 7 % of card width. Shadow is a pre-rendered pseudo-element whose opacity is animated, never its `box-shadow`. A 0.5 px inner hairline.
-- **Card back:** original "Ringe" pattern of concentric rounded rectangles plus a 45° row of small arcs, 2 colours, with a 6 % face-coloured margin. No logo.
+- **Card back:** original "Gitter" pattern (replaced "Ringe" in Phase 1b): a double frame with small corner diamonds, a fine rhombus lattice with diamond nodes and an oval medallion with an eight-leaf rosette, 2 colours, with a 6 % face-coloured margin. No logo.
 - **Table:** a radial gradient centred at 50 % 30 %, plus noise, plus a 2 % vignette.
 - **Motion:** weighted and physical. Ease-out with a slight spring only on the foundations.
 
@@ -96,13 +96,21 @@ Reference phone width is 360–412 CSS px, so 7 columns give `cw ≈ 46–54 px`
 - Ace: one large pip at 64 %. Optionally give the ace of spades a thin ring, as an original touch rather than a copy of any traditional ornate design.
 
 **Court cards (B / D / K, or J / Q / K): original SVG, no traditional licensed portraits.**
-- There are 3 `<symbol>`s total, coloured via `currentColor` (suit ink) plus `var(--accent-court)` (theme accent at 70 %). Each is about 6–10 path segments:
-  - **König:** three tall triangles forming a crown over a circle "head", with a horizontal band.
-  - **Dame:** a crescent tiara over a circle, with two symmetrical petal arcs (shoulders).
-  - **Bube:** a chevron cap with a single feather curve, a circle and a shield shape.
-- Each sits on a pale rounded panel in the lower 62 %, with the suit pip at 22 % inside the emblem.
-- At `cw ≥ 90`, render the emblem with 180° rotational symmetry (a top half plus a rotated copy) for the classic "two-headed" feel. The geometry stays original.
-- Keep a thin `currentColor` frame (35 % opacity), as today, so courts are told apart from number cards at a glance.
+Style "Klassisch modern" (chosen in Phase 1b, replaces the first emblems): three own half-figures with flat colour
+areas and crisp ink outlines, as `<symbol>`s generated from `app/design/courts/` into `index.html` at build time.
+- **König:** pointed crown with pearls, full beard, ermine collar, brass placket, orb sceptre.
+- **Dame:** coronet with pearls, long hair falling over the shoulders, pale gown (ink tint) with brass puffs and stomacher, rose.
+- **Bube:** brimmed brass cap with a plume, short hair, flat white collar, parti-coloured tunic (ink / brass), halberd.
+- Colours: `currentColor` (suit ink, so the 4-colour presets work), `--court-accent`, `--face` and ink tints; panel `--court-panel`.
+  Brass and paper areas are always outlined in ink. Forced colours: line art in Canvas / CanvasText.
+- Phones (`cw < 72`): one upright half-figure fills the rounded panel (lower 60 %), suit pip top left beside the head.
+- `cw ≥ 72`: double-headed: the figure twice (the lower one turned 180°) in a cartouche with concave corners, so the
+  mirrored bottom index stays outside it; a brass divider cuts each half through the collar, so collars and robes of the
+  two halves meet in one broad bow (as in the chosen preview).
+- Großdruck: the upright picture on every card size (on big cards smaller, between the top band and the bigger bottom
+  index): the double-headed cartouche would have to shrink to about two thirds there.
+- Turnierbild ♦: amber ink and brass share a hue, so these courts use a paler brass (`--court-accent-pale`).
+- Keep a thin `currentColor` frame (40 % opacity) over the picture, so courts are told apart from number cards at a glance.
 
 **Options (Settings → Karten):**
 - **Beschriftung:** Deutsch (A, B, D, K) by default, or International (A, J, Q, K).

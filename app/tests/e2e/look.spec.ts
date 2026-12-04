@@ -147,8 +147,8 @@ async function centreClearance(page: Page): Promise<{ card: string; gap: number 
         let top = Infinity;
         for (const g of ctr.querySelectorAll(':scope > g')) {
           if (getComputedStyle(g).display === 'none') continue;
-          for (const n of g.querySelectorAll('rect, use, circle')) {
-            if (n.closest('g[transform]') && n.parentElement !== g) continue; // inside an emblem: the panel is above it
+          for (const n of g.querySelectorAll('rect, use, circle, path')) {
+            if (n.closest('g[transform]') && n.parentElement !== g) continue; // inside a turned picture half: the panel is above it
             top = Math.min(top, n.getBoundingClientRect().top);
           }
         }
@@ -185,5 +185,90 @@ test.describe('centre art never peeks out of a fanned card', () => {
       const peeks = (await centreClearance(page)).filter((x) => x.gap < 1);
       expect(peeks).toEqual([]);
     });
+  }
+});
+
+/** Court cards as uncovered top cards (the whole face shows), both labels. */
+const COURT_TOPS = position({ t0: ['Kh'], t1: ['Qs'], t2: ['Jd'], t3: ['Kc'], t4: ['Qd'], t5: ['Jh'], t6: ['Qc'] }, { started: true });
+
+/**
+ * Pixels (device px) where the court picture and an index both draw ink: the card face is shot
+ * three times (index only, picture only, neither) and a pixel counts as ink where a shot differs
+ * from the empty face.
+ */
+async function indexOverlap(page: Page, cards: number[]): Promise<{ card: number; px: number }[]> {
+  const out: { card: number; px: number }[] = [];
+  const show = (card: number, part: 'ix' | 'ctr' | 'none' | 'all') =>
+    page.evaluate(
+      ([c, p]) => {
+        const f = document.querySelector<HTMLElement>(`.board [data-card="${c}"] .front`);
+        if (!f) throw new Error(`card ${c} missing`);
+        for (const e of f.querySelectorAll<HTMLElement | SVGElement>('.ix')) e.style.visibility = p === 'ix' || p === 'all' ? '' : 'hidden';
+        for (const e of f.querySelectorAll<SVGElement>('.ctr')) e.style.visibility = p === 'ctr' || p === 'all' ? '' : 'hidden';
+      },
+      [card, part] as const,
+    );
+  for (const card of cards) {
+    const front = page.locator(`.board [data-card="${card}"] .front`);
+    const shots: string[] = [];
+    for (const part of ['ix', 'ctr', 'none'] as const) {
+      await show(card, part);
+      shots.push((await front.screenshot({ animations: 'disabled' })).toString('base64'));
+    }
+    await show(card, 'all');
+    const px = await page.evaluate(async (b64: string[]) => {
+      const data = await Promise.all(
+        b64.map(async (s) => {
+          const bmp = await createImageBitmap(new Blob([Uint8Array.from(atob(s), (ch) => ch.charCodeAt(0))], { type: 'image/png' }));
+          const cv = new OffscreenCanvas(bmp.width, bmp.height);
+          const cx = cv.getContext('2d') as OffscreenCanvasRenderingContext2D;
+          cx.drawImage(bmp, 0, 0);
+          return cx.getImageData(0, 0, bmp.width, bmp.height).data;
+        }),
+      );
+      const [ix, ctr, none] = data as [Uint8ClampedArray, Uint8ClampedArray, Uint8ClampedArray];
+      const ink = (a: Uint8ClampedArray, i: number) => Math.abs(a[i]! - none[i]!) + Math.abs(a[i + 1]! - none[i + 1]!) + Math.abs(a[i + 2]! - none[i + 2]!) > 60;
+      let n = 0;
+      for (let i = 0; i < none.length; i += 4) if (ink(ix, i) && ink(ctr, i)) n++;
+      return n;
+    }, shots);
+    out.push({ card, px });
+  }
+  return out;
+}
+
+/**
+ * Per card: does every visible court figure (<use href="#fj|fq|fk">) draw something of figure size?
+ * False when the sprite never reached the page (the <use> then points at nothing and has an empty box).
+ */
+async function figureSizes(page: Page, cards: number[]): Promise<boolean[]> {
+  return page.evaluate((list) => {
+    const ids = ['symbol#fk', 'symbol#fq', 'symbol#fj', 'clipPath#cc1', 'clipPath#ccn'];
+    if (ids.some((sel) => document.querySelectorAll(sel).length !== 1)) return list.map(() => false);
+    return list.map((card) => {
+      const uses = [...document.querySelectorAll<SVGUseElement>(`.board [data-card="${card}"] .ctr use[href^="#f"]`)].filter((u) => u.getClientRects().length > 0 && getComputedStyle(u.closest('g.c1, g.cn') as Element).display !== 'none');
+      return uses.length > 0 && uses.every((u) => {
+        const b = u.getBBox();
+        return b.width > 50 && b.height > 50; // figure units (0..100)
+      });
+    });
+  }, cards);
+}
+
+test.describe('court pictures keep clear of the card index', () => {
+  for (const large of [false, true]) {
+    for (const labels of ['de', 'intl'] as const) {
+      test(`no pixel of the picture under an index${large ? ' (Großdruck)' : ''}, ${labels}`, async ({ page }) => {
+        await presetSettings(page, { autoPlay: 'off', largePrint: large, cardLabels: labels });
+        await openGame(page);
+        await load(page, COURT_TOPS);
+        await page.evaluate(() => document.fonts.ready);
+        const cards = ['Kh', 'Qs', 'Jd', 'Kc', 'Qd', 'Jh', 'Qc'].map((x) => c(x));
+        // the pictures are really there: the sprite reached the built page and every visible figure draws
+        expect(await figureSizes(page, cards)).toEqual(cards.map(() => true));
+        const hits = (await indexOverlap(page, cards)).filter((x) => x.px > 0);
+        expect(hits).toEqual([]);
+      });
+    }
   }
 });

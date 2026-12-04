@@ -35,36 +35,15 @@
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
   </head>
   <body>
-    <!-- Suit symbols (own drawings, as in the current app) and court emblems (own designs:
-         König = crown, Dame = crescent tiara, Bube = chevron cap with feather). The emblems
-         use currentColor (suit ink) plus --court-accent; the suit pip is added per card. -->
+    <!-- Suit symbols (own drawings, as in the current app). The court figures (fk, fq, fj) and
+         their clip paths are generated from design/courts/ and inserted at the court-sprite
+         mark at build time (vite.config.ts). -->
     <svg width="0" height="0" style="position: absolute" aria-hidden="true">
       <symbol id="s0" viewBox="0 0 100 100"><path d="M50 4C38 24 10 38 10 61c0 13 10 21 21 21 7 0 12-3 15-8-1 9-4 15-11 22h30c-7-7-10-13-11-22 3 5 8 8 15 8 11 0 21-8 21-21C90 38 62 24 50 4z" /></symbol>
       <symbol id="s1" viewBox="0 0 100 100"><path d="M50 92C29 73 6 57 6 33 6 19 17 8 30 8c9 0 16 5 20 13 4-8 11-13 20-13 13 0 24 11 24 25 0 24-23 40-44 59z" /></symbol>
       <symbol id="s2" viewBox="0 0 100 100"><path d="M50 3C61 21 73 36 88 50 73 64 61 79 50 97 39 79 27 64 12 50 27 36 39 21 50 3z" /></symbol>
       <symbol id="s3" viewBox="0 0 100 100"><circle cx="50" cy="27" r="19" /><circle cx="27" cy="57" r="19" /><circle cx="73" cy="57" r="19" /><circle cx="50" cy="50" r="12" /><path d="M45 52h10c0 18 4 31 14 42H31c10-11 14-24 14-42z" /></symbol>
-      <symbol id="ck" viewBox="0 0 100 100">
-        <path d="M23 41 25 13 38 27 50 5 62 27 75 13 77 41Z" style="fill: var(--court-accent)" stroke="currentColor" stroke-width="3.6" stroke-linejoin="round" />
-        <rect x="21" y="38" width="58" height="9" rx="2.5" fill="currentColor" />
-        <circle cx="25" cy="12" r="3.6" fill="currentColor" /><circle cx="50" cy="5" r="3.6" fill="currentColor" /><circle cx="75" cy="12" r="3.6" fill="currentColor" />
-        <circle cx="50" cy="60.5" r="10.5" fill="none" stroke="currentColor" stroke-width="3.6" />
-        <path d="M14 99c2-15 15-25 36-25s34 10 36 25" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" />
-      </symbol>
-      <symbol id="cq" viewBox="0 0 100 100">
-        <path d="M24 44c3-20 49-20 52 0-11-8-41-8-52 0Z" style="fill: var(--court-accent)" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round" />
-        <path d="M50 14 55 24 50 33 45 24Z" fill="currentColor" />
-        <circle cx="31" cy="29" r="3" fill="currentColor" /><circle cx="69" cy="29" r="3" fill="currentColor" />
-        <circle cx="50" cy="57.5" r="10.5" fill="none" stroke="currentColor" stroke-width="3.6" />
-        <path d="M47 75C33 70 17 79 14 99c15-1 28-9 33-24Z" style="fill: var(--court-accent)" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round" />
-        <path d="M53 75c14-5 30 4 33 24-15-1-28-9-33-24Z" style="fill: var(--court-accent)" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round" />
-      </symbol>
-      <symbol id="cj" viewBox="0 0 100 100">
-        <path d="M27 45 50 21 73 45 65 47 50 32 35 47Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
-        <path d="M60 31C66 16 80 7 94 5 88 15 78 26 64 36" style="fill: var(--court-accent)" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
-        <path d="M70 21 82 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-        <circle cx="50" cy="59" r="10" fill="none" stroke="currentColor" stroke-width="3.6" />
-        <path d="M31 74h38v12c0 8-9 13-19 14-10-1-19-6-19-14Z" style="fill: var(--court-accent)" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round" />
-      </symbol>
+      <!-- court-sprite -->
     </svg>
     <div id="app"></div>
     <noscript>Für dieses Spiel muss JavaScript aktiviert sein.</noscript>

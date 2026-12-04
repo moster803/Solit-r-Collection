@@ -22,9 +22,11 @@
  *   --face/-edge      card paper / card hairline
  *   --ink-black/-red  suit inks (two-colour deck)
  *   --ink-blue/-green/-amber   extra inks for the 4-colour presets (>= 4.5:1 on --face)
- *   --back-1/-2       card back: ground / line colour ("Ringe" pattern, built in JS)
- *   --court-accent    second colour of the court emblems
- *   --court-panel     pale panel behind the court emblems
+ *   --back-1/-2       card back: ground / line colour ("Gitter" pattern, built in JS)
+ *   --court-accent    brass colour of the court figures (crowns, plackets, attributes)
+ *   --court-accent-pale  paler brass for courts in amber ink (Turnierbild ♦): amber and brass
+ *                     are the same hue, so the full brass would merge with the ink
+ *   --court-panel     pale panel behind the court figures
  *   --shadow-rgb      r, g, b of card and sheet shadows
  *   --noise-opacity   opacity of the table noise texture (0.03–0.05)
  *   --vignette        colour at the table's outer edge
