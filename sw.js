@@ -1,6 +1,6 @@
-// Offline-Cache für die Solitär-Sammlung.
+// Offline-Cache für die Solitär Kollektion.
 // Bei jeder Änderung an Dateien VERSION erhöhen, damit Geräte die neue Fassung holen.
-const VERSION = 'v2';
+const VERSION = 'v3';
 const CACHE = 'solitaer-' + VERSION;
 const FILES = [
   './',

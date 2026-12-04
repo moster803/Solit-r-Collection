@@ -1,4 +1,4 @@
-# Solitär-Sammlung
+# Solitär Kollektion
 
 Kartenspiele fürs Handy – ohne Werbung, ohne Konto, ohne Internetzwang.
 Alles sind statische Dateien (HTML, CSS, JavaScript ohne Abhängigkeiten).
