@@ -94,6 +94,13 @@ describe('"Weiterspielen" card', () => {
     expect(pickContinue([entry], () => null)).toBeNull();
   });
 
+  it('numbered deals: the card names the deal like the HUD ("Nr. 617", variant only when not the default)', () => {
+    const fc = GAMES.find((g) => g.id === 'freecell') as GameEntry;
+    const at = (opts: unknown) => pickContinue([fc], () => summary({ game: 'freecell', seed: 11982, opts }))?.variant;
+    expect(at({ cells: 4 })).toBe('Nr. 11.982');
+    expect(at({ cells: 2 })).toBe('Nr. 11.982 · 2 Zellen');
+  });
+
   it('peekSavedGame returns the saved board (and null for a malformed one)', () => {
     const kv = new Kv(new MemoryStorage(), 'solitaire/');
     const s = played(o1);

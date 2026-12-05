@@ -8,8 +8,8 @@
  *   the drag threshold; the run follows the finger via BoardView's rAF loop, raised
  *   slightly above a touching finger so it stays visible.
  * - Target preview + magnet: every drag frame picks the best valid target
- *   (`magnetTarget`: snap within 0.45·cw, else overlap) and outlines it; the drop uses
- *   the same choice.
+ *   (`resolveDrop`: magnet snap within 0.45·cw, else overlap, else the forgiving foundation
+ *   drop) and outlines it; the drop uses the same choice.
  * - Any press while the deal animation runs only skips it to the end state.
  * - Double safety against state changes during a drag: the host calls `cancel()` on
  *   every external change (buttons, keys, dialogs, resize, visibility), and at drop
@@ -21,7 +21,7 @@
 
 import type { CardId } from '../engine/card';
 import type { GameState, PileId } from '../engine/state';
-import { hitTest, magnetTarget, type BoardLayout, type Rect } from '../render/layout-engine';
+import { dropTarget, hitTest, resolveDrop, type BoardLayout, type Rect } from '../render/layout-engine';
 import type { BoardView } from '../render/board-view';
 
 export interface InputHost {
@@ -48,6 +48,18 @@ export interface InputHost {
   dragStarted(): void;
   /** Drag ended without a move: re-render so the cards fly back. */
   returnCards(): void;
+  /**
+   * Optional: a drop away from its own pile played nothing (after the "nope"). `to` = the
+   * pile under the dragged card (any pile but the source), null over the bare table. The
+   * host may tell why (game.whyNot → toast).
+   */
+  refused?(from: PileId, index: number, to: PileId | null): void;
+  /**
+   * Optional: how many cards at the bottom of the lifted run pile[index…] cannot move along
+   * (more than the game allows at once). They are marked ('excess') while the drag lasts, so
+   * the player sees the limit before the drop.
+   */
+  excess?(pile: PileId, index: number): number;
 }
 
 interface Press {
@@ -200,6 +212,8 @@ export class BoardInput {
     this.board.setDragLift(p.type === 'touch' || p.type === 'pen' ? Math.min(L.ch * 0.32, 30) : 0);
     p.targets = this.host.targets(p.pile, p.index);
     this.markTargets(p.targets, null);
+    const n = this.host.excess?.(p.pile, p.index) ?? 0;
+    if (n > 0) this.board.mark('excess', p.cards.slice(0, n));
     this.board.onDragFrame((r) => this.preview(r));
   }
 
@@ -208,7 +222,7 @@ export class BoardInput {
     const p = this.press;
     const L = this.board.layout;
     if (!p || !p.dragging || !L) return;
-    const hot = magnetTarget(L, p.targets, r, p.hot).pile;
+    const hot = resolveDrop(L, p.targets, r, p.hot, p.pile);
     if (hot !== p.hot) {
       p.hot = hot;
       this.markTargets(p.targets, hot);
@@ -271,7 +285,7 @@ export class BoardInput {
     this.board.dragTo(x - p.x0, y - p.y0);
     let to: PileId | null = null;
     const r = this.board.dragRect();
-    if (L && r) to = magnetTarget(L, p.targets, r, p.hot).pile;
+    if (L && r) to = resolveDrop(L, p.targets, r, p.hot, p.pile);
     // second safety net: is the grabbed run still exactly where it was?
     const s = this.host.state();
     const pile = p.pile !== null ? (s.piles[p.pile] ?? []) : [];
@@ -284,7 +298,7 @@ export class BoardInput {
     this.board.endDrag();
     if (to === null && same && L && this.slipped(p, x, y)) {
       // a sloppy tap: behave exactly like a tap (play the tap move, or select / shake)
-      this.board.clearMarks('target', 'target-hot');
+      this.board.clearMarks('target', 'target-hot', 'excess');
       const before = this.host.version();
       this.tapped(p, e);
       if (this.host.version() === before) this.host.returnCards();
@@ -292,10 +306,14 @@ export class BoardInput {
     }
     const played = same && to !== null && this.host.drop(p.pile as PileId, p.index, to);
     // dropped somewhere it cannot go (not just put back on its own pile): "nope" sound/buzz
-    if (!played && same && L && r && p.pile !== null && !insideRect(L.piles.get(p.pile)?.hit, r.x + r.w / 2, r.y + r.h / 2)) {
-      this.board.onFx?.('nope', p.cards[0] ?? null, 'player');
-    }
+    const away = !played && same && L && r && p.pile !== null && !insideRect(L.piles.get(p.pile)?.hit, r.x + r.w / 2, r.y + r.h / 2);
+    if (away) this.board.onFx?.('nope', p.cards[0] ?? null, 'player');
     this.endDrag(played);
+    if (away && L && r && p.pile !== null && this.host.refused) {
+      const from = p.pile;
+      const others = [...L.piles.keys()].filter((id) => id !== from);
+      this.host.refused(from, p.index, dropTarget(L, others, r, r.x + r.w / 2, r.y + r.h / 2));
+    }
   }
 
   private slipped(p: Press, x: number, y: number): boolean {
@@ -305,7 +323,7 @@ export class BoardInput {
   }
 
   private endDrag(played: boolean): void {
-    this.board.clearMarks('target', 'target-hot');
+    this.board.clearMarks('target', 'target-hot', 'excess');
     this.board.endDrag();
     if (!played) this.host.returnCards();
   }

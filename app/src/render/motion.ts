@@ -48,8 +48,9 @@ export const MOTION = {
   dropMs: T.m,
   /** Invalid drop spring-return. */
   returnMs: T.l,
-  /** Deal. */
+  /** Deal: stagger between cards; a long deal is squeezed so its starts spread over at most dealMaxSpread ms. */
   dealStagger: 24,
+  dealMaxSpread: 900,
   dealTravel: 260,
   dealTilt: 1.5,
   /** Reduced motion: deal fade, flip crossfade, sheet fade, win fade. */
@@ -157,9 +158,19 @@ export interface DealSchedule {
 }
 
 /**
+ * Stagger for a deal of `n` cards: `MOTION.dealStagger`, but at most `dealMaxSpread / n`
+ * (rounded), so big deals do not drag on (Klondike's 28 cards: 24 ms, FreeCell's 52: 17 ms).
+ */
+export function dealStaggerFor(n: number): number {
+  if (!(n > 0)) return MOTION.dealStagger;
+  return Math.min(MOTION.dealStagger, Math.round(MOTION.dealMaxSpread / n));
+}
+
+/**
  * Real dealing order: row by row, and left to right within a row, exactly as Klondike's
- * `deal()` pops the cards (row i fills columns i…6). Every card starts `stagger` ms after
- * the previous one, flies `travel` ms, and a face-up card flips on arrival.
+ * `deal()` pops the cards (row i fills columns i…6) and as FreeCell deals card i to column
+ * i mod 8. Every card starts `stagger` ms after the previous one, flies `travel` ms, and a
+ * face-up card flips on arrival.
  */
 export function dealSchedule(cards: readonly DealCard[], stagger: number = MOTION.dealStagger, travel: number = MOTION.dealTravel): DealSchedule {
   const sorted = cards.slice().sort((a, b) => a.index - b.index || a.column - b.column);

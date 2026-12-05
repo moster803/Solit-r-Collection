@@ -56,6 +56,51 @@
 .slot.done {
   opacity: 0.45;
 }
+/* Free cell (emptyHint 'cell'): a recessed well, deeper than a plain slot, with a static inner
+   shadow (never animated) and a small tray glyph. Behind it a tray plate (--cell-tray, per scheme)
+   that reaches half the gap past each side: side by side the plates merge into one band (portrait
+   row, landscape stack), so full cells never read like full foundations, in the dark scheme too. */
+.slot[data-hint='cell'] {
+  background: rgba(var(--shadow-rgb), 0.24);
+  border-color: color-mix(in srgb, var(--table-line) 70%, transparent);
+  box-shadow: inset 0 1px 3px rgba(var(--shadow-rgb), 0.35);
+}
+.slot[data-hint='cell']::before {
+  content: '';
+  position: absolute;
+  /* exactly half the gap towards the neighbouring cells (0.07 cw in the portrait row), more on the free sides */
+  inset: calc(var(--cw) * -0.12) calc(var(--cw) * -0.035);
+  z-index: -1;
+  border-radius: calc(var(--r) * 1.3);
+  background: var(--cell-tray);
+  pointer-events: none;
+}
+/* landscape: the cells are a vertical stack, 0.08 ch = 0.112 cw apart */
+.board.land .slot[data-hint='cell']::before {
+  inset: calc(var(--cw) * -0.056) calc(var(--cw) * -0.12);
+}
+.slot svg.tray {
+  width: 36%;
+  height: 36%;
+  stroke-width: 1.8;
+  opacity: 0.35;
+}
+/* Foundation with a fixed suit (emptyHint 'suit'): the faint suit symbol, monochrome on purpose
+   (calm, and the same under the 4-colour presets). */
+.slot svg.suit-ghost {
+  width: 46%;
+  height: 46%;
+  fill: currentColor;
+  stroke: none;
+  opacity: 0.5;
+}
+/* Großdruck: the glyphs a little stronger (the 2 px border comes from the generic rule) */
+:root[data-print='large'] .slot svg.suit-ghost {
+  opacity: 0.62;
+}
+:root[data-print='large'] .slot svg.tray {
+  opacity: 0.48;
+}
 
 /* ---------------------------------------------------------------- card */
 .card {
@@ -302,6 +347,17 @@
     0 0 0 3px var(--select),
     0 0 14px color-mix(in srgb, var(--select) 50%, transparent);
 }
+/* While dragging a run longer than the game allows at once: the cards that cannot come along
+   are dimmed with a "nope" edge (static, set once at drag start), so the limit shows before the drop. */
+.card.excess .front::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: rgba(var(--shadow-rgb), 0.3);
+  box-shadow: inset 0 0 0 2px var(--nope);
+  pointer-events: none;
+}
 /* the selected run also looks lifted (its own hue + the lifted shadow), targets do not */
 .card.selected::after {
   opacity: 0.6;
@@ -408,6 +464,17 @@
   .slot {
     outline: 1px solid CanvasText;
     outline-offset: -1px;
+  }
+  .slot[data-hint='cell'] {
+    box-shadow: none;
+  }
+  .slot[data-hint='cell']::before {
+    display: none;
+  }
+  .slot svg.suit-ghost,
+  .slot svg.tray {
+    color: CanvasText;
+    opacity: 1;
   }
   .card .front {
     background: Canvas;

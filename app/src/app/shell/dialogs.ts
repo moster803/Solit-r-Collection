@@ -206,14 +206,25 @@ export class Dialogs {
         e.preventDefault();
         if (opts.dismissible !== false) void this.close(entry);
       });
+      // A tap on the backdrop closes, but only a tap that also STARTED there: the click that
+      // follows a board tap (pointerup → dialog opens at once → click) must not close it.
+      let downOnRoot = false;
+      root.addEventListener('pointerdown', (e) => (downOnRoot = e.target === root));
       root.addEventListener('click', (e) => {
-        if (e.target === root && opts.dismissible !== false) void this.close(entry);
+        const outside = e.target === root && downOnRoot;
+        downOnRoot = false;
+        if (outside && opts.dismissible !== false) void this.close(entry);
       });
     } else {
       root = h('div', { class: 'sheet-fallback' + kindCls, ...attrs }, panel);
-      entry.scrim = h('div', { class: 'sheet-scrim' });
-      entry.scrim.addEventListener('click', () => {
-        if (opts.dismissible !== false) void this.close(entry);
+      const scrim = h('div', { class: 'sheet-scrim' });
+      entry.scrim = scrim;
+      let downOnScrim = false;
+      scrim.addEventListener('pointerdown', (e) => (downOnScrim = e.target === scrim));
+      scrim.addEventListener('click', () => {
+        const outside = downOnScrim;
+        downOnScrim = false;
+        if (outside && opts.dismissible !== false) void this.close(entry);
       });
       root.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && opts.dismissible !== false) void this.close(entry);

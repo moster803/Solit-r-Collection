@@ -24,6 +24,8 @@ describe('game registry', () => {
       for (const raw of [...combos, undefined, { draw: 'x' }]) {
         const opts = m.normalizeOptions(raw);
         expect(g.shelf.variantLabel(raw)).toBe(m.variantLabel(opts));
+        expect(!!g.shelf.numbered).toBe(!!m.dealRange);
+        if (g.shelf.numbered) expect(g.shelf.numbered.isDefaultVariant(raw)).toBe(m.variantKey(opts) === m.variantKey(m.normalizeOptions(undefined)));
         for (const orientation of ['portrait', 'landscape'] as const) expect(g.shelf.layout(raw, orientation)).toEqual(m.layout(opts, orientation));
       }
     }

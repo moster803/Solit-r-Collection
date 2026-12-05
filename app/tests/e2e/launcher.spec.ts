@@ -291,7 +291,7 @@ test.describe('launcher', () => {
 
   test('a changed card label setting reaches the launcher at once', async ({ page }) => {
     await page.goto('/?test=1#/');
-    const rk = page.locator('.tile-art .card:not(.down) .ix:not(.ix2) .rk');
+    const rk = page.locator('[data-game=klondike] .tile-art .card:not(.down) .ix:not(.ix2) .rk');
     await expect(rk).toHaveText(['K', 'D', 'B', 'A']);
     await page.locator('.lhead [data-action=settings]').click();
     await page.locator('[data-setting=cardLabels] [data-value=intl]').click();

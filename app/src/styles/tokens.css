@@ -31,6 +31,8 @@
  *   --noise-opacity   opacity of the table noise texture (0.03–0.05)
  *   --vignette        colour at the table's outer edge
  *   --scrim           backdrop behind dialogs
+ *   --cell-tray       the tray behind free cells (FreeCell): the rims of neighbouring cells merge
+ *                     into one band, so full cells never read like full foundations
  *
  * Adding a theme: one CSS file in ./themes/ + one entry in src/app/theme.ts.
  */

@@ -109,7 +109,8 @@ export function miniBoardSvg(m: MiniBoard, labels: readonly string[], id = 'mb')
     `<path style="stroke:var(--back-2)" stroke-width=".5" stroke-opacity=".45" d="M0 0L${f(cell)} ${f(cell * 1.4)}M${f(cell)} 0L0 ${f(cell * 1.4)}"/></pattern>`;
 
   let out = '';
-  for (const s of m.slots) out += `<rect class="ms" x="${f(s.x)}" y="${f(s.y)}" width="${f(cw)}" height="${f(ch)}" rx="${f(r)}"/>`;
+  // slot class by pile kind (ms-cell: the darker free-cell well, launcher.css)
+  for (const s of m.slots) out += `<rect class="ms ms-${s.kind}" x="${f(s.x)}" y="${f(s.y)}" width="${f(cw)}" height="${f(ch)}" rx="${f(r)}"/>`;
 
   const rk = cw * 0.38;
   const pip = cw * 0.26;

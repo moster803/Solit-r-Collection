@@ -1,7 +1,7 @@
 /** Phase 1b visual layer: name, theme/scheme, card options, fonts, About screen. */
 import { expect, test, type Page } from '@playwright/test';
 import { c } from '../unit/helpers';
-import { load, openGame, position, presetSettings } from './helpers';
+import { load, openGame, position, presetSettings, settle } from './helpers';
 
 const QD = c('Qd');
 const SETUP = position({ t0: ['#As', 'Kh', 'Qc', 'Jh', '10c'], t1: ['Qd'], t2: ['9d'] }, { started: true });
@@ -268,6 +268,63 @@ test.describe('court pictures keep clear of the card index', () => {
         expect(await figureSizes(page, cards)).toEqual(cards.map(() => true));
         const hits = (await indexOverlap(page, cards)).filter((x) => x.px > 0);
         expect(hits).toEqual([]);
+      });
+    }
+  }
+});
+
+/** FreeCell (Phase 4): the board at the phone and tablet sizes, light and dark (screenshots attached). */
+test.describe('FreeCell look', () => {
+  // eslint-disable-next-line no-empty-pattern
+  test.beforeEach(async ({}, info) => {
+    test.skip(info.project.name !== 'galaxy-portrait', 'the sizes are set per test');
+  });
+
+  type Box = { x: number; y: number; w: number; h: number };
+  const overlap = (a: Box, b: Box) => a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
+
+  for (const [w, h, minCw] of [
+    [320, 640, 36],
+    [360, 740, 40],
+    [412, 869, 46],
+    [740, 360, 54],
+    [800, 1280, 89],
+  ] as const) {
+    for (const scheme of ['light', 'dark'] as const) {
+      test(`${w}×${h} ${scheme}: readable cards, cells apart from foundations, no overlap, mirrored for the left hand`, async ({ page }, info) => {
+        await page.setViewportSize({ width: w, height: h });
+        await page.emulateMedia({ colorScheme: scheme });
+        await presetSettings(page, { autoPlay: 'off', scheme: 'system' });
+        await openGame(page, 1, 'freecell');
+        await page.evaluate(() => document.fonts.ready);
+        const geo = async () =>
+          page.evaluate(() => {
+            const L = (window as unknown as { __solitaire: { layout(): { cw: number; orientation: string; piles: Record<string, { slot: { x: number; y: number; w: number; h: number } }> } } }).__solitaire.layout();
+            const rank = document.querySelector<HTMLElement>('.board .card .ix .rk');
+            return { L, rankPx: rank ? rank.getBoundingClientRect().height : 0 };
+          });
+        const { L, rankPx } = await geo();
+        expect(L.cw).toBeGreaterThanOrEqual(minCw);
+        expect(rankPx).toBeGreaterThanOrEqual(10); // the index stays readable on 36 px cards
+        const slots = Object.entries(L.piles).map(([id, p]) => ({ id, ...p.slot }));
+        for (let i = 0; i < slots.length; i++) for (let j = i + 1; j < slots.length; j++) expect(overlap(slots[i]!, slots[j]!), `${slots[i]!.id} / ${slots[j]!.id}`).toBe(false);
+        const look = (id: string) => page.locator(`.slot[data-pile="${id}"]`).evaluate((e) => ({ bg: getComputedStyle(e).backgroundColor, sh: getComputedStyle(e).boxShadow }));
+        const [cell, found] = [await look('c0'), await look('f0')];
+        expect(cell.bg).not.toBe(found.bg);
+        expect(cell.sh).not.toBe('none');
+        await info.attach(`freecell-${w}x${h}-${scheme}.png`, { body: await page.screenshot(), contentType: 'image/png' });
+        // left hand: the board mirrors (cells and foundations swap sides)
+        const c0 = L.piles.c0!.slot.x;
+        const f0 = L.piles.f0!.slot.x;
+        await page.evaluate(() => {
+          const app = (window as unknown as { __solitaire: { app: { ctx: { settings: { global: { leftHanded: boolean } }; saveSettings(): void }; game: { refresh(): void } } } }).__solitaire.app;
+          app.ctx.settings.global.leftHanded = true;
+          app.ctx.saveSettings();
+          app.game.refresh();
+        });
+        await settle(page);
+        const m = (await geo()).L;
+        expect(Math.sign(m.piles.c0!.slot.x - m.piles.f0!.slot.x)).toBe(-Math.sign(c0 - f0));
       });
     }
   }

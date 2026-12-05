@@ -68,6 +68,10 @@ export default defineConfig({
     outDir: 'dist',
     sourcemap: true,
   },
+  // The solver worker (src/solver/worker.ts) is a module worker that lazy-loads game modules
+  // (dynamic import): that needs the 'es' format. Its chunks are .js, so the service worker
+  // precaches them like every other chunk (globPatterns below).
+  worker: { format: 'es' },
   plugins: process.env.VITEST
     ? []
     : [

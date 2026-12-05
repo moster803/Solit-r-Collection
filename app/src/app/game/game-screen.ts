@@ -8,14 +8,16 @@ import { cloneState, serializeState, deserializeState, type GameState, type Pile
 import { applyEffects, type Move } from '../../engine/moves';
 import { undoEntry, type HistoryEntry } from '../../engine/history';
 import { GameSession } from '../../engine/session';
-import { formatDealNumber, randomSeed } from '../../engine/rng';
+import { formatDealNumber, parseDealNumber } from '../../engine/rng';
 import { rankLabels, type CardId } from '../../engine/card';
-import type { AnyGameModule } from '../../games/types';
+import type { AnyGameModule, SolveBudget, SolveResult } from '../../games/types';
+import { createSolverClient, type SolverClient } from '../../solver/client';
+import { dealInRange, hudTag, newSeedFor, nextDeal, optionsKey, resumeChoice } from './deal-numbers';
 import { clearSavedGame, loadSavedGame, saveGame } from '../../persist/savegame';
-import { recordAbandoned, recordStarted, recordWin } from '../../stats/stats';
+import { recordAbandoned, recordStarted, recordWin, totals } from '../../stats/stats';
 import { BoardView, type FxContext, type RenderOptions } from '../../render/board-view';
 import { LARGE_PRINT_TUNING } from '../../render/layout-engine';
-import { EASE, MOTION, T, dealSchedule, tapTravelMs, type DealCard } from '../../render/motion';
+import { EASE, MOTION, T, dealSchedule, dealStaggerFor, tapTravelMs, type DealCard } from '../../render/motion';
 import { celebrate, clearCelebration, type Celebration } from '../../render/effects/win';
 import { BoardInput, type InputHost } from '../../input/board-input';
 import { ICONS, h, svg, wait } from '../dom';
@@ -34,6 +36,45 @@ type Via = 'tap' | 'drop' | 'key' | 'redo';
 const SAVE_DELAY = 250;
 const LONG_PRESS = 450;
 const REPEAT = 140;
+
+/** Solver hints (games with `solve`, docs/analyse/freecell.md §9.2). */
+export const HINT_BUDGET: SolveBudget = { maxNodes: 200_000, maxMs: 3_000 };
+/** Background solve after the board settled (cached, never shown unasked). */
+export const PRESOLVE_BUDGET: SolveBudget = { maxNodes: 50_000, maxMs: 1_000 };
+/** The hint button shows "busy" when the solver has not answered after this long. */
+const HINT_BUSY_DELAY = 150;
+const PRESOLVE_DELAY = 500;
+/** Solver results kept per board (LRU). */
+const SOLVE_CACHE = 32;
+
+/** Small LRU map (solver results by board). */
+class Lru<K, V> {
+  private m = new Map<K, V>();
+  constructor(private readonly max: number) {}
+  get(k: K): V | undefined {
+    const v = this.m.get(k);
+    if (v !== undefined) {
+      this.m.delete(k);
+      this.m.set(k, v);
+    }
+    return v;
+  }
+  /** Look up without refreshing the entry. */
+  peek(k: K): V | undefined {
+    return this.m.get(k);
+  }
+  set(k: K, v: V): void {
+    this.m.delete(k);
+    this.m.set(k, v);
+    while (this.m.size > this.max) this.m.delete(this.m.keys().next().value as K);
+  }
+}
+
+interface SolveJob {
+  key: string;
+  budget: SolveBudget;
+  promise: Promise<SolveResult>;
+}
 
 export interface StartOptions {
   /** Start a new game even if one is saved (launcher "Neues Spiel"). */
@@ -66,6 +107,14 @@ export class GameScreen implements InputHost {
   private resizeObs: ResizeObserver;
   private disposed = false;
   private cleanups: (() => void)[] = [];
+  /** Solver (games with `solve` only, created on first use). */
+  private solver: SolverClient | null = null;
+  private solveJob: SolveJob | null = null;
+  private solveCache = new Lru<string, { result: SolveResult; budget: number }>(SOLVE_CACHE);
+  /** A hint is waiting for the solver (a second tap does not start another search). */
+  private hintWaiting = false;
+  private hintBusyTimer = 0;
+  private presolveTimer = 0;
 
   constructor(
     private readonly app: App,
@@ -151,10 +200,22 @@ export class GameScreen implements InputHost {
     const ctx = this.app.ctx;
     const loaded = loadSavedGame(ctx.kv, this.game);
     const resumable = loaded && !loaded.session.state.won ? loaded : null;
-    if (resumable && !o.fresh && o.deal == null) {
+    // a deal number the game does not have (`dealRange`): say so and deal a random game instead
+    let deal = o.deal ?? null;
+    if (deal !== null && !dealInRange(this.game, deal)) {
+      const r = this.game.dealRange as { min: number; max: number };
+      toast(t.toast.noSuchDeal(formatDealNumber(r.min), formatDealNumber(r.max)));
+      deal = null;
+    }
+    const choice = resumable ? resumeChoice(this.game, { seed: resumable.session.seed, opts: resumable.session.opts, counted: resumable.session.flags.counted }, this.nextOptions()) : 'new';
+    if (resumable && !o.fresh && o.deal == null && choice === 'redeal') {
+      // not started yet, but the rules changed meanwhile (Settings on the start page): same number, new rules
+      this.deal(resumable.session.seed, this.nextOptions(), resumable.session.flags.restarted);
+    } else if (resumable && !o.fresh && o.deal == null && choice === 'resume') {
       this.session = resumable.session;
       if (resumable.outcome === 'snapshot') toast(t.toast.restoredWithoutUndo);
       this.ver++;
+      this.stopSolver();
       void this.board.render(this.session.state, { animate: false });
       this.updateUi();
     } else {
@@ -162,7 +223,8 @@ export class GameScreen implements InputHost {
         recordAbandoned(ctx.stats, this.game.id, resumable.session.variantKey());
         ctx.saveStats();
       }
-      this.deal(o.deal ?? randomSeed(), this.nextOptions(), false);
+      const opts = this.nextOptions();
+      this.deal(deal ?? this.newSeed(opts), opts, false);
     }
     this.lastTick = performance.now();
     this.tickTimer = window.setInterval(() => this.tick(), 1000);
@@ -174,6 +236,9 @@ export class GameScreen implements InputHost {
     this.disposed = true;
     clearInterval(this.tickTimer);
     clearTimeout(this.hintTimer);
+    this.stopSolver();
+    this.solver?.dispose();
+    this.solver = null;
     this.celebration?.stop();
     this.input.dispose();
     this.resizeObs.disconnect();
@@ -212,6 +277,11 @@ export class GameScreen implements InputHost {
   /** Options the next game will use (from settings). */
   private nextOptions(): object {
     return this.game.normalizeOptions(this.app.ctx.gameOptions(this.game.id));
+  }
+
+  /** Seed for a new random game with these options (the game's `randomSeed`, else the engine's). */
+  newSeed(opts: object): number {
+    return newSeedFor(this.game, opts);
   }
 
   /* ================================================================ InputHost */
@@ -259,7 +329,10 @@ export class GameScreen implements InputHost {
       this.clearSelection();
       const m = this.session.tapAction(pile, index);
       if (m) this.play(m, 'tap');
-      else if ((s.piles[pile] ?? []).length === 0 && (s.piles.waste ?? []).length > 0) toast(t.hint.noPasses);
+      else {
+        const waste = this.pileOfKind('waste');
+        if ((s.piles[pile] ?? []).length === 0 && waste && (s.piles[waste] ?? []).length > 0) toast(t.hint.noPasses);
+      }
       return;
     }
     if (!this.app.ctx.settings.global.tapToMove) {
@@ -267,9 +340,39 @@ export class GameScreen implements InputHost {
       return;
     }
     if (index < 0 || kind === 'foundation') return; // a tap never takes a card back from a foundation
-    if (!this.canPickUp(pile, index)) return;
-    const m = this.session.tapAction(pile, index) ?? this.bestMoveFrom(pile, index);
-    if (!m || !this.play(m, 'tap')) this.shakeRun(pile, index);
+    if (!this.canPickUp(pile, index)) {
+      // a face-up column card that is not part of a movable run: say "no" instead of nothing
+      const c = (s.piles[pile] ?? [])[index];
+      if (kind === 'tableau' && c !== undefined && s.faceUp[c] === 1) this.refuse(pile, index, null, true);
+      return;
+    }
+    // A game with its own tap rules (`tapAction`) decides alone: null means "no sensible move"
+    // (e.g. a whole column never moves into another empty column), not "any legal move".
+    const m = this.game.tapAction ? this.session.tapAction(pile, index) : this.bestMoveFrom(pile, index);
+    if (!m || !this.play(m, 'tap')) this.refuse(pile, index, null, true);
+  }
+
+  /** Cards of a lifted run beyond the game's limit (`whyNot` capacity), marked while dragging. */
+  excess(pile: PileId, index: number): number {
+    if (!this.game.whyNot || !this.session || this.session.state.won) return 0;
+    const why = this.game.whyNot(this.session.state, pile, index, null, this.session.opts);
+    if (why?.code !== 'capacity') return 0;
+    return Math.max(0, (this.session.state.piles[pile] ?? []).length - index - why.max);
+  }
+
+  /** A drop away from its pile played nothing (board-input, after the "nope"): tell why, if the game knows. */
+  refused(from: PileId, index: number, to: PileId | null): void {
+    this.refuse(from, index, to, false);
+  }
+
+  /**
+   * A refused tap (`shakeAlways`) or drop: shake the run's bottom card, and show the game's
+   * reason (`whyNot`, e.g. too many cards for the free cells) as a toast.
+   */
+  private refuse(pile: PileId, index: number, to: PileId | null, shakeAlways: boolean): void {
+    const why = this.game.whyNot && this.session && !this.session.state.won ? this.game.whyNot(this.session.state, pile, index, to, this.session.opts) : null;
+    if (why || shakeAlways) this.shakeRun(pile, index);
+    if (why?.code === 'capacity') toast(t.toast.tooMany(why.max, why.toEmpty));
   }
 
   private bestMoveFrom(pile: PileId, index: number): Move | null {
@@ -299,7 +402,7 @@ export class GameScreen implements InputHost {
     if (index < 0 || !this.canPickUp(pile, index)) return;
     const targets = this.targets(pile, index);
     if (!targets.length) {
-      this.shakeRun(pile, index);
+      this.refuse(pile, index, null, true);
       return;
     }
     this.selection = { pile, index };
@@ -368,13 +471,156 @@ export class GameScreen implements InputHost {
     this.finishAnimations();
     this.clearSelection();
     this.clearHint();
+    if (this.game.solve) {
+      void this.solverHint();
+      return;
+    }
+    this.heuristicHint();
+  }
+
+  /** Hint without a solver (or when it found nothing in time): the game's heuristics. */
+  private heuristicHint(): void {
     const m = this.session.hint();
-    const s = this.session.state;
     if (!m) {
       if (this.session.isStuck()) this.showStuck();
       else toast(t.hint.none);
       return;
     }
+    this.showHint(m);
+  }
+
+  /**
+   * Solver hint (docs/analyse/freecell.md §9.2): the adopted plan if the board is still on
+   * it, else a cached result for this board, else a search in the worker (busy state after
+   * 150 ms). A proof of "unsolvable" is only told here, when the player asks.
+   */
+  private async solverHint(): Promise<void> {
+    const planned = this.session.planHint();
+    if (planned) {
+      this.showHint(planned);
+      return;
+    }
+    if (this.hintWaiting) return; // a second tap waits for the same search
+    const v = this.ver;
+    const key = this.solveKey();
+    let result = this.cachedSolve(key, HINT_BUDGET);
+    if (!result) {
+      this.hintWaiting = true;
+      clearTimeout(this.hintBusyTimer);
+      this.hintBusyTimer = window.setTimeout(() => this.setHintBusy(true), HINT_BUSY_DELAY);
+      try {
+        result = await this.runSolve(key, HINT_BUDGET);
+      } finally {
+        this.hintWaiting = false;
+        clearTimeout(this.hintBusyTimer);
+        this.setHintBusy(false);
+      }
+    }
+    if (v !== this.ver || this.disposed || !this.session || this.session.state.won) return;
+    if (result.status === 'solved') {
+      const m = this.session.adoptPlan(result.moves);
+      if (m) {
+        this.showHint(m);
+        return;
+      }
+    } else if (result.status === 'unsolvable') {
+      toast(this.dealUnsolvable() ? t.hint.unsolvableDeal : t.hint.unsolvable);
+      return;
+    }
+    this.heuristicHint();
+  }
+
+  /**
+   * Is the deal itself lost (not just the moves made since)? At move 0, a deal the game knows
+   * (`knownUnsolvable`), or one whose start board a solve already proved unsolvable: then
+   * "nimm Züge zurück" would be wrong advice.
+   */
+  private dealUnsolvable(): boolean {
+    const ss = this.session;
+    if (ss.state.moves === 0 || this.game.knownUnsolvable?.(ss.seed, ss.opts)) return true;
+    const start = ss.variantKey() + '|' + GameSession.deal(this.game, ss.seed, ss.opts).boardKey();
+    return this.solveCache.peek(start)?.result.status === 'unsolvable';
+  }
+
+  /** Cache key of the current board (options are part of it: pile ids, variant). */
+  private solveKey(): string {
+    return this.session.variantKey() + '|' + this.session.boardKey();
+  }
+
+  /** A cached result that answers a request with `budget` (an `unknown` only if it had at least that budget). */
+  private cachedSolve(key: string, budget: SolveBudget): SolveResult | null {
+    const c = this.solveCache.get(key);
+    if (!c) return null;
+    return c.result.status !== 'unknown' || c.budget >= budget.maxNodes ? c.result : null;
+  }
+
+  /**
+   * Solves the current board with `budget` (or joins a running search for the same board;
+   * a smaller running search is awaited first and only escalated if it found nothing).
+   * The result is cached. Resolves `unknown` when cancelled.
+   */
+  private async runSolve(key: string, budget: SolveBudget): Promise<SolveResult> {
+    const job = this.solveJob;
+    if (job && job.key === key) {
+      const r = await job.promise;
+      if (r.status !== 'unknown' || job.budget.maxNodes >= budget.maxNodes) return r;
+      if (key !== this.solveKey()) return r; // the board changed meanwhile (cancelled)
+    } else if (job) this.stopSolver();
+    this.solver ??= createSolverClient();
+    const promise = this.solver.solve(this.game, this.session.opts, this.session.state, budget);
+    const mine: SolveJob = { key, budget, promise };
+    this.solveJob = mine;
+    const r = await promise;
+    if (this.solveJob === mine) {
+      this.solveJob = null;
+      // a cancelled search (unknown with 0 nodes) is not worth remembering
+      if (r.status !== 'unknown' || r.nodes > 0) this.solveCache.set(key, { result: r, budget: budget.maxNodes });
+    }
+    return r;
+  }
+
+  /** Board changed / screen left: stop the search; its result is dropped (version check). */
+  private stopSolver(): void {
+    clearTimeout(this.presolveTimer);
+    this.presolveTimer = 0;
+    if (!this.solveJob) return;
+    this.solveJob = null;
+    this.solver?.cancel();
+  }
+
+  private setHintBusy(busy: boolean): void {
+    const b = this.btn.hint;
+    if (b.classList.contains('busy') === busy) return;
+    b.classList.toggle('busy', busy);
+    if (busy) b.setAttribute('aria-busy', 'true');
+    else b.removeAttribute('aria-busy');
+    b.setAttribute('aria-label', busy ? t.bar.hintBusy : t.bar.hintLabel);
+  }
+
+  /**
+   * Background solve 500 ms after the board settled (no drag, no animation, page visible),
+   * so most hints are instant. Cached only, never shown unasked.
+   */
+  private schedulePresolve(): void {
+    if (!this.game.solve || this.disposed) return;
+    clearTimeout(this.presolveTimer);
+    const v = this.ver;
+    this.presolveTimer = window.setTimeout(() => {
+      this.presolveTimer = 0;
+      if (v !== this.ver || this.disposed || !this.session || this.session.state.won) return;
+      if (!this.isIdle() || document.hidden || this.app.dialogs.anyOpen) {
+        this.schedulePresolve();
+        return;
+      }
+      const key = this.solveKey();
+      if (this.solveJob || this.cachedSolve(key, PRESOLVE_BUDGET) || this.session.planHint()) return;
+      void this.runSolve(key, PRESOLVE_BUDGET);
+    }, PRESOLVE_DELAY);
+  }
+
+  /** Shows a hint move: outlines (+ ghost of the run, normal motion), or the draw/recycle toast. */
+  private showHint(m: Move): void {
+    const s = this.session.state;
     const stockId = this.pileOfKind('stock');
     const cards: CardId[] = [];
     const piles: PileId[] = [];
@@ -425,6 +671,7 @@ export class GameScreen implements InputHost {
 
   private changed(entry: HistoryEntry, kind: 'play' | 'undo' | 'redo' | 'auto', via: Via = 'tap'): void {
     this.ver++;
+    this.stopSolver();
     this.clearSelection();
     this.clearHint();
     this.updateUi();
@@ -450,8 +697,9 @@ export class GameScreen implements InputHost {
 
   /**
    * Animates the steps of an entry one after another: the player move (tap: travel by
-   * distance, drop: --t-m), then the autoplay moves it triggered. Auto-complete: one
-   * card every 70 ms (lowest rank first, as the engine plans it), 220 ms each.
+   * distance, drop: --t-m), then the autoplay moves it triggered (110 ms apart, from the
+   * fifth on 70 ms). Auto-complete: one card every 70 ms (lowest rank first, as the engine
+   * plans it), 220 ms each.
    */
   private animateEntry(entry: HistoryEntry, auto: boolean, via: Via): Promise<void> {
     const token = ++this.animToken;
@@ -471,7 +719,8 @@ export class GameScreen implements InputHost {
         // the autoplay moves after a player move sound, but do not vibrate ('auto')
         const o: RenderOptions = i === 0 ? first : { duration: auto ? MOTION.autoTravel : 170, context: 'auto' };
         flights.push(this.board.render(last ? this.session.state : sim, o));
-        if (!last) await wait(auto ? MOTION.autoStagger : i === 0 ? 150 : 110);
+        // a long autoplay cascade (FreeCell endgames) speeds up to the auto-complete pace after 4 cards
+        if (!last) await wait(auto || i > 4 ? MOTION.autoStagger : i === 0 ? 150 : 110);
       }
       await Promise.all(flights);
     };
@@ -509,9 +758,23 @@ export class GameScreen implements InputHost {
     if (this.session) void this.board.render(this.session.state, { animate: false, keepHeld: true });
   }
 
+  /**
+   * A deal number must stay readable: when it does not fit (narrow phone, large text), the HUD
+   * closes its gaps first (`.hud.tight`); only then the tag is shortened with "…". Measured only
+   * when the label or the size changes.
+   */
+  private fitHud(): void {
+    if (!this.game.dealRange) return;
+    const hud = this.hud.tag.parentElement;
+    if (!hud || !hud.isConnected) return;
+    hud.classList.remove('tight');
+    if (this.hud.tag.scrollWidth > this.hud.tag.clientWidth + 0.5) hud.classList.add('tight');
+  }
+
   /** Board size changed (rotation, split screen): settle everything on the new layout. */
   private onResize(size: { width: number; height: number } | null): void {
     if (!this.session || this.disposed) return;
+    this.fitHud();
     const L = this.board.layout;
     // the observer also reports the first size: not a change, so the deal keeps running
     if (size && L && Math.abs(size.width - L.width) < 0.5 && Math.abs(size.height - L.height) < 0.5) return;
@@ -535,9 +798,12 @@ export class GameScreen implements InputHost {
     const score = this.session.score();
     this.hud.scoreWrap.hidden = score === null;
     if (score !== null) this.hud.score.textContent = t.fmtInt(score);
-    const label = this.game.variantLabel(this.session.opts);
-    this.hud.tag.textContent = label;
-    this.hud.tag.title = label; // the tag may be shortened with "…" on narrow screens
+    const label = hudTag(this.game, this.session.opts, this.session.seed);
+    if (label !== this.hud.tag.textContent) {
+      this.hud.tag.textContent = label;
+      this.hud.tag.title = label; // the tag may be shortened with "…" on narrow screens
+      this.fitHud();
+    }
     this.btn.undo.disabled = !this.session.canUndo;
     this.btn.redo.disabled = !this.session.canRedo;
     this.btn.hint.disabled = s.won;
@@ -547,6 +813,7 @@ export class GameScreen implements InputHost {
       const done = (s.piles[stock] ?? []).length === 0 && !this.session.isLegal({ t: 'recycle' });
       this.board.slotElement(stock)?.classList.toggle('done', done);
     }
+    this.schedulePresolve();
   }
 
   /* ================================================================ new game / restart */
@@ -555,11 +822,12 @@ export class GameScreen implements InputHost {
     return !!this.session && this.session.flags.counted && !this.session.state.won;
   }
 
-  requestNewGame(): void {
+  /** "Neues Spiel" (a random deal, or deal `seed`): asks first while a game is in progress. */
+  requestNewGame(seed?: number): void {
     this.input.cancel();
     this.finishAnimations();
     if (!this.inProgress) {
-      this.newGame();
+      this.newGame(seed);
       return;
     }
     this.app.dialogs.open({
@@ -568,7 +836,7 @@ export class GameScreen implements InputHost {
       body: [h('p', {}, t.confirm.newText)],
       role: 'alertdialog',
       kind: 'center',
-      actions: [[{ label: t.confirm.keepPlaying }, { label: t.confirm.newYes, primary: true, id: 'confirm-yes', onClick: () => this.newGame() }]],
+      actions: [[{ label: t.confirm.keepPlaying }, { label: t.confirm.newYes, primary: true, id: 'confirm-yes', onClick: () => this.newGame(seed) }]],
     });
   }
 
@@ -591,12 +859,12 @@ export class GameScreen implements InputHost {
   }
 
   /** Starts a new deal (counts the running game as abandoned). */
-  newGame(seed: number = randomSeed(), opts: object = this.nextOptions(), restarted = false): void {
+  newGame(seed?: number, opts: object = this.nextOptions(), restarted = false): void {
     if (this.inProgress) {
       recordAbandoned(this.app.ctx.stats, this.game.id, this.session.variantKey());
       this.app.ctx.saveStats();
     }
-    this.deal(seed, opts, restarted);
+    this.deal(seed ?? this.newSeed(opts), opts, restarted);
   }
 
   private deal(seed: number, opts: object, restarted: boolean): void {
@@ -609,24 +877,27 @@ export class GameScreen implements InputHost {
     this.animToken++;
     this.session = GameSession.deal(this.game, seed, opts, { restarted });
     this.ver++;
+    this.stopSolver();
     this.stuckShownAt = -1;
     this.updateUi();
     this.saveNow();
-    // Deal animation in the real dealing order (row by row, left to right), 24 ms apart;
-    // the last card of each column turns over on arrival. Any press skips to the end.
+    // Deal animation in the real dealing order (row by row, left to right), 24 ms apart
+    // (less for big deals, dealStaggerFor); the last card of each column turns over on
+    // arrival. Cards come from the stock, or without one from the bottom centre of the
+    // board. Any press skips to the end.
     const s = this.session.state;
     const L = this.board.computeLayout(s);
     const stock = [...L.piles.values()].find((g) => g.spec.kind === 'stock')?.spec.id;
     const tableau = [...L.piles.values()].filter((g) => g.spec.kind === 'tableau').map((g) => g.spec.id);
     const dealt: DealCard[] = [];
     tableau.forEach((pile, column) => (s.piles[pile] ?? []).forEach((card, index) => dealt.push({ card, pile, index, column, faceUp: s.faceUp[card] === 1 })));
-    const plan = dealSchedule(dealt);
+    const plan = dealSchedule(dealt, dealStaggerFor(dealt.length));
     const delays = new Map(plan.steps.map((d) => [d.card, d.delay]));
-    feedback('deal', { context: 'deal' });
+    feedback('deal', { context: 'deal', count: dealt.length });
     this.dealing = this.board.motion !== 'off';
     const p = this.board.render(s, {
       duration: MOTION.dealTravel,
-      ...(stock ? { dealFrom: stock } : {}),
+      ...(stock ? { dealFrom: stock } : { dealOrigin: { x: L.width / 2 - L.cw / 2, y: L.height - L.ch } }),
       delay: (c) => delays.get(c) ?? 0,
       flipOnArrival: true,
       land: false,
@@ -645,6 +916,7 @@ export class GameScreen implements InputHost {
   private onWin(): void {
     const ctx = this.app.ctx;
     const s = this.session.state;
+    const firstWin = totals(ctx.stats, this.game.id).won === 0;
     const rec = recordWin(ctx.stats, this.game.id, this.session.variantKey(), {
       timeMs: s.timeMs,
       moves: s.moves,
@@ -668,14 +940,20 @@ export class GameScreen implements InputHost {
       // until it is closed instead of stacking on top of it
       await this.noDialogOpen();
       if (v !== this.ver || this.disposed || !this.session.state.won) return;
-      const lines: (Node | string)[] = [h('p', { class: 'big', 'data-win': 'summary' }, t.win.summary(s.timeMs, s.moves))];
+      const lines: (Node | string)[] = [];
+      // numbered deals: which one was solved, and the next number one tap away
+      const numbered = !!this.game.dealRange;
+      if (numbered) lines.push(h('p', { class: 'deal', 'data-win': 'deal' }, t.win.dealSolved(formatDealNumber(this.session.seed))));
+      lines.push(h('p', { class: 'big', 'data-win': 'summary' }, t.win.summary(s.timeMs, s.moves)));
       const score = this.session.score();
       if (score !== null) lines.push(h('p', {}, t.win.score(score)));
       if (this.session.flags.restarted) lines.push(h('p', { class: 'note' }, t.win.restarted));
+      else if (firstWin) lines.push(h('p', { 'data-win': 'first' }, t.win.firstWin(this.game.meta.title)));
       else {
         if (rec.newBestTime) lines.push(h('p', {}, t.win.newBestTime));
         if (rec.newFewestMoves) lines.push(h('p', {}, t.win.newFewestMoves));
       }
+      const next = numbered ? nextDeal(this.game, this.session.seed, this.nextOptions()) : null;
       this.app.dialogs.open({
         name: 'win',
         title: t.win.title,
@@ -684,7 +962,11 @@ export class GameScreen implements InputHost {
         // Closed with Back / outside tap: put the cards on their foundations instead of
         // leaving the rosette frozen over the empty slots.
         onClose: () => this.settleWonBoard(v),
-        actions: [[{ label: t.win.newGame, primary: true, id: 'win-new', onClick: () => this.newGame() }], [{ label: t.win.home, onClick: () => this.app.goLauncher() }]],
+        actions: [
+          [{ label: t.win.newGame, primary: true, id: 'win-new', onClick: () => this.newGame() }],
+          ...(next !== null ? [[{ label: t.win.nextDeal(formatDealNumber(next)), id: 'win-next', onClick: () => this.newGame(next) }]] : []),
+          [{ label: t.win.home, onClick: () => this.app.goLauncher() }],
+        ],
       });
     });
   }
@@ -745,6 +1027,8 @@ export class GameScreen implements InputHost {
           { label: t.menu.newGame, primary: true, id: 'menu-new', onClick: () => this.requestNewGame() },
           { label: t.menu.restart, id: 'menu-restart', onClick: () => this.requestRestart() },
         ],
+        // numbered deals (game.dealRange): choose one by its number
+        ...(this.game.dealRange ? [[{ label: t.menu.chooseDeal, id: 'menu-choose-deal', onClick: () => this.openChooseDeal() }]] : []),
         [
           { label: t.menu.settings, id: 'menu-settings', keepOpen: true, onClick: () => this.app.openSettings(this.game.id, handle) },
           { label: t.menu.stats, id: 'menu-stats', keepOpen: true, onClick: () => this.app.openStats(this.game.id, handle) },
@@ -757,6 +1041,77 @@ export class GameScreen implements InputHost {
       ],
     });
     handle.el.querySelector('.panel')?.append(h('p', { class: 'note' }, t.menu.offline));
+  }
+
+  /**
+   * Menu → "Spiel wählen …" (games with `dealRange`): a number field, an inline error, "Zufällige
+   * Nummer" and "Spielen" (asks first while a game is in progress, like "Neues Spiel").
+   */
+  openChooseDeal(): void {
+    const range = this.game.dealRange;
+    if (!range || this.disposed) return;
+    this.input.cancel();
+    this.finishAnimations();
+    const min = formatDealNumber(range.min);
+    const max = formatDealNumber(range.max);
+    const field = h('input', {
+      id: 'choose-deal-input',
+      type: 'text',
+      inputmode: 'numeric',
+      enterkeyhint: 'go',
+      autocomplete: 'off',
+      spellcheck: 'false',
+      placeholder: t.chooseDeal.placeholder,
+      'aria-describedby': 'choose-deal-error',
+    }) as HTMLInputElement;
+    const error = h('p', { id: 'choose-deal-error', class: 'field-error', 'aria-live': 'polite' });
+    const setError = (msg: string): void => {
+      error.textContent = msg;
+      if (msg) field.setAttribute('aria-invalid', 'true');
+      else field.removeAttribute('aria-invalid');
+    };
+    const d = this.app.dialogs;
+    const play = (): void => {
+      const n = parseDealNumber(field.value);
+      if (n === null || !dealInRange(this.game, n)) {
+        setError(t.chooseDeal.invalid(min, max));
+        field.focus();
+        return;
+      }
+      void d.close(handle).then(() => {
+        if (!this.disposed) this.requestNewGame(n);
+      });
+    };
+    field.addEventListener('input', () => setError(''));
+    field.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      play();
+    });
+    const handle = d.open({
+      name: 'choose-deal',
+      title: t.chooseDeal.title,
+      kind: 'center',
+      body: [h('p', {}, t.chooseDeal.text(min, max)), h('label', { class: 'lbl', for: 'choose-deal-input' }, t.chooseDeal.label), field, error],
+      actions: [
+        [
+          {
+            label: t.chooseDeal.random,
+            id: 'choose-deal-random',
+            keepOpen: true,
+            onClick: () => {
+              field.value = String(this.newSeed(this.nextOptions()));
+              setError('');
+            },
+          },
+        ],
+        [
+          { label: t.chooseDeal.cancel, id: 'choose-deal-cancel' },
+          { label: t.chooseDeal.play, primary: true, id: 'choose-deal-play', keepOpen: true, onClick: play },
+        ],
+      ],
+    });
+    field.focus({ preventScroll: true });
   }
 
   private toggleFullscreen(): void {
@@ -773,9 +1128,10 @@ export class GameScreen implements InputHost {
   settingsChanged(): void {
     // Not started yet: re-deal the same number with the new rules right away.
     const next = this.nextOptions();
-    if (!this.session.flags.counted && this.game.variantKey(next) + JSON.stringify(next) !== this.game.variantKey(this.session.opts) + JSON.stringify(this.session.opts)) {
+    if (!this.session.flags.counted && optionsKey(this.game, next) !== optionsKey(this.game, this.session.opts)) {
       this.session = GameSession.deal(this.game, this.session.seed, next, { restarted: this.session.flags.restarted });
       this.ver++;
+      this.stopSolver();
       this.saveNow();
     }
     this.refresh();
@@ -925,6 +1281,7 @@ export class GameScreen implements InputHost {
     this.clearHint();
     this.session = new GameSession(this.game, o, this.session.seed, s, undefined, { counted: s.started });
     this.ver++;
+    this.stopSolver();
     void this.board.render(s, { animate: false });
     this.updateUi();
     this.saveNow();

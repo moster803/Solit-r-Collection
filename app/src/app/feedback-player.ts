@@ -12,6 +12,7 @@
 import { setFeedbackHandler, type FeedbackDetail, type FeedbackEvent } from './feedback';
 import { Coalescer, VIBRATION_PREVIEW, foundationHz, scalePattern, soundFor, vibrationFor, type SoundCue, type VibrationLevel } from '../fx/spec';
 import { SoundPlayer } from '../fx/sound';
+import type { SynthParams } from '../fx/synth';
 import { canVibrate, vibrate } from '../fx/haptics';
 import type { GlobalSettings } from '../settings/settings';
 import type { CardId } from '../engine/card';
@@ -52,7 +53,7 @@ export class FeedbackPlayer {
     // notes differ per card, so they never merge (a janky auto-complete keeps its melody).
     if (!this.co.accept(`${e}/${cause}/${e === 'foundation' ? (d.card ?? '') : ''}`, now)) return;
     const cue = soundFor(e, cause);
-    const played = cue ? this.sound.play(cue, cardParams(e, d.card)) : false;
+    const played = cue ? this.sound.play(cue, feedbackParams(e, d)) : false;
     const pattern = this.level === 'off' ? null : vibrationFor(e, cause, this.level);
     if (pattern) vibrate(pattern);
     if (this.logging) {
@@ -73,8 +74,11 @@ export class FeedbackPlayer {
   }
 }
 
-function cardParams(e: FeedbackEvent, card: CardId | undefined): { hz?: number } {
-  return e === 'foundation' && card !== undefined ? { hz: foundationHz(card) } : {};
+/** Synth parameters of an event: the foundation note of the card, the deal's card count. */
+export function feedbackParams(e: FeedbackEvent, d: FeedbackDetail): SynthParams {
+  if (e === 'foundation' && d.card !== undefined) return { hz: foundationHz(d.card) };
+  if (e === 'deal' && d.count !== undefined && d.count > 0) return { count: d.count };
+  return {};
 }
 
 let player: FeedbackPlayer | null = null;

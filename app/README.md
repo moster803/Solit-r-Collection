@@ -3,7 +3,7 @@
 Strict TypeScript + Vite, no UI framework, zero runtime dependencies.
 Design docs: `../docs/analyse/architektur.md` (architecture) and `../docs/analyse/kritik-am-plan.md` (review).
 
-Status: **step 2 done**: engine, Klondike rules, persistence and migration (step 1), plus the app shell,
+Status: **Phase 4: FreeCell** is the second game (numbered deals, solver hints in a worker). Before that, **step 2 done**: engine, Klondike rules, persistence and migration (step 1), plus the app shell,
 board renderer, input, dialogs, settings, stats, PWA and E2E tests (step 2). Phase 1b part 1 (visual layer):
 theme system with "Kiefer" (dark) / "Salbei" (light), new card faces and back, self-hosted OFL fonts,
 card options (Beschriftung, Großdruck, 4 Farben), "Über & Lizenzen", new name and icon. Phase 1b part 2 (motion,
@@ -49,12 +49,18 @@ src/games/
                 preview layout, variant label) so the launcher never loads a game module
   klondike/     rules.ts, analysis.ts (moves, hints, stuck, autoplay), layout.ts, options.ts (defaults,
                 normalizeOptions, variant key/label), shelf.ts (launcher data), index.ts
+  freecell/     (docs/analyse/freecell.md) rules.ts (piles, capacity), deal.ts (classic game numbers 1…1 000 000,
+                bit-exact LCG deal, `UNSOLVABLE_4`), analysis.ts (moves, tap priorities, `whyNot`, safe autoplay,
+                bounded `isStuck`, hint score), solver.ts (typed-array best-first solver with a 64-bit transposition
+                table, used by `solve`), layout.ts (cells/foundations row or side stacks), options.ts (4/3/2 cells),
+                shelf.ts, index.ts
 src/persist/    kv.ts (namespaced, corruption-safe), savegame.ts, schema.ts (migrations), migrations/001-legacy-klondike.ts
 src/stats/      per game + variant statistics (incl. 'legacy' bucket)
 src/settings/   typed settings with defaults
 src/app/        shell (DOM): app.ts (routes #/ and #/play/<id>, Back handling), context.ts (kv/settings/stats,
                 runs migrations), router.ts, game/game-screen.ts (one running game: HUD, thumb bar, timer,
-                autosave, win/stuck dialogs), shell/ (dialogs, toast, launcher + launcher-model, settings, stats),
+                autosave, win/stuck dialogs, solver hints, "Spiel wählen"), game/deal-numbers.ts (numbered deals,
+                HUD tag), shell/ (dialogs, toast, launcher + launcher-model, settings, stats),
                 update-prompt.ts (SW prompt), i18n/de.ts (ALL UI strings)
 src/render/     layout-engine.ts (pure: spec + size + state → pixels, hit-testing, index-safe overlap),
                 board-view.ts (card elements, WAAPI FLIP animations, z-order, drag loop, flips, landing
@@ -62,6 +68,9 @@ src/render/     layout-engine.ts (pure: spec + size + state → pixels, hit-test
                 table noise), mini-board.ts (DOM-free: saved board → one small SVG for the launcher), motion.ts (DOM-free motion spec: tokens, levels, deal schedule, tilt, rosette,
                 particles, sheet swipe), effects/win.ts (own rosette celebration)
 src/input/      board-input.ts (pointer → tap / drag, one pointer at a time, double safety)
+src/solver/     generic solver worker for games with `solve` (hints): worker.ts (module worker, lazy-loads the game
+                via the registry), client.ts (one lazy worker, cancel = terminate, main-thread fallback with a small
+                budget), protocol.ts (messages + the request runner, unit-tested)
 src/app/motion.ts  motion level (setting + prefers-reduced-motion, live) → <html data-motion>
 src/app/feedback.ts  hook for sound/haptics (who emits which event: see its header); feedback-player.ts plays them
 src/fx/         spec.ts (DOM-free: which event sounds/vibrates in which context, pitches, patterns, voice limit,
@@ -112,6 +121,50 @@ tests/unit/     Vitest; fixtures in tests/fixtures (captured from the legacy app
 3. Add tests: a rules table and a random playout. Copy `tests/unit/playout.test.ts`: it
    checks invariants and undo/redo/replay round-trips.
 4. Add the layout for portrait and landscape, and extend `tests/unit/layout.test.ts`.
+5. E2E: `openGame(page, deal, '<id>')` in `tests/e2e/helpers.ts` opens any game by URL; `tests/e2e/freecell.spec.ts`
+   is the template for a second game (layout via `state()`, taps, drags, undo, hints, win, resume, launcher). The
+   launcher, the statistics (a game switch on top) and Settings from the start page (one rules section per game)
+   pick the new game up from the registry. Keep `launcherRenderMs()` < 50 ms at 4× CPU throttling: tile art cards
+   drop their hidden big-card picture group (`.ctr .cn`), so court cards in the art stay cheap.
+
+Optional hooks (all generic, a game without them behaves like Klondike):
+
+| Hook | What the shell does with it |
+|---|---|
+| `dealRange: { min, max }` | Numbered deals: the HUD tag shows "Nr. 11.982" (plus " · <variant>" for a non-default variant), Menu → "Spiel wählen …" opens a number dialog (`data-dialog="choose-deal"`), and a `?deal=` outside the range gives the toast "Diese Spielnummer gibt es nicht …" and a random deal |
+| `randomSeed(o, random)` | Seed for "Neues Spiel" and "Zufällige Nummer" (e.g. FreeCell skips its unsolvable deals); default: engine `randomSeed()` |
+| `solve(s, o, budget)` | Pure, synchronous solver → `{ status: 'solved', moves } \| 'unsolvable' \| 'unknown'`. Hints then come from it: `src/solver/` runs it in a module worker (200k nodes / 3 s for a hint, a 50k / 1 s pre-solve 500 ms after the board settles, cached per board), the hint button shows a busy state after 150 ms, a solution is adopted as the hint plan (`GameSession.adoptPlan`, followed by `planHint()` after the player's own autoplay), "nicht lösbar" is only said when proved and asked for; `unknown` falls back to `hintScore`/`isStuck`. Without `Worker` it runs on the main thread with ≤ 20k nodes / 250 ms. `moves` must replay with `applyMove` and autoplay off (list automatic moves explicitly) |
+| `whyNot(s, from, index, to \| null, o)` | A refused tap (`to` = null) or drop gets a reason toast (`{ code: 'capacity', max, toEmpty }` → "Nur 3 Karten auf einmal – …") and the run shakes |
+| (`dealRange`, HUD) | A deal number in the HUD tag is never the first thing cut: when it does not fit (320 px, large text), the HUD closes its gaps (`.hud.tight`, `GameScreen.fitHud`) before the tag gets "…" |
+| `isStuck` | Runs synchronously after every move: keep it under ~5 ms (bounded search, answer false when the budget runs out) |
+| `knownUnsolvable(seed, o)` | Deals lost from the start (FreeCell #11982 with 4 cells): a later "unsolvable" proof then says "Diese Verteilung ist nicht lösbar" instead of "nimm ein paar Züge zurück" (also when a cached solve proved the dealt board), and the win sheet's "Nächstes Spiel (Nr. …)" skips them |
+| `tapAction` | If a game has it, it decides alone: `null` means "refuse" (shake + `whyNot` toast), never "any legal move". Without it the shell plays the best-scoring legal move |
+| `autoMove(s, o, 'always')` | May be stricter than asked: FreeCell plays only safe cards for "Immer" (nothing comes back from its foundations, and the solver's plans autoplay only safe cards; hints broke otherwise). Auto-complete uses `autoCompleteStep` |
+
+Layout and launcher extras:
+
+- Slots get `data-kind` (pile kind) and `data-hint` (`emptyHint`). `emptyHint: 'cell'` draws a recessed free-cell
+  well with a tray glyph; `'suit'` with `PileSpec.suit` draws the faint suit symbol of a fixed-suit foundation
+  (board.css). Slots of piles that a new option removes are taken off the board.
+- Drops are forgiving on foundations (`resolveDrop` in layout-engine.ts): a card released over a foundation that does
+  not take it goes to the one foundation that does, if exactly one does.
+- Deals without a stock fly in face down from the bottom centre of the board (`RenderOptions.dealOrigin`); the stagger
+  shrinks for big deals (`dealStaggerFor(n)` = min(24, 900 / n) ms) and the riffle gets one tick per 2 cards
+  (`feedback('deal', { count })`).
+- `GameShelf.artSlots`: empty slots (`'cell'` or `'foundation'` with a suit) drawn under the tile-art cards. The
+  "Weiterspielen" preview draws slots with the class `ms ms-<kind>` (cells darker). `GameShelf.numbered` (games with
+  `dealRange`): the "Weiterspielen" card names the deal like the HUD ("Nr. 617", plus the variant if not the default).
+- `LayoutSpec.fill` (`minUpStep`, `indexPad`, `minScale`): a layout with little height (FreeCell landscape) lets long
+  'fill' columns pack tighter before the cards shrink, and puts a floor under the shrink. `LayoutSpec.keepOrder`: pile
+  groups whose left-to-right order survives left-hand mirroring (fixed-suit foundations).
+- Free cells sit on a tray plate (`.slot[data-hint=cell]::before`, theme token `--cell-tray`, per scheme): check full
+  cells next to full foundations in BOTH schemes; the dark table swallows dark rims.
+- `InputHost.excess(pile, index)`: cards of a lifted run beyond the game's limit get the class `excess` while dragging
+  (GameScreen derives it from a `whyNot` capacity refusal).
+- Dialogs close on a backdrop tap only if the press also started on the backdrop: a dialog opened by a board tap
+  (win sheet without the rosette, stuck dialog) would otherwise be closed by that tap's own follow-up click.
+- Saved games: `resumeChoice()` (`app/game/deal-numbers.ts`) re-deals an unstarted save whose rules changed meanwhile
+  (Settings on the start page) and starts anew when the saved seed is outside `dealRange`.
 
 ## UI conventions
 

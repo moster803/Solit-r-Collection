@@ -39,7 +39,9 @@ function segment<V>(name: string, choices: Choice<V>[], current: V, onPick: (v: 
 export interface SettingsViewOptions {
   ctx: AppContext;
   game: AnyGameModule | null;
-  /** A game of this type is running and already counted (rule changes wait). */
+  /** Further games whose rules are shown after `game` (from the launcher: every other game). */
+  moreGames?: readonly AnyGameModule[];
+  /** A game of type `game` is running and already counted (rule changes wait). */
   gameInProgress: boolean;
   onChange: () => void;
   /** Opens "Über & Lizenzen" on top of the settings. */
@@ -187,12 +189,13 @@ export function buildSettingsBody(o: SettingsViewOptions): HTMLElement[] {
   );
   out.push(h('p', { class: 'note' }, S.suitColorNote));
 
-  /* ---------------- game rules */
-  if (o.game) {
-    const game = o.game;
+  /* ---------------- game rules (one section per game) */
+  for (const game of [o.game, ...(o.moreGames ?? [])]) {
+    if (!game) continue;
+    const first = game === o.game;
     const opts = game.normalizeOptions(ctx.gameOptions(game.id)) as Record<string, OptionValue>;
     out.push(h('h3', {}, S.gameOptions(game.meta.title)));
-    const nextNote = h('p', { class: 'note', 'data-note': 'next-game', hidden: !o.gameInProgress }, S.appliesNext);
+    const nextNote = first ? h('p', { class: 'note', 'data-note': 'next-game', hidden: !o.gameInProgress }, S.appliesNext) : null;
     for (const spec of game.options) {
       label(spec.label);
       out.push(
@@ -204,7 +207,7 @@ export function buildSettingsBody(o: SettingsViewOptions): HTMLElement[] {
       );
       if (spec.note) out.push(h('p', { class: 'note' }, spec.note));
     }
-    out.push(nextNote);
+    if (nextNote) out.push(nextNote);
   }
 
   /* ---------------- Steuerung */

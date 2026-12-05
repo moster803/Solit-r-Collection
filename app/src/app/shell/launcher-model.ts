@@ -6,6 +6,8 @@
 import type { GameEntry } from '../../games/registry';
 import type { SaveSummary } from '../../persist/savegame';
 import { totals, type StatsData } from '../../stats/stats';
+import { formatDealNumber } from '../../engine/rng';
+import { t } from '../i18n';
 
 export interface TileStats {
   /** Finished games (won or not); the game still running is not one of them. */
@@ -57,7 +59,10 @@ export const isResumable = (s: SaveSummary | null): s is SaveSummary => !!s && s
 export interface ContinueInfo {
   entry: GameEntry;
   save: SaveSummary;
-  /** Variant label of the SAVED game ("1 Karte", "3 Karten" …), not of the current settings. */
+  /**
+   * Variant label of the SAVED game ("1 Karte", "3 Karten" …), not of the current settings; for
+   * numbered deals the deal like the HUD tag ("Nr. 617", "Nr. 617 · 3 Zellen").
+   */
   variant: string;
 }
 
@@ -71,6 +76,11 @@ export function pickContinue(entries: readonly GameEntry[], peek: (id: string) =
     let variant = '';
     try {
       variant = entry.shelf.variantLabel(save.opts);
+      const n = entry.shelf.numbered;
+      if (n) {
+        const tag = t.hud.dealTag(formatDealNumber(save.seed));
+        variant = n.isDefaultVariant(save.opts) ? tag : `${tag} · ${variant}`;
+      }
     } catch {
       /* broken options: no label */
     }

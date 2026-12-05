@@ -146,7 +146,7 @@ function maxWidthForFill(s: GameState, p: PileSpec, cards: CardId[], room: numbe
  * Computes the per-card steps (in px) for a fanned pile with `avail` px of room for the
  * offsets (not counting the top card itself).
  */
-function fanSteps(s: GameState, p: PileSpec, cards: CardId[], unit: number, avail: number, minUp: number, t: LayoutTuning): number[] {
+function fanSteps(s: GameState, p: PileSpec, cards: CardId[], unit: number, avail: number, minUp: number, t: LayoutTuning, packTight = false): number[] {
   const steps: number[] = [];
   if (!p.fanStep || p.fan === 'none' || cards.length < 2) return cards.map(() => 0);
   const prefUp = Math.max(p.fanStep.faceUp, minUp);
@@ -162,8 +162,8 @@ function fanSteps(s: GameState, p: PileSpec, cards: CardId[], unit: number, avai
       down = nDown ? (room - nUp * prefUp) / nDown : prefDown;
     } else {
       down = minDown;
-      // 2) squeeze face-up cards
-      up = nUp ? Math.max(minUp, (room - nDown * minDown) / nUp) : prefUp;
+      // 2) squeeze face-up cards (below the minimum only when the cards may not shrink further)
+      up = nUp ? Math.max(packTight ? 0 : minUp, (room - nDown * minDown) / nUp) : prefUp;
     }
   }
   for (let j = 0; j < cards.length; j++) steps.push(j === cards.length - 1 ? 0 : (s.faceUp[cards[j] as CardId] ? up : down) * unit);
@@ -173,18 +173,25 @@ function fanSteps(s: GameState, p: PileSpec, cards: CardId[], unit: number, avai
 export function computeLayout(specIn: LayoutSpec, s: GameState, vp: Viewport, tuning: Partial<LayoutTuning> = {}): BoardLayout {
   const t: LayoutTuning = { ...DEFAULT_TUNING, ...tuning };
   const spec = effectiveSpec(specIn, t.leftHanded);
+  const f = spec.fill;
+  if (f?.minUpStep !== undefined) t.minUpStep = Math.min(t.minUpStep, f.minUpStep);
+  if (f?.indexPad !== undefined) t.indexPad = Math.min(t.indexPad, f.indexPad);
   const aspect = spec.cardAspect;
   const W = Math.max(1, vp.width - 2 * vp.padX);
   const H = Math.max(1, vp.height - vp.padTop - vp.padBottom);
 
   // 1. fit the design grid
   let cw = Math.min(W / spec.cols, H / (spec.rows * aspect), t.maxCardWidth);
+  const gridCw = cw;
   // 2./3. fill piles must fit with their minimum overlap, else shrink the cards
   for (const p of spec.piles) {
     if (p.extent !== 'fill' || p.fan === 'none') continue;
     const cards = s.piles[p.id] ?? [];
     cw = Math.min(cw, maxWidthForFill(s, p, cards, p.fan === 'right' ? W : H, aspect, t));
   }
+  // the layout's shrink floor: long columns pack tighter instead of zooming the whole board out
+  const packTight = f?.minScale !== undefined && cw < gridCw * f.minScale;
+  if (packTight) cw = gridCw * (f?.minScale ?? 1);
   cw = Math.max(t.minCardWidth, cw);
   const ch = cw * aspect;
   const minUpV = minFaceUpStep(cw, aspect, t);
@@ -209,7 +216,7 @@ export function computeLayout(specIn: LayoutSpec, s: GameState, vp: Viewport, tu
       steps = cards.map(() => 0);
     } else if (p.extent === 'fill') {
       const avail = dy > 0 ? bottom - by - ch : dy < 0 ? by - vp.padTop : dx > 0 ? right - bx - cw : bx - vp.padX;
-      steps = fanSteps(s, p, cards, unit, Math.max(0, avail), dy ? minUpV : t.minUpStep, t);
+      steps = fanSteps(s, p, cards, unit, Math.max(0, avail), dy ? minUpV : t.minUpStep, t, packTight);
     } else {
       // fixed extent, optionally only the top `fanLimit` cards spread (draw-3 waste)
       const limit = p.fanLimit ?? cards.length;
@@ -406,4 +413,21 @@ export function magnetTarget(L: BoardLayout, candidates: readonly PileId[], rect
   if (prev !== null && prevD <= r * 1.25 && candidates.includes(prev)) return { pile: prev, locked: true };
   if (best !== null && bestD <= r) return { pile: best, locked: true };
   return { pile: dropTarget(L, candidates, rect, cx, cy), locked: false };
+}
+
+/**
+ * The pile a drag released (or hovering) at `rect` plays to: the magnet / overlap choice among
+ * the valid `targets` (`magnetTarget`), else the "forgiving foundation drop": when the card
+ * lies over a foundation that is not a valid target (another suit's slot, any pile of `L`
+ * except `exclude`, normally the source pile) and exactly one valid target is a foundation,
+ * that one. Null = no move. Used by the drag preview and the drop alike.
+ */
+export function resolveDrop(L: BoardLayout, targets: readonly PileId[], rect: Rect, prevHot: PileId | null = null, exclude: PileId | null = null): PileId | null {
+  const hit = magnetTarget(L, targets, rect, prevHot).pile;
+  if (hit !== null) return hit;
+  const all = [...L.piles.keys()].filter((id) => id !== exclude);
+  const under = dropTarget(L, all, rect, rect.x + rect.w / 2, rect.y + rect.h / 2);
+  if (under === null || L.piles.get(under)?.spec.kind !== 'foundation' || targets.includes(under)) return null;
+  const homes = targets.filter((id) => L.piles.get(id)?.spec.kind === 'foundation');
+  return homes.length === 1 ? (homes[0] as PileId) : null;
 }

@@ -8,7 +8,7 @@
  * below it at boot.
  */
 
-import { loadGame } from '../games/registry';
+import { GAMES, loadGame } from '../games/registry';
 import type { AnyGameModule } from '../games/types';
 import { AppContext, IS_BETA } from './context';
 import { h } from './dom';
@@ -181,10 +181,13 @@ export class App {
   async openSettings(gameId: string | null, replace?: DialogHandle): Promise<void> {
     const game = gameId ? await loadGame(gameId).catch(() => null) : null;
     const running = this.game && game && this.game.game.id === game.id ? this.game : null;
+    // from the start page every game's rules are reachable (in a game: only its own)
+    const moreGames = this.current?.name === 'launcher' ? await this.otherGames(gameId) : [];
     let changed = false;
     const body = buildSettingsBody({
       ctx: this.ctx,
       game,
+      moreGames,
       gameInProgress: !!running?.inProgress,
       onChange: () => {
         changed = true;
@@ -225,18 +228,48 @@ export class App {
     else this.dialogs.open(opts);
   }
 
+  /** The registered games other than `id`, loaded (lazy chunks, precached). */
+  private async otherGames(id: string | null): Promise<AnyGameModule[]> {
+    const mods = await Promise.all(GAMES.filter((g) => g.id !== id).map((g) => g.load().catch(() => null)));
+    return mods.filter((m): m is AnyGameModule => !!m);
+  }
+
   async openStats(gameId: string, replace?: DialogHandle): Promise<void> {
     const game = await loadGame(gameId).catch(() => null);
     if (!game) return;
     const variant = this.game && this.game.game.id === gameId ? this.game.session.variantKey() : game.variantKey(game.normalizeOptions(this.ctx.gameOptions(gameId)));
+    let handle: DialogHandle | undefined;
+    // with more than one game: a switch between the games' statistics on top
+    const games =
+      GAMES.length > 1
+        ? [
+            h(
+              'div',
+              { class: 'seg', role: 'group', 'aria-label': t.stats.game, 'data-setting': 'stats-game' },
+              ...GAMES.map((g) =>
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    'data-value': g.id,
+                    'aria-pressed': String(g.id === gameId),
+                    onclick: () => {
+                      if (g.id !== gameId) void this.openStats(g.id, handle);
+                    },
+                  },
+                  g.title,
+                ),
+              ),
+            ),
+          ]
+        : [];
     const opts = {
       name: 'stats',
       title: `${t.stats.title} · ${game.meta.title}`,
-      body: buildStatsBody(this.ctx.stats, game, variant),
+      body: [...games, ...buildStatsBody(this.ctx.stats, game, variant)],
       actions: [[{ label: t.stats.close, primary: true, id: 'stats-close' }]],
     };
-    if (replace && !replace.closed) this.dialogs.replace(replace, opts);
-    else this.dialogs.open(opts);
+    handle = replace && !replace.closed ? this.dialogs.replace(replace, opts) : this.dialogs.open(opts);
   }
 
   /* ------------------------------------------------------------ update support */

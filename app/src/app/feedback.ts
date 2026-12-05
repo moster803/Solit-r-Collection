@@ -25,6 +25,8 @@ export type FeedbackContext = 'player' | 'deal' | 'auto' | 'undo';
 export interface FeedbackDetail {
   card?: CardId;
   context?: FeedbackContext;
+  /** 'deal': how many cards are dealt (length of the riffle). */
+  count?: number;
 }
 
 type Handler = (e: FeedbackEvent, d: FeedbackDetail) => void;

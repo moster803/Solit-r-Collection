@@ -72,6 +72,8 @@ export const de = {
     moves: 'Züge',
     score: 'Punkte',
     home: 'Alle Spiele',
+    /** HUD tag of games with numbered deals ("Nr. 11.982"). */
+    dealTag: (n: string): string => `Nr. ${n}`,
   },
 
   bar: {
@@ -83,6 +85,8 @@ export const de = {
     redoLabel: 'Zug wiederholen',
     hint: 'Tipp',
     hintLabel: 'Tipp anzeigen',
+    /** Hint button while the solver is still searching. */
+    hintBusy: 'Suche Tipp …',
     menu: 'Menü',
     menuLabel: 'Menü öffnen',
   },
@@ -94,6 +98,7 @@ export const de = {
 
   menu: {
     dealNumber: (n: string): string => `Spiel Nr. ${n}`,
+    chooseDeal: 'Spiel wählen …',
     newGame: 'Neues Spiel',
     restart: 'Partie neu starten',
     settings: 'Einstellungen',
@@ -103,6 +108,18 @@ export const de = {
     close: 'Schließen',
     offline: 'Läuft komplett offline. Keine Werbung, kein Konto, keine Daten verlassen das Gerät. Der Spielstand wird automatisch gespeichert.',
     fullscreenUnsupported: 'Vollbild wird hier nicht unterstützt.',
+  },
+
+  chooseDeal: {
+    title: 'Spiel wählen',
+    text: (min: string, max: string): string =>
+      `Gib eine Spielnummer von ${min} bis ${max} ein. Dieselbe Nummer ergibt immer dieselbe Verteilung.`,
+    label: 'Spielnummer',
+    placeholder: 'z. B. 617',
+    play: 'Spielen',
+    random: 'Zufällige Nummer',
+    cancel: 'Abbrechen',
+    invalid: (min: string, max: string): string => `Bitte eine Zahl von ${min} bis ${max} eingeben.`,
   },
 
   confirm: {
@@ -127,7 +144,12 @@ export const de = {
 
   win: {
     title: 'Geschafft!',
-    summary: (ms: number, moves: number): string => `${fmtTime(ms)} Minuten, ${moves} Züge`,
+    summary: (ms: number, moves: number): string => `In ${fmtTime(ms)} Min. mit ${moves} ${moves === 1 ? 'Zug' : 'Zügen'}`,
+    /** Numbered deals (games with `dealRange`). */
+    dealSolved: (n: string): string => `Spiel Nr. ${n} gelöst`,
+    nextDeal: (n: string): string => `Nächstes Spiel (Nr. ${n})`,
+    /** Instead of "Neue Bestzeit!" and "So wenige Züge …" on the very first win of a game. */
+    firstWin: (game: string): string => `Dein erster Sieg in ${game}!`,
     score: (n: number): string => `${n.toLocaleString('de-DE')} Punkte`,
     newBestTime: 'Neue Bestzeit!',
     newFewestMoves: 'So wenige Züge wie noch nie!',
@@ -141,6 +163,9 @@ export const de = {
     recycle: 'Stapel umdrehen – tippe auf den leeren Stapel',
     noPasses: 'Keine Durchgänge mehr – der Stapel kann nicht mehr umgedreht werden.',
     none: 'Kein Tipp gefunden – probier es selbst weiter.',
+    /** Only when the solver PROVED it (never said unasked). */
+    unsolvable: 'Von hier aus ist die Partie nicht mehr lösbar – nimm ein paar Züge zurück.',
+    unsolvableDeal: 'Diese Verteilung ist nicht lösbar – starte ein neues Spiel.',
   },
 
   toast: {
@@ -150,6 +175,12 @@ export const de = {
     update: 'Aktualisieren',
     later: 'Später',
     restoredWithoutUndo: 'Spielstand wiederhergestellt (ohne Zug-Verlauf).',
+    /** A run longer than the free cells and columns allow (FreeCell). */
+    tooMany: (n: number, toEmpty: boolean): string =>
+      toEmpty
+        ? `Auf eine leere Spalte nur ${n} ${n === 1 ? 'Karte' : 'Karten'} auf einmal.`
+        : `Nur ${n} ${n === 1 ? 'Karte' : 'Karten'} auf einmal – mach Zellen oder Spalten frei.`,
+    noSuchDeal: (min: string, max: string): string => `Diese Spielnummer gibt es nicht (${min} bis ${max}). Hier ist ein zufälliges Spiel.`,
     nextGame: 'Gilt ab dem nächsten Spiel.',
     newerData:
       'Deine gespeicherten Daten stammen aus einer neueren Version. Diese Version ändert sie nicht – Spielstände und Einstellungen werden gerade nicht gespeichert.',
@@ -161,11 +192,11 @@ export const de = {
     appliesNext: 'Gilt ab dem nächsten Spiel.',
     autoPlay: 'Karten automatisch auf die Ablagen legen',
     autoPlayChoices: { off: 'Aus', safe: 'Wenn sicher', always: 'Immer' },
-    autoPlayNote: '„Wenn sicher“ legt nur Karten ab, die du im Spiel nicht mehr brauchst.',
+    autoPlayNote: '„Wenn sicher“ legt nur Karten ab, die du im Spiel nicht mehr brauchst. In FreeCell gilt „Immer“ wie „Wenn sicher“: Abgelegte Karten kommen dort nicht zurück.',
     tap: 'Antippen einer Karte',
     tapChoices: { move: 'Bewegt sie automatisch', select: 'Auswählen, dann Ziel antippen' },
     autoComplete: '„Automatisch ablegen“ anbieten, wenn sicher gewonnen',
-    leftHanded: 'Linkshänder-Modus (Stapel rechts)',
+    leftHanded: 'Linkshänder-Modus (Spielfeld gespiegelt)',
     sound: 'Töne',
     // Web Audio on Android plays on the media stream: the ringer's silent mode does not mute it
     soundNote: 'Selbst erzeugte, leise Klänge für Karten, Ablagen und den Gewinn. Sie folgen der Medienlautstärke deines Handys und sind auch im Lautlos-Modus zu hören.',
@@ -229,6 +260,8 @@ export const de = {
 
   stats: {
     title: 'Statistik',
+    /** Label of the game switch (more than one game). */
+    game: 'Spiel',
     all: 'Gesamt',
     allNote: 'inkl. frühere Spiele',
     legacy: 'Frühere Spiele',

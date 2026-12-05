@@ -8,6 +8,7 @@
  * fanned piles that would overflow their `extent`.
  */
 
+import type { Suit } from './card';
 import type { PileId } from './state';
 
 export type PileKind = 'stock' | 'waste' | 'foundation' | 'tableau' | 'cell' | 'reserve';
@@ -38,8 +39,13 @@ export interface PileSpec {
    * card itself). 'fill' = up to the board edge.
    */
   extent?: number | 'fill';
-  /** What an empty slot shows. */
-  emptyHint?: 'A' | 'K' | 'recycle' | 'none';
+  /**
+   * What an empty slot shows: a letter ('A', 'K'), the recycle arrow, nothing, a free-cell
+   * well with a tray glyph ('cell') or the faint symbol of `suit` ('suit').
+   */
+  emptyHint?: 'A' | 'K' | 'recycle' | 'none' | 'cell' | 'suit';
+  /** For emptyHint 'suit': the suit whose symbol the empty slot shows. */
+  suit?: Suit;
   /** German accessible name ("Stapel", "Ablage 1", "Spalte 3" …). */
   label: string;
 }
@@ -57,6 +63,19 @@ export interface LayoutSpec {
   /** Card height / card width. */
   cardAspect: number;
   piles: PileSpec[];
+  /**
+   * Optional tighter compression for 'fill' piles before the cards shrink (render/layout-engine):
+   * `minUpStep` / `indexPad` lower the minimum face-up step (only ever lower, never raise),
+   * `minScale` keeps the cards at least this fraction of the grid width; a column that still
+   * does not fit then packs its face-up steps tighter (FreeCell landscape, long columns).
+   */
+  fill?: { minUpStep?: number; indexPad?: number; minScale?: number };
+  /**
+   * Piles whose reading order survives left-hand mirroring (e.g. FreeCell's fixed-suit
+   * foundations stay ♠ ♥ ♣ ♦ from left to right): the group takes the mirrored places, in its
+   * original order.
+   */
+  keepOrder?: readonly (readonly PileId[])[];
 }
 
 /** Lookup helper. */
@@ -69,12 +88,20 @@ export function pileSpec(layout: LayoutSpec, id: PileId): PileSpec | undefined {
  * Fan directions 'left'/'right' are swapped.
  */
 export function mirrorLayout(layout: LayoutSpec): LayoutSpec {
-  return {
-    ...layout,
-    piles: layout.piles.map((p) => ({
-      ...p,
-      at: { col: layout.cols - 1 - p.at.col, row: p.at.row },
-      fan: p.fan === 'right' ? 'left' : p.fan === 'left' ? 'right' : p.fan,
-    })),
-  };
+  const piles: PileSpec[] = layout.piles.map((p) => ({
+    ...p,
+    at: { col: layout.cols - 1 - p.at.col, row: p.at.row },
+    fan: p.fan === 'right' ? 'left' : p.fan === 'left' ? 'right' : p.fan,
+  }));
+  const byPos = (a: { at: { col: number; row: number } }, b: { at: { col: number; row: number } }): number => a.at.row - b.at.row || a.at.col - b.at.col;
+  for (const group of layout.keepOrder ?? []) {
+    const orig = layout.piles.filter((p) => group.includes(p.id)).sort(byPos);
+    const places = piles.filter((p) => group.includes(p.id)).map((p) => p.at).sort((a, b) => byPos({ at: a }, { at: b }));
+    orig.forEach((o, i) => {
+      const m = piles.find((p) => p.id === o.id);
+      const at = places[i];
+      if (m && at) m.at = at;
+    });
+  }
+  return { ...layout, piles };
 }

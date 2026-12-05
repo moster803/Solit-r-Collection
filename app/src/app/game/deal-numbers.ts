@@ -1,0 +1,64 @@
+/**
+ * Numbered deals and new seeds, generic over the game module (DOM-free, unit-tested).
+ * A game with `dealRange` gets the deal number in the HUD tag, Menu → "Spiel wählen …" and
+ * the range check of `?deal=`; `randomSeed` lets it choose its own random deals.
+ */
+
+import { formatDealNumber, randomSeed } from '../../engine/rng';
+import type { AnyGameModule } from '../../games/types';
+import { t } from '../i18n';
+
+/** Seed for "Neues Spiel": the game's own `randomSeed` (e.g. skipping unsolvable deals), else the engine's. */
+export function newSeedFor(game: AnyGameModule, opts: object, random: () => number = Math.random): number {
+  return game.randomSeed ? game.randomSeed(opts, random) : randomSeed(random);
+}
+
+/** True if `n` is a deal the game can play (any seed, or within its `dealRange`). */
+export function dealInRange(game: AnyGameModule, n: number): boolean {
+  const r = game.dealRange;
+  return !r || (Number.isInteger(n) && n >= r.min && n <= r.max);
+}
+
+/**
+ * HUD tag: the variant label; for games with numbered deals the number ("Nr. 11.982"), plus
+ * " · <variant>" only for a non-default variant.
+ */
+export function hudTag(game: AnyGameModule, opts: object, seed: number): string {
+  const label = game.variantLabel(opts);
+  if (!game.dealRange) return label;
+  const tag = t.hud.dealTag(formatDealNumber(seed));
+  return game.variantKey(opts) !== game.variantKey(game.normalizeOptions(undefined)) ? `${tag} · ${label}` : tag;
+}
+
+/**
+ * What to do with a saved, unfinished game when the screen opens:
+ * - `'new'`: its seed is not a deal the game has (corrupted or hand-edited save, e.g. "Nr. 0");
+ * - `'redeal'`: not started yet (no move counted) but the rules changed since (e.g. Settings on
+ *   the start page): the same number with the new options, as `settingsChanged()` does in game;
+ * - `'resume'`: play on.
+ */
+export function resumeChoice(game: AnyGameModule, saved: { seed: number; opts: object; counted: boolean }, next: object): 'resume' | 'redeal' | 'new' {
+  if (!dealInRange(game, saved.seed)) return 'new';
+  if (!saved.counted && optionsKey(game, next) !== optionsKey(game, saved.opts)) return 'redeal';
+  return 'resume';
+}
+
+/** Compares two option sets of a game (variant key plus the normalized options). */
+export function optionsKey(game: AnyGameModule, opts: object): string {
+  return game.variantKey(opts) + JSON.stringify(opts);
+}
+
+/**
+ * The deal after `seed` for "Nächstes Spiel (Nr. …)" on the win sheet: seed + 1, wrapping to
+ * the range's start, skipping deals the game knows to be unsolvable. Null without `dealRange`.
+ */
+export function nextDeal(game: AnyGameModule, seed: number, opts: object): number | null {
+  const r = game.dealRange;
+  if (!r) return null;
+  let n = seed;
+  for (let i = 0; i < 64; i++) {
+    n = n >= r.max || n < r.min ? r.min : n + 1;
+    if (!game.knownUnsolvable?.(n, opts)) return n;
+  }
+  return n;
+}

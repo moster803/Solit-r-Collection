@@ -19,7 +19,7 @@ test.describe('Klondike board', () => {
   test('launcher → game, deal fills seven columns', async ({ page }) => {
     await page.goto('/?test=1#/');
     await expect(page.locator('[data-screen=launcher]')).toBeVisible();
-    await page.locator('[data-action=play]').click();
+    await page.locator('[data-game=klondike] [data-action=play]').click();
     await expect(page.locator('[data-screen=game]')).toBeVisible();
     await settle(page);
     const s = await state(page);
@@ -81,6 +81,18 @@ test.describe('Klondike board', () => {
     const zq = await page.locator(`[data-card="${QH}"]`).evaluate((e) => Number((e as HTMLElement).style.zIndex));
     const zj = await page.locator(`[data-card="${JC}"]`).evaluate((e) => Number((e as HTMLElement).style.zIndex));
     expect(zj).toBeGreaterThan(zq);
+  });
+
+  test('forgiving drop: a card dropped on another suit’s foundation goes to its own', async ({ page }) => {
+    await openGame(page);
+    await load(page, position({ f0: ['As'], f1: ['Ah', '2h', '3h', '4h'], t0: ['5h'], t1: ['Kc'] }));
+    const box = await page.locator('.slot[data-pile="f0"]').boundingBox();
+    if (!box) throw new Error('no f0');
+    await touchDrag(page, await cardPoint(page, c('5h'), 0.4), { x: box.x + box.width / 2, y: box.y + box.height * 0.4 });
+    const s = await state(page);
+    expect(pile(s, 'f1').at(-1)).toBe(c('5h'));
+    expect(pile(s, 'f0')).toEqual([c('As')]);
+    expect(s.moves).toBe(1);
   });
 
   test('tap-select-tap mode', async ({ page }) => {
@@ -181,7 +193,7 @@ test.describe('Klondike board', () => {
 
   test('Back closes an open dialog first, then returns to the launcher', async ({ page }) => {
     await page.goto('/?test=1#/');
-    await page.locator('[data-action=play]').click();
+    await page.locator('[data-game=klondike] [data-action=play]').click();
     await settle(page);
     await page.locator('[data-action=menu]').click();
     await expect(page.locator('dialog[data-dialog=menu]')).toBeVisible();
@@ -288,7 +300,7 @@ test.describe('offline', () => {
     await context.setOffline(true);
     await page.reload();
     await expect(page.locator('[data-screen=launcher]')).toBeVisible();
-    await page.locator('[data-action=play]').click();
+    await page.locator('[data-game=klondike] [data-action=play]').click();
     await expect(page.locator('[data-screen=game]')).toBeVisible();
     await settle(page);
     expect(pile(await state(page), 't6').length).toBe(7);

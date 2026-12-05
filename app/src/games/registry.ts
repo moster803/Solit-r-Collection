@@ -4,6 +4,7 @@
  */
 
 import type { AnyGameModule, GameShelf } from './types';
+import { freecellShelf } from './freecell/shelf';
 import { klondikeShelf } from './klondike/shelf';
 
 /**
@@ -21,6 +22,7 @@ export interface GameEntry {
 
 export const GAMES: readonly GameEntry[] = [
   { id: 'klondike', title: 'Klondike', shelf: klondikeShelf, load: () => import('./klondike').then((m) => m.klondike) },
+  { id: 'freecell', title: 'FreeCell', shelf: freecellShelf, load: () => import('./freecell').then((m) => m.freecell) },
 ];
 
 export function findGame(id: string): GameEntry | undefined {

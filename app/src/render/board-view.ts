@@ -41,6 +41,11 @@ export interface RenderOptions {
   delay?: (c: CardId, p: CardPos) => number;
   /** Start every card from this pile's slot, face down (deal animation). */
   dealFrom?: PileId;
+  /**
+   * Like `dealFrom`, but from a point in board px (top-left of the card), for games without
+   * a stock: every card starts there face down with a small random tilt. Ignored with `dealFrom`.
+   */
+  dealOrigin?: { x: number; y: number };
   /** Cards that move AND turn over do it on arrival (deal), not during the flight. */
   flipOnArrival?: boolean;
   /** Start of flips of cards that do not move, in ms (default: 60 ms after the last landing). */
@@ -131,6 +136,17 @@ export function relabelCard(el: HTMLElement, c: CardId, labels: readonly string[
 
 const RECYCLE_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg>';
+/** Free cell well: a small open tray (rounded square with a slot line). */
+const CELL_SVG =
+  '<svg class="tray" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="3"/><path d="M8 10.5h8"/></svg>';
+/** Foundation with a fixed suit: the suit symbol from the sprite in index.html (#s0 … #s3). */
+const suitGhost = (suit: number): string => `<svg class="suit-ghost" viewBox="0 0 100 100" aria-hidden="true"><use href="#s${suit}"/></svg>`;
+
+/** Glyph markup of an empty free cell ('cell') or a fixed-suit foundation ('suit'); '' otherwise. Also used by the launcher art. */
+export function slotGlyph(hint: 'cell' | 'suit', suit?: number): string {
+  if (hint === 'cell') return CELL_SVG;
+  return suit === undefined ? '' : suitGhost(suit);
+}
 
 /** The sound of a card arriving: on a foundation, coming off / going back to the stock, else a plain place. */
 function landFx(fromKind: string | undefined, toKind: string | undefined): LandFx {
@@ -144,7 +160,7 @@ function landFx(fromKind: string | undefined, toKind: string | undefined): LandF
 const r2 = (n: number): number => Math.round(n * 100) / 100;
 const restTransform = (x: number, y: number): string => `translate3d(${r2(x)}px,${r2(y)}px,0)`;
 const fullTransform = (v: Vis): string => `translate3d(${r2(v.x)}px,${r2(v.y)}px,0) rotate(${r2(v.rot)}deg) scale(${r2(v.sc)})`;
-const STATE_CLASSES = ['hint', 'target', 'target-hot', 'selected', 'flying', 'dragging', 'nope', 'win'];
+const STATE_CLASSES = ['hint', 'target', 'target-hot', 'selected', 'excess', 'flying', 'dragging', 'nope', 'win'];
 
 export class BoardView {
   readonly el: HTMLElement;
@@ -252,15 +268,26 @@ export class BoardView {
         s = document.createElement('div');
         s.className = 'slot';
         s.dataset.pile = id;
+        s.dataset.kind = g.spec.kind;
         s.setAttribute('aria-hidden', 'true');
         const hint = g.spec.emptyHint ?? 'none';
+        s.dataset.hint = hint;
         if (hint === 'recycle') s.innerHTML = RECYCLE_SVG;
         else if (hint === 'A' || hint === 'K') s.textContent = hint;
+        else if (hint === 'cell' || hint === 'suit') s.innerHTML = slotGlyph(hint, g.spec.suit);
         this.el.prepend(s);
         this.slots.set(id, s);
       }
       const tr = `translate3d(${g.slot.x}px,${g.slot.y}px,0)`;
       if (s.style.transform !== tr) s.style.transform = tr;
+    }
+    // piles that the options removed (e.g. fewer free cells in the next game)
+    if (this.slots.size > L.piles.size) {
+      for (const [id, s] of this.slots) {
+        if (L.piles.has(id)) continue;
+        s.remove();
+        this.slots.delete(id);
+      }
     }
   }
 
@@ -309,11 +336,12 @@ export class BoardView {
     st.setProperty('--r', `${L.radius}px`);
     // Big cards (tablets): full pip layouts and the mirrored bottom index (design.md §2).
     this.el.classList.toggle('lg', L.cw >= 72);
+    this.el.classList.toggle('land', L.orientation === 'landscape');
     this.ensureSlots(L);
     const level = this.motion;
     const animate = (o.animate ?? true) && level !== 'off';
     const travel = animate && level === 'normal';
-    const dealSlot = animate && o.dealFrom ? L.piles.get(o.dealFrom)?.slot : undefined;
+    const dealSlot: { x: number; y: number } | undefined = !animate ? undefined : o.dealFrom ? L.piles.get(o.dealFrom)?.slot : o.dealOrigin;
     // an explicit settle (or a new deal) ends everything; with motion off, renders just jump
     if (o.animate === false || dealSlot) {
       // cards snapped mid-flight have landed now (a quick next tap must not swallow their sound)
@@ -905,7 +933,7 @@ export class BoardView {
       if (/rotate|scale/.test(el.style.transform)) out.push(`card ${c}: still tilted/scaled (${el.style.transform})`);
       if (el.classList.contains('down') === p.faceUp) out.push(`card ${c}: wrong face`);
       if (el.style.zIndex !== String(p.z)) out.push(`card ${c}: z ${el.style.zIndex}, expected ${p.z}`);
-      for (const cls of ['flying', 'dragging', 'win', 'nope']) if (el.classList.contains(cls)) out.push(`card ${c}: class ${cls}`);
+      for (const cls of ['flying', 'dragging', 'win', 'nope', 'excess']) if (el.classList.contains(cls)) out.push(`card ${c}: class ${cls}`);
       if (getComputedStyle(el).willChange !== 'auto') out.push(`card ${c}: will-change ${getComputedStyle(el).willChange}`);
       // (the 140 ms CSS fade of the lifted shadow after a drop is not a board animation)
       const anims = el.getAnimations({ subtree: true }).filter((a) => a.playState !== 'finished' && !(typeof CSSTransition === 'function' && a instanceof CSSTransition));

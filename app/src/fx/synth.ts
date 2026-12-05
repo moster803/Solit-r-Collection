@@ -21,6 +21,8 @@ export interface Voice {
 export interface SynthParams {
   /** Foundation note in Hz. */
   hz?: number;
+  /** Deal: number of cards dealt (the riffle has one tick per 2 cards; default 28, Klondike). */
+  count?: number;
 }
 
 /** 1 s of white noise, created once and reused by every noise burst. */
@@ -196,7 +198,7 @@ export function playRecipe(ac: BaseAudioContext, dest: AudioNode, noise: AudioBu
       break;
     }
     case 'deal': {
-      for (const [i, tick] of dealTicks(28).entries()) {
+      for (const [i, tick] of dealTicks(p.count ?? 28).entries()) {
         b.cardTap(t + tick.at, tick.gain * LEVEL.deal, 1100 + (i % 3) * 150, 0.03, 0, seed + i);
       }
       break;

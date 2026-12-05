@@ -17,7 +17,7 @@
 
 import { GAMES, type GameEntry } from '../../games/registry';
 import { rankLabels } from '../../engine/card';
-import { createCardElement } from '../../render/board-view';
+import { createCardElement, slotGlyph } from '../../render/board-view';
 import { miniBoard, miniBoardSvg } from '../../render/mini-board';
 import { peekSavedGame } from '../../persist/savegame';
 import { ICONS, h, svg } from '../dom';
@@ -115,11 +115,27 @@ function art(entry: GameEntry, labels: readonly string[]): HTMLElement {
   const fan = h('div', { class: 'fan' });
   let w = 0;
   let hgt = 0;
+  // empty slots (e.g. a free cell) under the cards: fixed card-sized outlines, part of the fan's box
+  for (const sl of entry.shelf.artSlots ?? []) {
+    const el = h('span', { class: `art-slot art-${sl.kind}` });
+    el.innerHTML = slotGlyph(sl.kind === 'cell' ? 'cell' : 'suit', sl.suit);
+    el.style.transform = `translate(calc(var(--cw) * ${sl.x}), calc(var(--cw) * ${sl.y}))`;
+    fan.append(el);
+    w = Math.max(w, sl.x + 1);
+    hgt = Math.max(hgt, sl.y + 1.4);
+  }
   for (const a of entry.shelf.art) {
     const { el } = createCardElement(a.card, labels);
     el.removeAttribute('title');
     el.removeAttribute('data-card');
     if (a.up) el.classList.remove('down');
+    // A card fanned under another one in the same column shows only its index band: its
+    // centre picture (court art = many <use> clones) is never visible, so skip it entirely.
+    const covered = entry.shelf.art.some((b) => b !== a && Math.abs(b.x - a.x) < 0.01 && b.y > a.y && !b.rot && !a.rot);
+    if (covered) el.querySelector('.ctr')?.remove();
+    // Tile art cards are small (never `.lg`), so only the `c1` picture is ever shown: drop the
+    // hidden big-card group, whose <use> clones cost layout time on every launcher render.
+    else el.querySelector('.ctr .cn')?.remove();
     el.style.transform = `translate(calc(var(--cw) * ${a.x}), calc(var(--cw) * ${a.y})) rotate(${a.rot ?? 0}deg)`;
     fan.append(el);
     w = Math.max(w, a.x + 1);

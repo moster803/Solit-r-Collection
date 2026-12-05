@@ -16,12 +16,12 @@
  * score instead of a delta (scores live in a counter, so undo restores them).
  */
 
-import type { CardId } from '../engine/card';
+import type { CardId, Suit } from '../engine/card';
 import type { Effect, Move } from '../engine/moves';
 import type { LayoutSpec, Orientation } from '../engine/pile';
 import type { GameState, PileId } from '../engine/state';
 
-export type { CardId, Effect, Move, LayoutSpec, Orientation, GameState, PileId };
+export type { CardId, Suit, Effect, Move, LayoutSpec, Orientation, GameState, PileId };
 
 export type OptionValue = string | number | boolean;
 
@@ -47,6 +47,32 @@ export interface GameMeta {
 }
 
 export type AutoMoveMode = 'safe' | 'always';
+
+/** Budget of one `solve()` call. `nodes` = states expanded. */
+export interface SolveBudget {
+  maxNodes: number;
+  /** Wall-clock limit in ms (checked now and then, not after every node). */
+  maxMs?: number;
+}
+
+/**
+ * Result of `solve()`. `solved.moves` replay from the given state to a won state with
+ * `applyMove` and autoplay 'off' (automatic foundation moves are listed explicitly).
+ * `unsolvable` is a proof (the search space was exhausted); `unknown` = budget ran out.
+ */
+export type SolveResult =
+  | { status: 'solved'; moves: Move[]; nodes: number }
+  | { status: 'unsolvable'; nodes: number }
+  | { status: 'unknown'; nodes: number };
+
+/** Why a tap or drop was refused, when the reason is worth telling (toast). */
+export type MoveRefusal = { code: 'capacity'; max: number; toEmpty: boolean };
+
+/** Range of numbered deals (inclusive), e.g. FreeCell's game numbers 1 … 1 000 000. */
+export interface DealRange {
+  min: number;
+  max: number;
+}
 
 export interface GameModule<O extends object = Record<string, OptionValue>> {
   id: string;
@@ -100,12 +126,37 @@ export interface GameModule<O extends object = Record<string, OptionValue>> {
   /**
    * "No productive moves": nothing useful is left without undo. NOT a proof that the
    * game is lost — UI text must say "keine sinnvollen Züge", never "verloren".
+   * Runs synchronously after EVERY move: keep it under ~5 ms (bounded search; answer
+   * false when the budget runs out).
    */
   isStuck?(s: GameState, o: O): boolean;
   /** Current score (null = scoring off). `timeMs` lets games add a time bonus on win. */
   score?(s: GameState, o: O, timeMs?: number): number | null;
   /** Game-specific invariants for loaded states (face-down only under face-up etc.). */
   validateState?(s: GameState, o: O): boolean;
+
+  /**
+   * Numbered deals: seed = game number within this range. Enables the deal number in the
+   * HUD tag ("Nr. 11.982"), Menu → "Spiel wählen …" and the range check of `?deal=`.
+   */
+  dealRange?: DealRange;
+  /** Seed for "Neues Spiel" (default: engine `randomSeed()`). Must lie in `dealRange` if set. */
+  randomSeed?(o: O, random: () => number): number;
+  /**
+   * Pure, synchronous solver (DOM-free). Runs in the solver worker (src/solver/), or on the
+   * main thread with a small budget when workers are missing. Gives the hints.
+   */
+  solve?(s: GameState, o: O, budget: SolveBudget): SolveResult;
+  /**
+   * Deals known to be unsolvable from the start (e.g. FreeCell #11982 with 4 cells). A proof
+   * of "unsolvable" later in such a game then says "this deal cannot be won", not "undo".
+   */
+  knownUnsolvable?(seed: number, o: O): boolean;
+  /**
+   * Why a tap (`to` = null) or a drop on `to` of the run pile[index…] is refused, if there is
+   * a reason worth telling the player (toast). Null = no reason (shake only).
+   */
+  whyNot?(s: GameState, from: PileId, index: number, to: PileId | null, o: O): MoveRefusal | null;
 
   /** Solver hooks (Phase 3). */
   solver?: {
@@ -142,6 +193,16 @@ export interface GameShelf {
   layout(rawOpts: unknown, orientation: Orientation): LayoutSpec;
   /** = module.variantLabel(normalizeOptions(raw)). */
   variantLabel(rawOpts: unknown): string;
+  /**
+   * Optional empty slots drawn in the tile art (positions in card widths, like ShelfCard),
+   * e.g. an empty free cell. Drawn below the cards.
+   */
+  artSlots?: readonly { x: number; y: number; kind: 'cell' | 'foundation'; suit?: Suit }[];
+  /**
+   * Numbered deals (the module has `dealRange`): the "Weiterspielen" card then names the deal
+   * ("Nr. 617") like the HUD, plus the variant only when it is not the default one.
+   */
+  numbered?: { isDefaultVariant(rawOpts: unknown): boolean };
 }
 
 /** Erased form used by registries and generic code. */

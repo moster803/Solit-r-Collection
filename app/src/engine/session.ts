@@ -123,16 +123,43 @@ export class GameSession<O extends object> {
    */
   hint(): Move | null {
     if (this.state.won) return null;
-    if (this.plan) {
-      const i = this.plan.keys.indexOf(planKey(this.state));
-      const m = i >= 0 ? this.plan.moves[i] : undefined;
-      if (m && this.isLegal(m)) return m;
-      this.plan = null;
-    }
+    const planned = this.planHint();
+    if (planned) return planned;
     const single = bestHint(this.game, this.state, this.opts);
     if (single || !this.game.hintPlan) return single;
     const moves = this.game.hintPlan(this.state, this.opts);
     if (!moves?.length) return null;
+    return this.storePlan(moves);
+  }
+
+  /**
+   * The plan part of `hint()`: the active plan's move for this board (any board the plan
+   * passes through, so the player's own autoplay does not lose it), else null; a plan the
+   * board has left is dropped.
+   */
+  planHint(): Move | null {
+    if (this.state.won || !this.plan) return null;
+    const i = this.plan.keys.indexOf(planKey(this.state));
+    const m = i >= 0 ? this.plan.moves[i] : undefined;
+    if (m && this.isLegal(m)) return m;
+    this.plan = null;
+    return null;
+  }
+
+  /**
+   * Adopts a multi-move plan (e.g. a solver's solution) as the hint plan. The moves are
+   * simulated on a copy with `applyMove`; if any step is illegal nothing is kept and the
+   * result is null. Otherwise returns the first move (later `hint()` / `planHint()` calls
+   * follow the plan while the board stays on it).
+   */
+  adoptPlan(moves: Move[]): Move | null {
+    this.plan = null;
+    if (this.state.won || !moves.length) return null;
+    return this.storePlan(moves);
+  }
+
+  /** Simulates `moves` from the current board (applyMove throws on an illegal step) and stores them as the plan. */
+  private storePlan(moves: Move[]): Move | null {
     const sim = cloneState(this.state);
     const keys: string[] = [];
     try {
@@ -145,6 +172,11 @@ export class GameSession<O extends object> {
     }
     this.plan = { keys, moves };
     return moves[0] ?? null;
+  }
+
+  /** Board key of the current state (time, score and move count ignored), e.g. for hint caches. */
+  boardKey(): string {
+    return planKey(this.state);
   }
 
   legalMoves(): Move[] {

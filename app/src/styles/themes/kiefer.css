@@ -40,6 +40,7 @@
   --noise-opacity: 0.05;
   --vignette: rgba(0, 0, 0, 0.32);
   --scrim: rgba(3, 12, 9, 0.58);
+  --cell-tray: rgba(143, 184, 166, 0.3);
 }
 
 :root[data-theme='kiefer'][data-scheme='light'] {
@@ -77,4 +78,5 @@
   --noise-opacity: 0.035;
   --vignette: rgba(20, 60, 45, 0.18);
   --scrim: rgba(12, 30, 24, 0.42);
+  --cell-tray: rgba(18, 52, 40, 0.26);
 }

@@ -14,10 +14,11 @@ export async function presetSettings(page: Page, global: Record<string, unknown>
   );
 }
 
-export async function openGame(page: Page, deal = 1234): Promise<void> {
+/** Opens a game by URL with a given deal (`game` defaults to Klondike) and waits until it is dealt. */
+export async function openGame(page: Page, deal = 1234, game = 'klondike'): Promise<void> {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`/?test=1#/play/klondike?deal=${deal}`);
+  await page.goto(`/?test=1#/play/${game}?deal=${deal}`);
   await page.waitForFunction(() => !!(window as unknown as { __solitaire?: unknown }).__solitaire);
   await page.evaluate(() => (window as unknown as { __solitaire: { ready(): Promise<void> } }).__solitaire.ready());
   await expect(page.locator('[data-screen=game]')).toBeVisible();

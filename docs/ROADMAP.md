@@ -22,9 +22,9 @@ Die ausführlichen Analysen, auf denen dieser Plan beruht, liegen in [`docs/anal
 | 0 | Bestätigte Fehler in der jetzigen App beheben | fertig, live |
 | 1a | Neues Fundament: Spielkern, Klondike darauf, Tests, Testversion unter `/next/` | fertig, live unter `/next/` |
 | 1b | Neues Design und Animationen | fertig, live unter /next/ (mit Bildkarten Variante A) |
-| 2 | Komfort, Feinschliff von Bedienung und Optik, Umstieg auf die Hauptadresse | Teil 1 fertig auf dem Branch (Töne, Vibration, neue Startseite, App-Symbol); Umstieg erst nach Test auf dem Handy |
+| 2 | Komfort, Feinschliff von Bedienung und Optik, Umstieg auf die Hauptadresse | Teil 1 live unter /next/ (Töne, Vibration, neue Startseite, App-Symbol); Umstieg erst nach Test auf dem Handy |
 | 3 | Lösbare Spiele, Tagesaufgabe, Punkte-Modi, Statistik, weitere Designs | offen |
-| 4 | FreeCell | offen |
+| 4 | FreeCell | fertig auf dem Branch (klassische Spielnummern 1–1.000.000 mit "Spiel wählen", 4/3/2 freie Zellen, Mehrfachzüge, Tipps vom Löser im Hintergrund, "nicht lösbar"-Hinweis); Test auf dem Handy steht aus |
 | 5 | Spider (1, 2 oder 4 Farben) | offen |
 | 6 | Schnelle Spiele: TriPeaks, Golf, Pyramide | offen |
 | 7 | Weitere Spiele, Erfolge, Bedienung mit Screenreader und Tastatur | offen |
