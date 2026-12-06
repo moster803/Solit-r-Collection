@@ -116,5 +116,8 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts', 'tests/unit/**/*.test.ts'],
     environment: 'node',
+    // Search- and playout-heavy tests take 1–3 s here but several times longer on slower CI
+    // runners; the default 5 s limit made the deploy flaky (Spider hint bot).
+    testTimeout: 30_000,
   },
 });
