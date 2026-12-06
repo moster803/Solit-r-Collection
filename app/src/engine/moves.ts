@@ -16,7 +16,11 @@ import type { CardId } from './card';
 import { assignState, cloneState, type GameState, type PileId } from './state';
 
 export type Move =
-  /** Take cards `index…top` from pile `from` and put them on `to`. */
+  /**
+   * Take cards `index…top` from pile `from` and put them on `to`. Quick games: TriPeaks/Golf play
+   * a card onto the waste this way; a Pyramide pair is a `move` of A onto its partner B ("pair A
+   * with the top of B", both cards go to the "Abgeräumt" pile), a King alone is a `move` to it.
+   */
   | { t: 'move'; from: PileId; index: number; to: PileId }
   /** Turn stock card(s) over onto the waste. */
   | { t: 'draw' }

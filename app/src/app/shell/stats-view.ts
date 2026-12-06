@@ -1,7 +1,7 @@
 /** Statistics sheet: per variant, totals, and the legacy bucket shown separately. */
 
-import type { AnyGameModule, OptionValue } from '../../games/types';
-import { LEGACY_VARIANT, averageWinTimeMs, emptyVariant, totals, winRate, type StatsData, type VariantStats } from '../../stats/stats';
+import type { AnyGameModule, OptionValue, ResultKind } from '../../games/types';
+import { LEGACY_VARIANT, averageResult, averageWinTimeMs, emptyVariant, totals, winRate, type StatsData, type VariantStats } from '../../stats/stats';
 import { h } from '../dom';
 import { t } from '../i18n';
 
@@ -22,7 +22,25 @@ export function variantLabels(game: AnyGameModule): Map<string, string> {
   return out;
 }
 
-function grid(v: VariantStats): HTMLElement {
+/**
+ * Result games (GameModule.result): "Bestes Ergebnis", "Ø Ergebnis" (one decimal for Golf's cards
+ * left, whole points otherwise), and with rounds "Runden", "Beste Runde".
+ */
+function resultCells(v: VariantStats, kind: ResultKind): [string, string, string][] {
+  const S = t.stats;
+  const none = S.none;
+  const avg = averageResult(v);
+  const fmtAvg = (x: number): string =>
+    kind === 'left' ? (x < 0 ? '\u2212' : '') + Math.abs(x).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : t.fmtSigned(Math.round(x));
+  const cells: [string, string, string][] = [
+    [v.bestResult !== null ? t.fmtSigned(v.bestResult) : none, S.bestResult, 'bestResult'],
+    [avg !== null ? fmtAvg(avg) : none, S.avgResult, 'avgResult'],
+  ];
+  if (v.rounds > 0) cells.push([String(v.rounds), S.rounds, 'rounds'], [v.bestRound !== null ? t.fmtSigned(v.bestRound) : none, S.bestRound, 'bestRound']);
+  return cells;
+}
+
+function grid(v: VariantStats, kind?: ResultKind): HTMLElement {
   const S = t.stats;
   const none = S.none;
   const avg = averageWinTimeMs(v);
@@ -36,7 +54,8 @@ function grid(v: VariantStats): HTMLElement {
     [v.fewestMoves !== null ? String(v.fewestMoves) : none, S.fewestMoves, 'fewestMoves'],
     [avg !== null ? t.fmtTime(avg) : none, S.avgTime, 'avgTime'],
   ];
-  if (v.bestScore !== null) cells.push([t.fmtInt(v.bestScore), S.bestScore, 'bestScore']);
+  if (kind) cells.push(...resultCells(v, kind));
+  else if (v.bestScore !== null) cells.push([t.fmtInt(v.bestScore), S.bestScore, 'bestScore']);
   return h('div', { class: 'stats-grid' }, ...cells.map(([val, label, key]) => h('div', { 'data-stat': key }, h('b', {}, val), h('span', {}, label))));
 }
 
@@ -55,12 +74,12 @@ export function buildStatsBody(stats: StatsData, game: AnyGameModule, currentVar
   const show = (key: string): void => {
     content.replaceChildren();
     if (key === '*') {
-      const tot = totals(stats, game.id);
-      content.append(grid(tot));
+      const tot = totals(stats, game.id, game.result === 'left');
+      content.append(grid(tot, game.result));
       if (tot.includesLegacy) content.append(h('p', { class: 'note' }, t.stats.allNote));
     } else {
       const v = buckets[key] ?? emptyVariant();
-      content.append(grid(v));
+      content.append(grid(v, game.result));
       if (!v.played) content.append(h('p', { class: 'note' }, t.stats.empty));
     }
     content.setAttribute('data-variant', key);

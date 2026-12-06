@@ -25,7 +25,8 @@ export { lookahead, solve } from './search';
 export { fillMove, hintPlan, hintScore, isStuck, tapAction, whyNot } from './analysis';
 export { apply, canDrop, canPickUp, followUp, isLegal, isWon, legalMoves, score, validateState } from './rules';
 
-export const spider: GameModule<SpiderOptions> = {
+/** (`tapAction` keeps its narrower type: Spider never answers 'select'.) */
+export const spider: { tapAction: typeof tapAction } & GameModule<SpiderOptions> = {
   id: 'spider',
   rulesVersion: 1,
   dealVersion: 1,

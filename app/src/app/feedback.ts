@@ -12,6 +12,8 @@
  *   place / draw  a card lands on a tableau pile / comes off the stock
  *   recycle       cards go back onto the stock (the waste turned over; a short riffle)
  *   foundation    a card lands on a foundation (suitComplete too, for a king)
+ *   chain         a card lands on a `land: 'chain'` pile from a non-stock pile (TriPeaks/Golf waste,
+ *                 Pyramide's "Abgeräumt"): a rising note, count = chain length (RenderOptions.chain)
  *   flip          a card turns over in place (a tableau card revealed, or turned back by undo)
  *   nope          invalid tap (shake) or a drag dropped away from its pile (board-input.ts)
  *   deal / win    game-screen.ts, when the deal starts / when the celebration starts
@@ -19,13 +21,13 @@
 
 import type { CardId } from '../engine/card';
 
-export type FeedbackEvent = 'pick' | 'place' | 'nope' | 'flip' | 'draw' | 'recycle' | 'foundation' | 'suitComplete' | 'deal' | 'win';
+export type FeedbackEvent = 'pick' | 'place' | 'nope' | 'flip' | 'draw' | 'recycle' | 'foundation' | 'suitComplete' | 'chain' | 'deal' | 'win';
 export type FeedbackContext = 'player' | 'deal' | 'auto' | 'undo';
 
 export interface FeedbackDetail {
   card?: CardId;
   context?: FeedbackContext;
-  /** 'deal': how many cards are dealt (length of the riffle). */
+  /** 'deal': how many cards are dealt (length of the riffle); 'chain': the chain length after the move (pitch). */
   count?: number;
 }
 

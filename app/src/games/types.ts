@@ -40,7 +40,7 @@ export interface GameMeta {
   /** One-line German description for the launcher. */
   description: string;
   decks: 1 | 2;
-  category: 'build' | 'pair' | 'freecell' | 'spider';
+  category: 'build' | 'pair' | 'freecell' | 'spider' | 'chain';
   difficulty: 1 | 2 | 3;
   /** Typical minutes per game. */
   minutes: number;
@@ -74,12 +74,33 @@ export type SolveResult =
  * Why a tap or drop was refused, when the reason is worth telling (toast):
  * - `capacity`: the run is longer than free cells/columns allow (FreeCell);
  * - `mixedRun`: only a run of one suit moves as a unit (Spider);
- * - `dealBlocked`: a row cannot be dealt while a column is empty (Spider, stock tap).
+ * - `dealBlocked`: a row cannot be dealt while a column is empty (Spider, stock tap);
+ * - `covered`: the card is still covered by other cards (Pyramide, Golf);
+ * - `kingStop`: nothing goes on a King on the waste (classic Golf);
+ * - `noPair`: no free card makes 13 with this one (Pyramide);
+ * - `stockEmpty`: a stock tap with an empty stock and no recycle (TriPeaks, Golf).
  */
 export type MoveRefusal =
   | { code: 'capacity'; max: number; toEmpty: boolean }
   | { code: 'mixedRun' }
-  | { code: 'dealBlocked' };
+  | { code: 'dealBlocked' }
+  | { code: 'covered' }
+  | { code: 'kingStop' }
+  | { code: 'noPair' }
+  | { code: 'stockEmpty' };
+
+/**
+ * What a tap does (`GameModule.tapAction`): a move, `null` = refuse (shake + `whyNot` toast), or
+ * `'select'` = mark this card and wait for a second tap on a pile that `canDrop` accepts (Pyramide
+ * with two or more partners).
+ */
+export type TapResult = Move | null | 'select';
+
+/**
+ * What a quick game's score means: 'points' (higher is better; TriPeaks, Pyramide) or 'left'
+ * (cards left on the board, lower is better; Golf).
+ */
+export type ResultKind = 'points' | 'left';
 
 /** Range of numbered deals (inclusive), e.g. FreeCell's game numbers 1 … 1 000 000. */
 export interface DealRange {
@@ -134,8 +155,31 @@ export interface GameModule<O extends object = Record<string, OptionValue>> {
    */
   followUp?(s: GameState, o: O): Move | null;
 
-  /** What a single tap on a card/pile should do (null = nothing sensible, e.g. shake). */
-  tapAction?(s: GameState, pile: PileId, index: number, o: O): Move | null;
+  /**
+   * What a single tap on a card/pile should do: a move, null = refuse (shake + `whyNot` toast),
+   * 'select' = mark this card and wait for a second tap on a `canDrop` target (Pyramide).
+   */
+  tapAction?(s: GameState, pile: PileId, index: number, o: O): TapResult;
+  /**
+   * The game's `tapAction` decides in both "Antippen" settings (quick games: one tap plays a
+   * card; the select-then-target mode does not apply).
+   */
+  ownTap?: true;
+  /**
+   * Quick games: what the score means ('points' higher is better, 'left' = cards left, lower is
+   * better). Finished games (won or over) record it as a result in the stats.
+   */
+  result?: ResultKind;
+  /**
+   * Exact end test: not won and no move can ever be made again. Runs after every move (keep it
+   * cheap). True ends the game: the result is recorded, the save cleared, the sheet "Keine Züge
+   * mehr" shows. Games without it keep the heuristic `isStuck` dialog.
+   */
+  isOver?(s: GameState, o: O): boolean;
+  /** Current chain length (0 = none): pitch of the 'chain' sound, the "Kette n" pill. */
+  chain?(s: GameState, o: O): number;
+  /** Holes of a round for these options (Golf: 9 with "Runde"); 0 or absent = single games. */
+  holes?(o: O): number;
   /** Next automatic move to a foundation under the given policy, or null. */
   autoMove?(s: GameState, o: O, mode: AutoMoveMode): Move | null;
   /** True when auto-complete would certainly finish the game from here. */
@@ -205,6 +249,8 @@ export interface ShelfCard {
   y: number;
   /** Degrees. */
   rot?: number;
+  /** Never shows its centre art (covered in the art): the tile drops its `.ctr` group. */
+  bare?: true;
 }
 
 /**
@@ -236,9 +282,14 @@ export interface GameShelf {
   faces?(rawOpts: unknown): FaceTable;
   /**
    * What the "Weiterspielen" card counts: cards on the foundations (default, "26 von 52 Karten
-   * abgelegt") or finished 13-card runs ('run', "3 von 8 Folgen fertig").
+   * abgelegt"), finished 13-card runs ('run', "3 von 8 Folgen fertig") or cards cleared from the
+   * tableau ('cleared', "12 von 28 Karten abgeräumt", needs `tableauCards`).
    */
-  progressUnit?: 'card' | 'run';
+  progressUnit?: 'card' | 'run' | 'cleared';
+  /** With 'cleared': cards dealt to the tableau (TriPeaks 28, Golf 35, Pyramide 28). */
+  tableauCards?: number;
+  /** = module.result (tile extras, stats direction). */
+  result?: ResultKind;
   /**
    * Cut the "Weiterspielen" picture to the saved board's content (render/mini-board.ts
    * cropMiniBoard), e.g. Spider's long columns that start short. Absent = the full box.

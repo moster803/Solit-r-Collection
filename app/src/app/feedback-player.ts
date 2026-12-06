@@ -10,7 +10,7 @@
  */
 
 import { setFeedbackHandler, type FeedbackDetail, type FeedbackEvent } from './feedback';
-import { Coalescer, VIBRATION_PREVIEW, foundationHz, scalePattern, soundFor, vibrationFor, type SoundCue, type VibrationLevel } from '../fx/spec';
+import { Coalescer, VIBRATION_PREVIEW, chainHz, foundationHz, scalePattern, soundFor, vibrationFor, type SoundCue, type VibrationLevel } from '../fx/spec';
 import { SoundPlayer } from '../fx/sound';
 import type { SynthParams } from '../fx/synth';
 import { canVibrate, vibrate } from '../fx/haptics';
@@ -21,6 +21,8 @@ export interface FxLogEntry {
   e: FeedbackEvent;
   cause: string;
   card: CardId | null;
+  /** Chain length of a 'chain' event (its pitch); absent for other events. */
+  count?: number;
   sound: string | null;
   /** Whether the sound was actually started (false: off, no context yet, suspended). */
   played: boolean;
@@ -51,13 +53,13 @@ export class FeedbackPlayer {
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     // the same sound twice in one moment (a run of cards landing together): once. Foundation
     // notes differ per card, so they never merge (a janky auto-complete keeps its melody).
-    if (!this.co.accept(`${e}/${cause}/${e === 'foundation' ? (d.card ?? '') : ''}`, now)) return;
+    if (!this.co.accept(`${e}/${cause}/${e === 'foundation' ? (d.card ?? '') : e === 'chain' ? (d.count ?? '') : ''}`, now)) return;
     const cue = soundFor(e, cause);
     const played = cue ? this.sound.play(cue, feedbackParams(e, d)) : false;
     const pattern = this.level === 'off' ? null : vibrationFor(e, cause, this.level);
     if (pattern) vibrate(pattern);
     if (this.logging) {
-      this.log.push({ e, cause, card: d.card ?? null, sound: cue?.recipe ?? null, played, vibrate: pattern, audio: this.sound.contextState });
+      this.log.push({ e, cause, card: d.card ?? null, ...(e === 'chain' && d.count !== undefined ? { count: d.count } : {}), sound: cue?.recipe ?? null, played, vibrate: pattern, audio: this.sound.contextState });
       if (this.log.length > 80) this.log.splice(0, this.log.length - 80);
     }
   }
@@ -77,6 +79,7 @@ export class FeedbackPlayer {
 /** Synth parameters of an event: the foundation note of the card, the deal's card count. */
 export function feedbackParams(e: FeedbackEvent, d: FeedbackDetail): SynthParams {
   if (e === 'foundation' && d.card !== undefined) return { hz: foundationHz(d.card) };
+  if (e === 'chain') return { hz: chainHz(d.count ?? 1) };
   if (e === 'deal' && d.count !== undefined && d.count > 0) return { count: d.count };
   return {};
 }

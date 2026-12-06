@@ -14,5 +14,13 @@ export function refusalText(why: MoveRefusal): string {
       return t.toast.mixedRun;
     case 'dealBlocked':
       return t.toast.dealBlocked;
+    case 'covered':
+      return t.toast.covered;
+    case 'kingStop':
+      return t.toast.kingStop;
+    case 'noPair':
+      return t.toast.noPair;
+    case 'stockEmpty':
+      return t.toast.stockEmpty;
   }
 }

@@ -14,6 +14,10 @@ import { h } from '../dom';
 import { t } from '../i18n';
 import type { AppContext } from '../context';
 import { THEMES } from '../theme';
+import { GAMES } from '../../games/registry';
+
+/** The quick games (TriPeaks, Golf, Pyramide) are installed: their notes on tapping and autoplay apply. */
+const hasQuickGames = (): boolean => GAMES.some((e) => e.group === 'quick');
 
 interface Choice<V> {
   value: V;
@@ -220,7 +224,8 @@ export function buildSettingsBody(o: SettingsViewOptions): HTMLElement[] {
       save();
     }),
   );
-  out.push(h('p', { class: 'note' }, S.autoPlayNote));
+  const quick = hasQuickGames();
+  out.push(h('p', { class: 'note' }, quick ? `${S.autoPlayNote} ${S.autoPlayQuickNote}` : S.autoPlayNote));
 
   label(S.tap);
   out.push(
@@ -229,6 +234,7 @@ export function buildSettingsBody(o: SettingsViewOptions): HTMLElement[] {
       save();
     }),
   );
+  if (quick) out.push(h('p', { class: 'note', 'data-note': 'tap-quick' }, S.tapNote));
 
   const onOff = (name: string, text: string, value: boolean, set: (v: boolean) => void): void => {
     label(text);

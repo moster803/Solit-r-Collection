@@ -6,7 +6,7 @@
  * (stats). Time is ticked by the UI (`state.timeMs`), it is not part of undo.
  */
 
-import type { GameModule } from '../games/types';
+import type { GameModule, TapResult } from '../games/types';
 import { drainFollowUps, nextAutoMove, planAutoComplete, type AutoPlayPolicy } from './autoplay';
 import { History, type HistoryEntry, type Step } from './history';
 import { bestHint, movesFrom } from './hints';
@@ -194,8 +194,14 @@ export class GameSession<O extends object> {
     return this.state.won ? [] : movesFrom(this.game, this.state, this.opts, pile, index);
   }
 
-  /** The game's single-tap move for pile[index], or null (UI: shake). */
+  /** The game's single-tap move for pile[index], or null (UI: shake). A 'select' answer is null here. */
   tapAction(pile: PileId, index: number): Move | null {
+    const r = this.tapResult(pile, index);
+    return r === 'select' ? null : r;
+  }
+
+  /** The game's full tap answer: a move, null (refuse) or 'select' (wait for a partner, Pyramide). */
+  tapResult(pile: PileId, index: number): TapResult {
     if (this.state.won || !this.game.tapAction) return null;
     return this.game.tapAction(this.state, pile, index, this.opts);
   }

@@ -437,3 +437,49 @@ test.describe('Spider look', () => {
     });
   }
 });
+
+test.describe('quick games look (TriPeaks, Golf, Pyramide)', () => {
+  // eslint-disable-next-line no-empty-pattern
+  test.beforeEach(async ({}, info) => {
+    test.skip(info.project.name !== 'galaxy-portrait', 'the sizes are set per test');
+  });
+  test.use({ deviceScaleFactor: 2 });
+
+  // smallest card width (px) per game at each board size (docs/analyse/schnelle-spiele.md §10)
+  const SIZES = [
+    { w: 360, h: 740, cw: { tripeaks: 32, golf: 44, pyramid: 45 } },
+    { w: 412, h: 915, cw: { tripeaks: 37, golf: 50, pyramid: 51 } },
+    { w: 740, h: 360, cw: { tripeaks: 55, golf: 60, pyramid: 60 } },
+    { w: 800, h: 1280, cw: { tripeaks: 70, golf: 95, pyramid: 95 } },
+  ] as const;
+  for (const { w, h, cw } of SIZES) {
+    for (const scheme of ['light', 'dark'] as const) {
+      for (const game of ['tripeaks', 'golf', 'pyramid'] as const) {
+        test(`${game} ${w}×${h} ${scheme}: cards as large as planned, all on screen, readable index`, async ({ page }, info) => {
+          await page.setViewportSize({ width: w, height: h });
+          await page.emulateMedia({ colorScheme: scheme });
+          await presetSettings(page, { autoPlay: 'off', scheme: 'system' });
+          await openGame(page, 7, game);
+          await page.evaluate(() => document.fonts.ready);
+          const r = await page.evaluate(() => {
+            const L = (window as unknown as { __solitaire: { layout(): { cw: number } } }).__solitaire.layout();
+            const vw = document.documentElement.clientWidth;
+            const vh = document.documentElement.clientHeight;
+            const off = [...document.querySelectorAll<HTMLElement>('.board .card')].filter((e) => {
+              const b = e.getBoundingClientRect();
+              return b.left < -0.5 || b.right > vw + 0.5 || b.top < -0.5 || b.bottom > vh + 0.5;
+            }).length;
+            const up = document.querySelector<HTMLElement>('.board .card:not(.down):not(.covered)');
+            const rank = up?.querySelector('.ix:not(.ix2) .rk')?.getBoundingClientRect().height ?? 0;
+            return { cw: L.cw, off, rank, overflow: document.documentElement.scrollWidth - vw };
+          });
+          expect(r.cw).toBeGreaterThanOrEqual(cw[game]);
+          expect(r.off).toBe(0);
+          expect(r.overflow).toBeLessThanOrEqual(0);
+          expect(r.rank).toBeGreaterThanOrEqual(12);
+          await info.attach(`${game}-${w}x${h}-${scheme}.png`, { body: await page.screenshot(), contentType: 'image/png' });
+        });
+      }
+    }
+  }
+});

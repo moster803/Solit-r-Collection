@@ -71,10 +71,20 @@ export function minFaceUpStep(cw: number, aspect: number, t: LayoutTuning): numb
   return Math.max(t.minUpStep, (t.indexCap * cw + t.indexPad) / (cw * aspect));
 }
 
+/**
+ * z distance between consecutive piles (pile order × stride + index + 1). 200 for up to 19 piles
+ * (every board before the quick games: z stays below FLY_Z 4000 in board-view.ts); boards with more
+ * piles (TriPeaks 30, Pyramide 32: one pile per position, 0–1 card each, ≤ 52 cards in a pile)
+ * share 3800 so resting cards never reach the flights' layer.
+ */
+export function zStrideFor(nPiles: number): number {
+  return nPiles <= 19 ? 200 : Math.floor(3800 / nPiles);
+}
+
 export interface CardPos {
   x: number;
   y: number;
-  /** Stacking order (pile order × 200 + index + 1). Flying cards get FLY_Z (4000) + z (board-view.ts). */
+  /** Stacking order (pile order × zStride + index + 1). Flying cards get FLY_Z (4000) + z (board-view.ts). */
   z: number;
   faceUp: boolean;
   pile: PileId;
@@ -104,6 +114,12 @@ export interface BoardLayout {
   cards: (CardPos | undefined)[];
   /** The board uses the big card index (LayoutSpec.bigIndex; the view sets `.board.bigix`). */
   bigIndex: boolean;
+  /** z distance between piles (`zStrideFor(piles)`; 200 up to 19 piles). */
+  zStride: number;
+  /** Centre of the chain pill in px (LayoutSpec.chainAt after slack and mirroring), or null. */
+  chainAt: { x: number; y: number } | null;
+  /** LayoutSpec.overlapping: hit-tests pick the topmost card under the point. */
+  overlapping: boolean;
 }
 
 /**
@@ -211,6 +227,10 @@ export function computeLayout(specIn: LayoutSpec, s: GameState, vp: Viewport, tu
   const y0 = vp.padTop;
   const bottom = vp.padTop + H;
   const right = vp.padX + W;
+  // fixed shapes on tall boards (LayoutSpec.slack): the `bottom` group sinks towards the thumb,
+  // then everything is centred in what is left
+  const sl = slackOffsets(spec, H, ch);
+  const zStride = zStrideFor(spec.piles.length);
 
   const piles = new Map<PileId, PileGeom>();
   const cardsOut: (CardPos | undefined)[] = [];
@@ -218,7 +238,7 @@ export function computeLayout(specIn: LayoutSpec, s: GameState, vp: Viewport, tu
   spec.piles.forEach((p, order) => {
     const cards = s.piles[p.id] ?? [];
     const bx = x0 + p.at.col * cw;
-    const by = y0 + p.at.row * ch;
+    const by = y0 + p.at.row * ch + (sl.bottom.has(p.id) ? sl.low : sl.all);
     const slot: Rect = { x: bx, y: by, w: cw, h: ch };
     const { dx, dy } = axis(p.fan);
     const unit = dy ? ch : cw;
@@ -251,7 +271,7 @@ export function computeLayout(specIn: LayoutSpec, s: GameState, vp: Viewport, tu
       const y = by + oy;
       pos.push({ x, y });
       const c = cards[j] as CardId;
-      cardsOut[c] = { x, y, z: order * 200 + j + 1, faceUp: s.faceUp[c] === 1, pile: p.id, index: j };
+      cardsOut[c] = { x, y, z: order * zStride + j + 1, faceUp: s.faceUp[c] === 1, pile: p.id, index: j };
       ox += dx * (steps[j] ?? 0);
       oy += dy * (steps[j] ?? 0);
     }
@@ -283,7 +303,25 @@ export function computeLayout(specIn: LayoutSpec, s: GameState, vp: Viewport, tu
     piles,
     cards: cardsOut,
     bigIndex,
+    zStride,
+    overlapping: !!spec.overlapping,
+    chainAt: spec.chainAt ? { x: x0 + spec.chainAt.col * cw, y: y0 + spec.chainAt.row * ch + (sl.bottom.size ? sl.low : sl.all) } : null,
   };
+}
+
+/**
+ * Vertical offsets of LayoutSpec.slack (px): free = H − rows·ch (≥ 0); the `bottom` piles move
+ * down by gap = min(free, maxGap·ch) plus the shared shift, every other pile by the shared shift
+ * (free − gap)·share. Without slack both are 0. The chain pill moves with the bottom group.
+ */
+export function slackOffsets(spec: LayoutSpec, H: number, ch: number): { all: number; low: number; bottom: ReadonlySet<PileId> } {
+  const sl = spec.slack;
+  if (!sl) return { all: 0, low: 0, bottom: new Set() };
+  const free = Math.max(0, H - spec.rows * ch);
+  const bottom = new Set<PileId>(sl.bottom ?? []);
+  const gap = bottom.size ? Math.min(free, (sl.maxGap ?? Infinity) * ch) : 0;
+  const all = (free - gap) * (sl.share ?? 0.5);
+  return { all, low: all + gap, bottom };
 }
 
 /* ------------------------------------------------------------------ hit-testing */
@@ -293,6 +331,9 @@ export interface Hit {
   /** Card index in the pile, or -1 for an empty pile / the slot. */
   index: number;
 }
+
+/** Overlapping layouts: a touch this close to a card (in card widths) still hits it (≈ 7 px on 36 px cards). */
+export const HIT_SLOP = 0.2;
 
 const inside = (r: Rect, x: number, y: number): boolean => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
 
@@ -315,15 +356,105 @@ export function buriedCards(L: BoardLayout, s: GameState): Set<CardId> {
 }
 
 /**
+ * Overlapping layouts (`L.overlapping`: pyramid rows, peaks): top cards whose centre art would only
+ * peek out as slivers between the cards lying on them (another pile's top card with a higher z
+ * whose rectangle intersects), so BoardView hides it (`covered`). A card that shows at least half
+ * of its centre area (`CENTRE_BOX`, e.g. one of its two covering cards is gone) keeps its art: a
+ * half court picture reads as a card, a blank face with a lone corner index looked broken (review
+ * D8). Empty set for every other layout.
+ */
+export function coveredCards(L: BoardLayout, s: GameState): Set<CardId> {
+  const out = new Set<CardId>();
+  if (!L.overlapping) return out;
+  const tops: { c: CardId; x: number; y: number; z: number }[] = [];
+  for (const [id, g] of L.piles) {
+    const cards = s.piles[id] ?? [];
+    const c = cards[cards.length - 1];
+    const q = g.cards[cards.length - 1];
+    if (c === undefined || !q) continue;
+    tops.push({ c, x: q.x, y: q.y, z: L.cards[c]?.z ?? 0 });
+  }
+  for (const a of tops) {
+    const over: Rect[] = [];
+    for (const b of tops) {
+      if (b.z <= a.z || Math.abs(a.x - b.x) >= L.cw - 0.5 || Math.abs(a.y - b.y) >= L.ch - 0.5) continue;
+      over.push({ x: b.x, y: b.y, w: L.cw, h: L.ch });
+    }
+    if (over.length && centreShown(a, over, L.cw, L.ch) < 0.5) out.add(a.c);
+  }
+  return out;
+}
+
+/** Cards on piles whose cards are out of play (`PileSpec.spent`: Pyramide's "Abgeräumt"). */
+export function spentCards(L: BoardLayout, s: GameState): Set<CardId> {
+  const out = new Set<CardId>();
+  for (const [id, g] of L.piles) if (g.spec.spent) for (const c of s.piles[id] ?? []) out.add(c);
+  return out;
+}
+
+/** The centre art's box (pip in the lower part, court picture) as fractions of the card. */
+export const CENTRE_BOX = { x0: 0.12, x1: 0.88, y0: 0.38, y1: 0.92 } as const;
+
+/** Share (0…1) of a card's centre box at (a.x, a.y) that none of `over` hides (8 × 8 samples). */
+function centreShown(a: { x: number; y: number }, over: readonly Rect[], cw: number, ch: number): number {
+  const N = 8;
+  let shown = 0;
+  for (let i = 0; i < N; i++) {
+    const x = a.x + cw * (CENTRE_BOX.x0 + ((CENTRE_BOX.x1 - CENTRE_BOX.x0) * (i + 0.5)) / N);
+    for (let j = 0; j < N; j++) {
+      const y = a.y + ch * (CENTRE_BOX.y0 + ((CENTRE_BOX.y1 - CENTRE_BOX.y0) * (j + 0.5)) / N);
+      if (!over.some((r) => inside(r, x, y))) shown++;
+    }
+  }
+  return shown / (N * N);
+}
+
+/**
  * What is under (x, y)? Uses pile rectangles, not DOM targets, so cards that are still
  * flying or partly hidden never confuse it. Within a fanned pile every card owns the
  * strip from its own top edge to the next card's top edge (the top card owns its whole
- * face), so buried face-up cards are easy to grab.
+ * face), so buried face-up cards are easy to grab. Overlapping layouts (`L.overlapping`)
+ * first look for the topmost card (highest z) under the point, then for the nearest top card
+ * within HIT_SLOP; an empty `noSlot` pile is never hit.
  */
 export function hitTest(L: BoardLayout, s: GameState, x: number, y: number): Hit | null {
+  // overlapping piles (pyramid rows, peaks; LayoutSpec.overlapping): the topmost card under the point wins
+  if (L.overlapping) {
+    let top: { pile: PileId; index: number; z: number } | null = null;
+    for (const [id, g] of L.piles) {
+      const cards = s.piles[id] ?? [];
+      for (let j = 0; j < cards.length; j++) {
+        const q = g.cards[j];
+        const z = L.cards[cards[j] as CardId]?.z ?? 0;
+        if (!q || !inside({ x: q.x, y: q.y, w: L.cw, h: L.ch }, x, y) || (top && top.z >= z)) continue;
+        // only tableau-like fans let you grab a buried card; elsewhere a touch means the top card
+        const fanned = g.spec.fan !== 'none' && g.spec.kind === 'tableau';
+        top = { pile: id, index: fanned ? j : cards.length - 1, z };
+      }
+    }
+    if (top) return { pile: top.pile, index: top.index };
+    // no card under the point: the nearest top card within HIT_SLOP card widths (small cards in
+    // overlapping rows, a thumb landing just below the base row; review D7), the upper one on a tie
+    const slop = HIT_SLOP * L.cw;
+    let near: { pile: PileId; index: number; d: number; z: number } | null = null;
+    for (const [id, g] of L.piles) {
+      const cards = s.piles[id] ?? [];
+      const q = g.cards[cards.length - 1];
+      if (!q) continue;
+      const dx = Math.max(q.x - x, 0, x - (q.x + L.cw));
+      const dy = Math.max(q.y - y, 0, y - (q.y + L.ch));
+      const d = Math.hypot(dx, dy);
+      const z = L.cards[cards[cards.length - 1] as CardId]?.z ?? 0;
+      if (d > slop || (near && (d > near.d + 0.01 || (Math.abs(d - near.d) <= 0.01 && near.z >= z)))) continue;
+      near = { pile: id, index: cards.length - 1, d, z };
+    }
+    if (near) return { pile: near.pile, index: near.index };
+  }
   let best: { id: PileId; d: number } | null = null;
   for (const [id, g] of L.piles) {
     if (!inside(g.hit, x, y)) continue;
+    // a position without a slot (PileSpec.noSlot) is only ever hit through its card
+    if (g.spec.noSlot && !(s.piles[id] ?? []).length) continue;
     // prefer the pile whose own cards/slot contain the point, then the nearest slot centre
     const cx = g.slot.x + g.slot.w / 2;
     const cy = g.slot.y + g.slot.h / 2;

@@ -77,6 +77,17 @@ export const MOTION = {
   collectStagger: 28,
   collectTravel: 320,
   collectPause: 140,
+  /**
+   * Quick games (docs/analyse/schnelle-spiele.md §11.2): the second card of a Pyramide pair
+   * starts pairStagger ms later; the "Kette n" pill pops over chainPop ms; the "+n" score pop
+   * rises and fades over scorePop ms; the "Keine Züge mehr" sheet opens overDelay ms after the
+   * last flight landed (long enough to see the card that ended the game before the sheet covers
+   * the talon; review D9).
+   */
+  pairStagger: 50,
+  chainPop: 160,
+  scorePop: 650,
+  overDelay: 800,
   /** Auto-complete. */
   autoStagger: 70,
   autoTravel: 220,

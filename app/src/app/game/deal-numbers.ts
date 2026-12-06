@@ -21,13 +21,21 @@ export function dealInRange(game: AnyGameModule, n: number): boolean {
 
 /**
  * HUD tag: the variant label; for games with numbered deals the number ("Nr. 11.982"), plus
- * " · <variant>" only for a non-default variant.
+ * " · <variant>" only for a non-default variant. In a round (Golf, `hole`) the hole instead of
+ * the number: "Loch 3/9", "Loch 3/9 · Klassisch" (the deal number of a hole is on the sheets and in Menü → "Spiel wählen …"; a long
+ * number beside the hole squeezed the HUD's words out on a 360 px phone, review D5).
  */
-export function hudTag(game: AnyGameModule, opts: object, seed: number): string {
+export function hudTag(game: AnyGameModule, opts: object, seed: number, hole?: { n: number; of: number }): string {
   const label = game.variantLabel(opts);
+  if (hole) return t.hud.hole(hole.n, hole.of) + (isDefaultVariant(game, opts) ? '' : ` · ${label}`);
   if (!game.dealRange) return label;
   const tag = t.hud.dealTag(formatDealNumber(seed));
-  return game.variantKey(opts) !== game.variantKey(game.normalizeOptions(undefined)) ? `${tag} · ${label}` : tag;
+  return isDefaultVariant(game, opts) ? tag : `${tag} · ${label}`;
+}
+
+/** True when `opts` give the game's default variant (the HUD tag and sheets then omit the variant). */
+export function isDefaultVariant(game: AnyGameModule, opts: object): boolean {
+  return game.variantKey(opts) === game.variantKey(game.normalizeOptions(undefined));
 }
 
 /**

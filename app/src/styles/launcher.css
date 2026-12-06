@@ -273,6 +273,12 @@
   display: grid;
   gap: 0.7rem;
 }
+/* "Schnelle Spiele": a short line under the heading (GameEntry.group 'quick'). */
+.games .group-note {
+  margin: -0.35rem 0 0;
+  font-size: 0.84rem;
+  color: var(--table-muted);
+}
 .tiles {
   container: tiles / inline-size;
   display: grid;
@@ -406,6 +412,23 @@
   font-size: 1.05rem;
   color: var(--text);
 }
+/* Narrow tiles (two per row on a phone, up to about 200 px): a smaller ring above the text, so
+   "40 % gewonnen" and "5 Spiele · Rekord 1.470 Punkte" get the tile's full width instead of
+   breaking into a narrow column of five or six lines beside the ring (review D1). */
+@container tile (width < 13rem) {
+  .tile-stats {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    row-gap: 0.2rem;
+  }
+  .tile-stats .ring {
+    grid-row: auto;
+    width: 1.9rem;
+    height: 1.9rem;
+    margin-bottom: 0.15rem;
+  }
+}
+
 .ring {
   fill: none;
   stroke-width: 4;

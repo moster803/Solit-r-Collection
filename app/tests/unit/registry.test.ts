@@ -19,8 +19,18 @@ describe('game registry', () => {
       expect(g.shelf.nCards).toBe(m.nCards);
       expect(g.shelf.art.length).toBeGreaterThan(0);
       // progress in finished runs needs whole runs of 13
-      if (g.shelf.progressUnit !== undefined) expect(['card', 'run']).toContain(g.shelf.progressUnit);
+      if (g.shelf.progressUnit !== undefined) expect(['card', 'run', 'cleared']).toContain(g.shelf.progressUnit);
       if (g.shelf.progressUnit === 'run') expect(m.nCards % 13).toBe(0);
+      // quick games: cleared cards of the dealt tableau, the result kind of the module
+      if (g.shelf.progressUnit === 'cleared') {
+        const dealt = m.deal(1, m.defaultOptions);
+        const kinds = new Map(m.layout(m.defaultOptions, 'portrait').piles.map((p) => [p.id, p.kind]));
+        const onTableau = Object.entries(dealt.piles).reduce((n, [id, cards]) => n + (kinds.get(id) === 'tableau' ? cards.length : 0), 0);
+        expect(g.shelf.tableauCards).toBe(onTableau);
+      } else expect(g.shelf.tableauCards).toBeUndefined();
+      expect(g.shelf.result).toBe(m.result);
+      if (m.result) expect(m.isOver).toBeTypeOf('function');
+      expect(['classic', 'quick', undefined]).toContain(g.group);
       if (m.faces) expect(m.faces(m.defaultOptions)).toHaveLength(m.nCards);
       // every combination of the option choices, plus garbage
       let combos: Record<string, unknown>[] = [{}];
@@ -39,7 +49,8 @@ describe('game registry', () => {
   });
 
   it('registers Klondike, FreeCell and Spider in launcher order; Spider counts progress in runs and has faces', async () => {
-    expect(GAMES.map((g) => g.id)).toEqual(['klondike', 'freecell', 'spider']);
+    expect(GAMES.map((g) => g.id)).toEqual(['klondike', 'freecell', 'spider', 'tripeaks', 'golf', 'pyramid']);
+    expect(GAMES.map((g) => g.group ?? 'classic')).toEqual(['classic', 'classic', 'classic', 'quick', 'quick', 'quick']);
     const sp = findGame('spider');
     expect(sp?.title).toBe('Spider');
     expect(sp?.shelf.progressUnit).toBe('run');
@@ -54,5 +65,38 @@ describe('game registry', () => {
       expect(g.followUp).toBeUndefined();
       expect(findGame(id)?.shelf.progressUnit ?? 'card').toBe('card');
     }
+  });
+
+  it('registers TriPeaks, Golf and Pyramide as quick games with results and cleared-card progress', async () => {
+    const want = [
+      { id: 'tripeaks', title: 'TriPeaks', result: 'points', tableauCards: 28, holes: 0 },
+      { id: 'golf', title: 'Golf', result: 'left', tableauCards: 35, holes: 9 },
+      { id: 'pyramid', title: 'Pyramide', result: 'points', tableauCards: 28, holes: 0 },
+    ] as const;
+    for (const w of want) {
+      const e = findGame(w.id);
+      expect(e?.title).toBe(w.title);
+      expect(e?.group).toBe('quick');
+      expect(e?.shelf.progressUnit).toBe('cleared');
+      expect(e?.shelf.tableauCards).toBe(w.tableauCards);
+      expect(e?.shelf.result).toBe(w.result);
+      expect(e?.shelf.numbered).toBeDefined();
+      expect(e?.shelf.art.length).toBeLessThanOrEqual(6);
+      const m = await loadGame(w.id);
+      expect(m.result).toBe(w.result);
+      expect(m.ownTap).toBe(true);
+      expect(m.isOver).toBeTypeOf('function');
+      expect(m.chain).toBeTypeOf('function');
+      expect(m.isStuck).toBeUndefined();
+      expect(m.solve).toBeUndefined();
+      expect(m.dealRange).toEqual({ min: 1, max: 1_000_000 });
+      // a round of holes only for Golf with "Runde über 9 Löcher"
+      const roundOpts = m.normalizeOptions({ round: true });
+      expect(m.holes?.(roundOpts) ?? 0).toBe(w.holes);
+      expect(m.holes?.(m.defaultOptions) ?? 0).toBe(0);
+    }
+    expect((await loadGame('tripeaks')).meta.category).toBe('chain');
+    expect((await loadGame('golf')).meta.category).toBe('chain');
+    expect((await loadGame('pyramid')).meta.category).toBe('pair');
   });
 });

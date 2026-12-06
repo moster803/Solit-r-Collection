@@ -13,7 +13,7 @@
 import { faceOf, rankOf, suitOf, type CardId, type FaceTable } from '../engine/card';
 import type { LayoutSpec, PileKind } from '../engine/pile';
 import type { GameState, PileId } from '../engine/state';
-import { computeLayout, type LayoutTuning } from './layout-engine';
+import { computeLayout, coveredCards, type LayoutTuning } from './layout-engine';
 
 export interface SavedBoard {
   piles: Record<PileId, number[]>;
@@ -28,7 +28,7 @@ export interface MiniCard {
   x: number;
   y: number;
   up: boolean;
-  /** Last card of its pile: fully visible (gets the big centre pip). */
+  /** Last card of its pile and not lying under another pile's card: fully visible (gets the big centre pip). */
   top: boolean;
 }
 
@@ -51,6 +51,8 @@ export interface MiniBoard {
   /** Cards on foundation piles / all cards on the board. */
   foundationCards: number;
   totalCards: number;
+  /** Cards on tableau piles (quick games: what is left to clear, GameShelf.progressUnit 'cleared'). */
+  tableauCards: number;
   /** Lowest edge of any slot or card, plus the padding (≤ height). */
   contentBottom: number;
   /** Top of the highest tableau slot (height when there is none). */
@@ -70,22 +72,28 @@ export function miniBoard(spec: LayoutSpec, board: SavedBoard, width: number, he
   const pad = Math.max(2, width * 0.02);
   const L = computeLayout(spec, s, { width, height, padX: pad, padTop: pad, padBottom: pad }, { ...MINI_TUNING, leftHanded });
 
+  // overlapping layouts (pyramid, peaks): a covered top card shows no centre pip, like on the board
+  const covered = coveredCards(L, s);
   const slots: MiniSlot[] = [];
   const cards: MiniCard[] = [];
   let foundationCards = 0;
   let totalCards = 0;
+  let tableauCards = 0;
   for (const [id, g] of L.piles) {
-    slots.push({ pile: id, kind: g.spec.kind, x: g.slot.x, y: g.slot.y });
+    // pyramid and peak positions (PileSpec.noSlot) draw no outline; covered cards are drawn first
+    // (pile order), the covering ones on top
+    if (!g.spec.noSlot) slots.push({ pile: id, kind: g.spec.kind, x: g.slot.x, y: g.slot.y });
     const ids = piles[id] ?? [];
     totalCards += ids.length;
     if (g.spec.kind === 'foundation') foundationCards += ids.length;
+    else if (g.spec.kind === 'tableau') tableauCards += ids.length;
     ids.forEach((c, j) => {
       const p = g.cards[j];
       if (!p) return;
       const next = g.cards[j + 1];
       // hidden under the next card of the same pile (stock, foundations, the waste's buried part)
       if (next && Math.abs(next.x - p.x) < 0.25 && Math.abs(next.y - p.y) < 0.25) return;
-      cards.push({ card: c, face: faceOf(faces, c), x: p.x, y: p.y, up: faceUp[c] === 1, top: j === ids.length - 1 });
+      cards.push({ card: c, face: faceOf(faces, c), x: p.x, y: p.y, up: faceUp[c] === 1, top: j === ids.length - 1 && !covered.has(c) });
     });
   }
   let bottom = 0;
@@ -94,9 +102,11 @@ export function miniBoard(spec: LayoutSpec, board: SavedBoard, width: number, he
     bottom = Math.max(bottom, sl.y + L.ch);
     if (sl.kind === 'tableau') tableauTop = Math.min(tableauTop, sl.y);
   }
+  // slotless tableau positions still mark where the tableau starts
+  for (const g of L.piles.values()) if (g.spec.noSlot && g.spec.kind === 'tableau') tableauTop = Math.min(tableauTop, g.slot.y);
   for (const c of cards) bottom = Math.max(bottom, c.y + L.ch);
   const contentBottom = Math.min(height, bottom + pad);
-  return { width, height, cw: L.cw, ch: L.ch, r: Math.max(1.5, L.cw * 0.08), slots, cards, foundationCards, totalCards, contentBottom, tableauTop };
+  return { width, height, cw: L.cw, ch: L.ch, r: Math.max(1.5, L.cw * 0.08), slots, cards, foundationCards, totalCards, tableauCards, contentBottom, tableauTop };
 }
 
 /**

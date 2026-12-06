@@ -68,7 +68,7 @@ test.describe('FreeCell', () => {
 
   test('launcher tile → play: deal #1 is the classic layout, HUD "Nr. 1", cells and suit ghosts', async ({ page }) => {
     await page.goto('/?test=1#/');
-    await expect(page.locator('.tile')).toHaveCount(3);
+    await expect(page.locator('.tile')).toHaveCount(6);
     const tile = page.locator('.tile[data-game=freecell]');
     await expect(tile.locator('h3')).toHaveText('FreeCell');
     await expect(tile.locator('.tile-art .art-cell')).toHaveCount(1);

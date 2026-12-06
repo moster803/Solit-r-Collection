@@ -13,9 +13,13 @@ import { rankLabels, suitOf, type CardId, type Suit } from '../../engine/card';
 import type { AnyGameModule, SolveBudget, SolveResult } from '../../games/types';
 import { createSolverClient, type SolverClient } from '../../solver/client';
 import { refusalText } from './refusal';
-import { dealInRange, hudTag, newSeedFor, nextDeal, optionsKey, resumeChoice } from './deal-numbers';
+import { dealInRange, hudTag, isDefaultVariant, newSeedFor, nextDeal, optionsKey, resumeChoice } from './deal-numbers';
+import { ChainPill } from './chain-pill';
+import { ownTapDecision } from './tap-flow';
 import { clearSavedGame, loadSavedGame, saveGame } from '../../persist/savegame';
-import { recordAbandoned, recordStarted, recordWin, totals } from '../../stats/stats';
+import { beatsBest, bucket, recordAbandoned, recordFinished, recordRound, recordStarted, recordWin, totals } from '../../stats/stats';
+import { addHole, currentHole, loadRound, removeLastHole, roundComplete, roundTotal, saveRound, type RoundData } from '../../stats/round';
+import { findGame } from '../../games/registry';
 import { BoardView, type FxContext, type RenderOptions } from '../../render/board-view';
 import { LARGE_PRINT_TUNING } from '../../render/layout-engine';
 import { EASE, MOTION, T, dealSchedule, dealStaggerFor, tapTravelMs, type DealCard } from '../../render/motion';
@@ -113,6 +117,16 @@ export class GameScreen implements InputHost {
   private pendingCollect: PileId[] = [];
   /** The last hint move shown, with the board version it was shown on (a tap on its run plays it). */
   private shownHint: { m: Move; ver: number } | null = null;
+  /**
+   * The game ended without a win (`GameModule.isOver`, "Keine Züge mehr"): the result is recorded,
+   * the save cleared; no moves, undo, redo or hints until a new deal. Reset by `deal` and
+   * `debugLoadState`.
+   */
+  private finished = false;
+  /** Golf round: the hole the running deal is ("Loch 3/9"), fixed when it is dealt; null outside rounds. */
+  private hole: { n: number; of: number } | null = null;
+  /** Chain pill and score pops (quick games). */
+  private readonly chainPill: ChainPill;
   private resizeObs: ResizeObserver;
   private disposed = false;
   private cleanups: (() => void)[] = [];
@@ -124,6 +138,8 @@ export class GameScreen implements InputHost {
   private hintWaiting = false;
   private hintBusyTimer = 0;
   private presolveTimer = 0;
+  /** The "draw now" nudge (armNudge): its pending check. */
+  private nudgeTimer = 0;
 
   constructor(
     private readonly app: App,
@@ -135,7 +151,8 @@ export class GameScreen implements InputHost {
     const score = h('b', { 'data-hud': 'score' }, '0');
     // the words stay for screen readers when a narrow HUD hides them (`.hud.bare`, fitHud)
     const lbl = (text: string): HTMLElement => h('span', { class: 'lbl' }, `${text} `);
-    const scoreWrap = h('span', { hidden: true }, lbl(L.hud.score), score);
+    // Golf's result is the cards left ("Rest"), not points
+    const scoreWrap = h('span', { hidden: true }, lbl(game.result === 'left' ? L.hud.left : L.hud.score), score);
     const tag = h('span', { class: 'tag', 'data-hud': 'variant' });
     // back to the start page (design.md §4 "back chevron"); the menu and the Back gesture do the same
     const home = h('button', { type: 'button', class: 'home', 'data-action': 'home', 'aria-label': L.hud.home, title: L.hud.home }, svg(ICONS.back));
@@ -143,7 +160,7 @@ export class GameScreen implements InputHost {
       this.input.cancel();
       void this.app.goLauncher();
     });
-    const hud = h('header', { class: 'hud' }, home, h('span', {}, lbl(L.hud.time), time), h('span', {}, lbl(L.hud.moves), moves), scoreWrap, h('span', { class: 'sp' }), tag);
+    const hud = h('header', { class: 'hud' }, home, h('span', {}, lbl(L.hud.time), time), h('span', { class: 'mv' }, lbl(L.hud.moves), moves), scoreWrap, h('span', { class: 'sp' }), tag);
     this.hud = { time, moves, score, scoreWrap, tag };
 
     const mk = (icon: string, label: string, aria: string, name: string): HTMLButtonElement =>
@@ -165,7 +182,8 @@ export class GameScreen implements InputHost {
     this.board = new BoardView(boardEl, (o) => this.game.layout(this.session.opts, o), game.nCards, game.faces?.(this.nextOptions()));
     // sound/haptics (feedback-player.ts): the board reports pick-up, landings, flips, invalid moves
     // (the pitch follows the face a card shows)
-    this.board.onFx = (e, c, context) => feedback(e, { ...(c !== null ? { card: this.board.faceOf(c) } : {}), context });
+    this.board.onFx = (e, c, context, count) => feedback(e, { ...(c !== null ? { card: this.board.faceOf(c) } : {}), context, ...(count !== undefined ? { count } : {}) });
+    this.chainPill = new ChainPill(boardEl);
     boardEl.append(this.autoBtn);
     this.input = new BoardInput(this.board, this);
     this.applySettings();
@@ -227,11 +245,15 @@ export class GameScreen implements InputHost {
     } else if (resumable && !o.fresh && o.deal == null && choice === 'resume') {
       this.session = resumable.session;
       this.syncFaces();
+      this.hole = this.holeFor();
       if (resumable.outcome === 'snapshot') toast(t.toast.restoredWithoutUndo);
       this.ver++;
       this.stopSolver();
       void this.board.render(this.session.state, { animate: false });
       this.updateUi();
+      this.syncChain(false);
+      // a save of a board where nothing can move any more (never written normally): finish it now
+      if (this.overNow()) this.onOver();
     } else {
       if (resumable && resumable.session.flags.counted) {
         recordAbandoned(ctx.stats, this.game.id, resumable.session.variantKey());
@@ -250,6 +272,7 @@ export class GameScreen implements InputHost {
     this.disposed = true;
     clearInterval(this.tickTimer);
     clearTimeout(this.hintTimer);
+    clearTimeout(this.nudgeTimer);
     this.stopSolver();
     this.solver?.dispose();
     this.solver = null;
@@ -297,6 +320,7 @@ export class GameScreen implements InputHost {
     if (this.session) {
       void this.board.render(this.session.state, { animate: false });
       this.updateUi();
+      this.syncChain(false);
     }
   }
 
@@ -313,7 +337,7 @@ export class GameScreen implements InputHost {
   /* ================================================================ InputHost */
 
   canInteract(): boolean {
-    return !this.disposed && !!this.session && !this.session.state.won && !this.app.dialogs.anyOpen;
+    return !this.disposed && !!this.session && !this.session.state.won && !this.finished && !this.app.dialogs.anyOpen;
   }
   settle(): boolean {
     const skipped = this.dealing;
@@ -365,9 +389,19 @@ export class GameScreen implements InputHost {
           if (top !== undefined) this.board.shake(top, { faceDown: true });
           return;
         }
-        const waste = this.pileOfKind('waste');
-        if (stock.length === 0 && waste && (s.piles[waste] ?? []).length > 0) toast(t.hint.noPasses);
+        // any other reason (TriPeaks/Golf: "Der Stapel ist leer."): its toast, no shake
+        if (why) {
+          toast(refusalText(why));
+          return;
+        }
+        // every talon pile counts (Pyramide has two: the open card and the waste; review R2)
+        if (stock.length === 0 && this.pilesOfKind('waste').some((w) => (s.piles[w] ?? []).length > 0)) toast(t.hint.noPasses);
       }
+      return;
+    }
+    // quick games decide every tap themselves, in both "Antippen" settings
+    if (this.game.ownTap) {
+      this.ownTap(pile, index);
       return;
     }
     if (!this.app.ctx.settings.global.tapToMove) {
@@ -393,6 +427,28 @@ export class GameScreen implements InputHost {
     const m = this.shownHint?.ver === this.ver ? this.shownHint.m : null;
     if (!m || m.t !== 'move' || m.from !== pile || m.index !== index) return null;
     return this.session.isLegal(m) ? m : null;
+  }
+
+  /**
+   * Tap of a game with `ownTap` (TriPeaks, Golf, Pyramide), the same in both "Antippen" settings:
+   * see `ownTapDecision` (tap-flow.ts) for the order. The stock was handled before.
+   */
+  private ownTap(pile: PileId, index: number): void {
+    const d = ownTapDecision({
+      game: this.game,
+      s: this.session.state,
+      o: this.session.opts,
+      selection: this.selection,
+      pile,
+      index,
+      kind: this.board.layout?.piles.get(pile)?.spec.kind,
+      hint: this.shownHint?.ver === this.ver ? this.shownHint.m : null,
+    });
+    if (d.clear) this.clearSelection();
+    if (d.do === 'play') {
+      if (!this.play(d.move, 'tap') && !d.hinted) this.refuse(pile, index, null, true);
+    } else if (d.do === 'select') this.select(pile, index, d.targets);
+    else if (d.do === 'refuse') this.refuse(pile, index, null, true);
   }
 
   /** Cards of a lifted run beyond the game's limit (`whyNot` capacity), marked while dragging. */
@@ -454,6 +510,11 @@ export class GameScreen implements InputHost {
       this.refuse(pile, index, null, true);
       return;
     }
+    this.select(pile, index, targets);
+  }
+
+  /** Marks pile[index…] as selected and the `targets` (their top cards, or their empty slots) as targets. */
+  private select(pile: PileId, index: number, targets: readonly PileId[]): void {
     this.selection = { pile, index };
     const cards = (this.session.state.piles[pile] ?? []).slice(index);
     this.board.mark('selected', cards);
@@ -480,8 +541,14 @@ export class GameScreen implements InputHost {
 
   /** Plays a move (+ autoplay). Returns false if it was not legal. */
   play(m: Move, via: Via = 'tap'): boolean {
-    if (!this.session || this.session.state.won) return false;
+    if (!this.session || this.session.state.won || this.finished) return false;
     this.interruptForMove();
+    const scoreBefore = this.game.result === 'points' ? this.session.score() : null;
+    const card = m.t === 'move' ? (this.session.state.piles[m.from] ?? [])[m.index] : undefined;
+    // a removal (Pyramide → "Abgeräumt") scores where the cards were, a chain link on the waste
+    const L0 = this.board.layout;
+    const from = m.t === 'move' && card !== undefined && L0?.piles.get(m.to)?.spec.kind === 'foundation' ? L0.cards[card] : undefined;
+    const popAt = from ? { x: from.x, y: from.y } : undefined;
     const res = this.session.play(m, this.app.ctx.settings.global.autoPlay);
     if (!res) return false;
     const ctx = this.app.ctx;
@@ -491,12 +558,45 @@ export class GameScreen implements InputHost {
       ctx.requestPersistence();
     }
     this.changed(res.entry, 'play', via);
+    if (scoreBefore !== null && card !== undefined) this.popScore(card, (this.session.score() ?? 0) - scoreBefore, popAt);
     if (res.wonNow) this.onWin();
+    else if (this.overNow()) this.onOver();
     return true;
   }
 
+  /**
+   * Points games: "+n" rises from where `card` landed (the waste), or from `at` (where a removed
+   * card lay: Pyramide, review P5), once its flight is over.
+   */
+  private popScore(card: CardId, delta: number, at?: { x: number; y: number }): void {
+    if (delta <= 0 || this.board.motion !== 'normal') return;
+    const v = this.ver;
+    const L0 = this.board.layout;
+    void (this.sequence ?? Promise.resolve()).then(() => {
+      if (v !== this.ver || this.disposed) return;
+      const L = this.board.layout;
+      // a resize in between: the old position means nothing on the new layout
+      const same = !!L && !!L0 && L.width === L0.width && L.height === L0.height && L.cw === L0.cw;
+      const p = at && same ? at : L?.cards[card];
+      if (p) this.chainPill.scorePop(L, p.x, p.y, delta, this.board.motion);
+    });
+  }
+
+  /** The game is over now (`GameModule.isOver`: not won, no move can ever be made again). */
+  private overNow(): boolean {
+    const s = this.session?.state;
+    return !!s && !s.won && !this.finished && !!this.game.isOver?.(s, this.session.opts);
+  }
+
+  /** Chain pill (layout `chainAt`): the game's chain length; `pop` when a move just played. */
+  private syncChain(pop: boolean): void {
+    if (!this.session) return;
+    const n = this.game.chain?.(this.session.state, this.session.opts) ?? 0;
+    this.chainPill.sync(this.board.layout, n, this.board.motion, pop);
+  }
+
   undo(): void {
-    if (!this.session.canUndo) return;
+    if (!this.session.canUndo || this.finished) return;
     this.input.cancel();
     this.interruptForMove(false); // a run taken back never sounds "complete"
     const e = this.session.undo();
@@ -504,18 +604,19 @@ export class GameScreen implements InputHost {
   }
 
   redo(): void {
-    if (!this.session.canRedo) return;
+    if (!this.session.canRedo || this.finished) return;
     this.input.cancel();
     this.interruptForMove();
     const e = this.session.redo();
     if (e) {
       this.changed(e, 'redo', 'redo');
       if (this.session.state.won) this.onWin();
+      else if (this.overNow()) this.onOver();
     }
   }
 
   hint(): void {
-    if (!this.session || this.session.state.won) return;
+    if (!this.session || this.session.state.won || this.finished) return;
     this.input.cancel();
     this.finishAnimations();
     this.clearSelection();
@@ -731,6 +832,11 @@ export class GameScreen implements InputHost {
     return null;
   }
 
+  private pilesOfKind(kind: string): PileId[] {
+    const L = this.board.layout;
+    return L ? [...L.piles].filter(([, g]) => g.spec.kind === kind).map(([id]) => id) : [];
+  }
+
   /* ================================================================ state change → view */
 
   private changed(entry: HistoryEntry, kind: 'play' | 'undo' | 'redo' | 'auto', via: Via = 'tap'): void {
@@ -750,7 +856,13 @@ export class GameScreen implements InputHost {
     this.sequence = anim.then(() => {
       if (v === this.ver) this.sequence = null;
     });
-    if (kind === 'play') {
+    // the chain pill follows the card: it pops when the link has landed
+    if (this.game.chain) {
+      if (kind === 'undo') this.syncChain(false);
+      else void anim.then(() => v === this.ver && !this.disposed && this.syncChain(true));
+    }
+    // games with an exact end (`isOver`) never show the heuristic "stuck" sheet
+    if (kind === 'play' && !this.game.isOver) {
       void anim.then(() => {
         if (v === this.ver && !this.disposed && !this.session.state.won && this.stuckShownAt !== v && this.session.isStuck()) {
           this.stuckShownAt = v;
@@ -771,9 +883,11 @@ export class GameScreen implements InputHost {
   private animateEntry(entry: HistoryEntry, auto: boolean, via: Via): Promise<void> {
     const token = ++this.animToken;
     const context: FxContext = auto ? 'auto' : 'player';
+    // the chain length after the move: the pitch of a chain landing (PileSpec.land 'chain')
+    const chain = this.game.chain?.(this.session.state, this.session.opts);
     const first: RenderOptions = auto
       ? { duration: MOTION.autoTravel, context }
-      : { duration: via === 'drop' ? MOTION.dropMs : tapTravelMs, context };
+      : { duration: via === 'drop' ? MOTION.dropMs : tapTravelMs, context, ...(chain !== undefined ? { chain } : {}), ...this.pairDelay(entry.steps[0]) };
     const steps = entry.steps;
     const deals = steps.filter((st) => st.move.t === 'dealRow');
     const collect = steps.flatMap((st) => (st.follow ? collectTarget(st) : []));
@@ -824,6 +938,22 @@ export class GameScreen implements InputHost {
   }
 
   /**
+   * A pair (quick games: two cards from two piles to one, Pyramide): the second card starts
+   * `MOTION.pairStagger` ms after the first. Other games and moves: nothing.
+   */
+  private pairDelay(step: Step | undefined): Pick<RenderOptions, 'delay'> {
+    if (!this.game.ownTap || !step) return {};
+    const mv = step.effects.filter((e) => e.t === 'move');
+    const head = mv[0];
+    if (!head || mv.length < 2 || mv.slice(1).some((e) => e.to !== head.to || e.from === head.from)) return {};
+    const later = new Map<CardId, number>();
+    mv.forEach((e, k) => {
+      for (const c of e.cards) later.set(c, k * MOTION.pairStagger);
+    });
+    return { delay: (c) => later.get(c) ?? 0 };
+  }
+
+  /**
    * Before a move, undo or redo: cards that are still flying are NOT snapped to their end
    * (that made them jump); the render of the new state retargets them from where they are
    * drawn right now. Only a running step chain is stopped (its later steps are part of the
@@ -869,7 +999,8 @@ export class GameScreen implements InputHost {
 
   /**
    * A deal number must stay readable: when it does not fit (narrow phone, large text, a long
-   * game with points), the HUD closes its gaps first (`.hud.tight`), then hides the words
+   * game with points), the HUD closes its gaps first (`.hud.tight`), quick games then hide the
+   * move counter (`.hud.lean`), then it hides the words
    * "Zeit", "Züge", "Punkte" (`.hud.bare`, still read by screen readers); only then the tag is
    * shortened with "…". Measured when the tag, the size or the length of a counter changes.
    */
@@ -878,8 +1009,11 @@ export class GameScreen implements InputHost {
     const hud = this.hud.tag.parentElement;
     if (!hud || !hud.isConnected) return;
     const tag = this.hud.tag;
-    hud.classList.remove('tight', 'bare');
-    for (const step of ['tight', 'bare']) {
+    hud.classList.remove('tight', 'lean', 'bare');
+    // quick games (`result`) are played for points or cards left, not for moves: their move counter
+    // goes before the words "Zeit" and "Punkte" do (`.hud.lean`, review D5)
+    const steps = this.game.result ? ['tight', 'lean', 'bare'] : ['tight', 'bare'];
+    for (const step of steps) {
       if (tag.scrollWidth <= tag.clientWidth + 0.5) break;
       hud.classList.add(step);
     }
@@ -914,6 +1048,7 @@ export class GameScreen implements InputHost {
       clearCelebration(this.board);
     }
     void this.board.render(this.session.state, { animate: false });
+    this.syncChain(false);
   }
 
   private updateUi(): void {
@@ -922,17 +1057,18 @@ export class GameScreen implements InputHost {
     this.hud.time.textContent = t.fmtTime(s.timeMs);
     const score = this.session.score();
     this.hud.scoreWrap.hidden = score === null;
-    if (score !== null) this.hud.score.textContent = t.fmtInt(score);
-    const label = hudTag(this.game, this.session.opts, this.session.seed);
+    // Golf's result can be negative (a cleared board): "−2" with a real minus, like the sheets
+    if (score !== null) this.hud.score.textContent = this.game.result === 'left' ? t.fmtSigned(score) : t.fmtInt(score);
+    const label = hudTag(this.game, this.session.opts, this.session.seed, this.hole ?? undefined);
     if (label !== this.hud.tag.textContent) {
       this.hud.tag.textContent = label;
       this.hud.tag.title = label; // the tag may be shortened with "…" on narrow screens
       this.hudLengths = '';
     }
     this.fitHudIfGrown();
-    this.btn.undo.disabled = !this.session.canUndo;
-    this.btn.redo.disabled = !this.session.canRedo;
-    this.btn.hint.disabled = s.won;
+    this.btn.undo.disabled = !this.session.canUndo || this.finished;
+    this.btn.redo.disabled = !this.session.canRedo || this.finished;
+    this.btn.hint.disabled = s.won || this.finished;
     this.autoBtn.hidden = !(this.app.ctx.settings.global.autoComplete && this.session.canAutoComplete());
     const stock = this.pileOfKind('stock');
     if (stock) {
@@ -940,12 +1076,52 @@ export class GameScreen implements InputHost {
       this.board.slotElement(stock)?.classList.toggle('done', done);
     }
     this.schedulePresolve();
+    this.armNudge();
+  }
+
+  /**
+   * "Draw now" (quick games, `isOver`; review P3): when no card on the board can be played, only
+   * the stock (a draw or a turn-over), the stock glows softly once the board has rested NUDGE_MS. It
+   * reads only what the player sees (the legal moves of the visible board). Any change of the
+   * board ends it; reduced motion / off: a steady glow instead of the pulse (CSS).
+   */
+  private armNudge(): void {
+    clearTimeout(this.nudgeTimer);
+    this.nudgeTimer = 0;
+    this.board.clearMarks('nudge');
+    if (!this.game.isOver || !this.session || this.session.state.won || this.finished) return;
+    const v = this.ver;
+    // the pause counts from when the board is at rest (after the deal or the move's flight)
+    let busy = true;
+    const check = (): void => {
+      this.nudgeTimer = 0;
+      if (v !== this.ver || this.disposed || this.finished || this.session.state.won) return;
+      // busy (the deal, a flight, a drag, a sheet, a selection): look again shortly
+      if (!this.isIdle() || this.app.dialogs.anyOpen || this.selection) {
+        busy = true;
+        this.nudgeTimer = window.setTimeout(check, 200);
+        return;
+      }
+      if (busy) {
+        busy = false;
+        this.nudgeTimer = window.setTimeout(check, NUDGE_MS);
+        return;
+      }
+      const moves = this.session.legalMoves();
+      if (!moves.length || moves.some((m) => m.t !== 'draw' && m.t !== 'recycle')) return;
+      const stock = this.pileOfKind('stock');
+      if (!stock) return;
+      const top = (this.session.state.piles[stock] ?? []).at(-1);
+      if (top !== undefined) this.board.mark('nudge', [top]);
+      else this.board.mark('nudge', [], [stock]);
+    };
+    this.nudgeTimer = window.setTimeout(check, 100);
   }
 
   /* ================================================================ new game / restart */
 
   get inProgress(): boolean {
-    return !!this.session && this.session.flags.counted && !this.session.state.won;
+    return !!this.session && this.session.flags.counted && !this.session.state.won && !this.finished;
   }
 
   /** "Neues Spiel" (a random deal, or deal `seed`): asks first while a game is in progress. */
@@ -969,7 +1145,13 @@ export class GameScreen implements InputHost {
   requestRestart(): void {
     this.input.cancel();
     this.finishAnimations();
-    const go = (): void => this.newGame(this.session.seed, this.session.opts, this.session.flags.counted || this.session.flags.restarted);
+    // A finished hole of a round (over or won, e.g. after "Ansehen") is retried like on the over
+    // sheet: its result comes off the scorecard first, so the same deal is not also the next hole.
+    const ended = this.finished || this.session.state.won;
+    const go = (): void =>
+      ended && (this.game.holes?.(this.session.opts) ?? 0) > 0
+        ? this.retryDeal(loadRound(this.app.ctx.kv, this.game.id))
+        : this.newGame(this.session.seed, this.session.opts, this.session.flags.counted || this.session.flags.restarted);
     if (!this.inProgress) {
       go();
       return;
@@ -1002,8 +1184,11 @@ export class GameScreen implements InputHost {
     this.clearHint();
     this.animToken++;
     this.pendingCollect = [];
+    this.finished = false;
+    this.chainPill.clearPops();
     this.session = GameSession.deal(this.game, seed, opts, { restarted });
     this.syncFaces();
+    this.hole = this.holeFor();
     this.ver++;
     this.stopSolver();
     this.stuckShownAt = -1;
@@ -1019,9 +1204,13 @@ export class GameScreen implements InputHost {
     const tableau = [...L.piles.values()].filter((g) => g.spec.kind === 'tableau').map((g) => g.spec.id);
     const dealt: DealCard[] = [];
     tableau.forEach((pile, column) => (s.piles[pile] ?? []).forEach((card, index) => dealt.push({ card, pile, index, column, faceUp: s.faceUp[card] === 1 })));
-    const plan = dealSchedule(dealt, dealStaggerFor(dealt.length));
+    const stagger = dealStaggerFor(dealt.length);
+    const plan = dealSchedule(dealt, stagger);
     const delays = new Map(plan.steps.map((d) => [d.card, d.delay]));
-    feedback('deal', { context: 'deal', count: dealt.length });
+    // cards that start on a waste (TriPeaks/Golf's first waste card, Pyramide's open card) come last
+    const late = [...L.piles.values()].filter((g) => g.spec.kind === 'waste').flatMap((g) => s.piles[g.spec.id] ?? []);
+    late.forEach((card, k) => delays.set(card, (plan.steps.length + k) * stagger));
+    feedback('deal', { context: 'deal', count: dealt.length + late.length });
     this.dealing = this.board.motion !== 'off';
     const p = this.board.render(s, {
       duration: MOTION.dealTravel,
@@ -1037,6 +1226,14 @@ export class GameScreen implements InputHost {
       this.sequence = null;
       this.dealing = false;
     });
+    this.syncChain(false);
+  }
+
+  /** The hole the running deal is in a round (`GameModule.holes`), from the stored round; null outside rounds. */
+  private holeFor(): { n: number; of: number } | null {
+    const of = this.game.holes?.(this.session.opts) ?? 0;
+    if (!(of > 0)) return null;
+    return { n: currentHole(loadRound(this.app.ctx.kv, this.game.id), this.session.variantKey(), of), of };
   }
 
   /* ================================================================ win / stuck */
@@ -1045,12 +1242,22 @@ export class GameScreen implements InputHost {
     const ctx = this.app.ctx;
     const s = this.session.state;
     const firstWin = totals(ctx.stats, this.game.id).won === 0;
+    const kind = this.game.result;
+    const lowerIsBetter = kind === 'left';
+    // "Neuer Rekord!" compares with the best result of every variant (the tile's "Rekord"), never the first
+    const prevBest = kind ? totals(ctx.stats, this.game.id, lowerIsBetter).bestResult : null;
+    const winScore = this.session.score();
+    const restarted = this.session.flags.restarted;
     const rec = recordWin(ctx.stats, this.game.id, this.session.variantKey(), {
       timeMs: s.timeMs,
       moves: s.moves,
-      score: this.session.score(),
-      countsForRecords: !this.session.flags.restarted,
+      // Golf's score is "cards left" (lower is better): only its result is a record, not a points best
+      score: kind === 'left' ? null : winScore,
+      countsForRecords: !restarted,
+      ...(kind ? { result: { score: winScore ?? 0, lowerIsBetter } } : {}),
     });
+    const newRecord = !!kind && !restarted && beatsBest(prevBest, winScore ?? 0, lowerIsBetter);
+    const round = kind ? this.finishHole(winScore ?? 0) : null;
     ctx.saveStats();
     clearSavedGame(ctx.kv, this.game.id);
     clearTimeout(this.saveTimer);
@@ -1079,16 +1286,24 @@ export class GameScreen implements InputHost {
         const variant = g.variantKey(o) !== g.variantKey(g.normalizeOptions(undefined)) ? g.variantLabel(o) : '';
         lines.push(h('p', { class: 'deal', 'data-win': 'deal' }, t.win.dealSolved(formatDealNumber(this.session.seed), variant)));
       }
-      lines.push(h('p', { class: 'big', 'data-win': 'summary' }, t.win.summary(s.timeMs, s.moves)));
       const score = this.session.score();
-      if (score !== null) lines.push(h('p', {}, t.win.score(score)));
-      if (this.session.flags.restarted) lines.push(h('p', { class: 'note' }, t.win.restarted));
+      // quick games (`result`): the result is the hero, right under the deal, as big as on the over
+      // sheet ("1.380 Punkte"; Golf "Alles abgeräumt – Ergebnis −3", the stock cards left count as minus)
+      if (kind && score !== null) lines.push(h('p', { class: 'result', 'data-win': 'result' }, kind === 'left' ? t.win.cleared(-score) : t.win.score(score)));
+      lines.push(h('p', { class: 'big', 'data-win': 'summary' }, t.win.summary(s.timeMs, s.moves)));
+      if (!kind && score !== null) lines.push(h('p', {}, t.win.score(score)));
+      if (restarted) lines.push(h('p', { class: 'note' }, t.win.restarted));
       else if (firstWin) lines.push(h('p', { 'data-win': 'first' }, t.win.firstWin(this.game.meta.title)));
-      else {
+      else if (!kind) {
+        // score games are played for their result: a faster time or fewer moves is no record there
         if (rec.newBestTime) lines.push(h('p', {}, t.win.newBestTime));
         if (rec.newFewestMoves) lines.push(h('p', {}, t.win.newFewestMoves));
       }
-      const next = numbered ? nextDeal(this.game, this.session.seed, this.nextOptions()) : null;
+      // a better result than the best of every variant (never the first result, never a restarted deal)
+      if (newRecord) lines.push(h('p', { 'data-win': 'record' }, t.win.newBest));
+      if (round) lines.push(...this.roundLines(round));
+      // in a round the primary button deals the next hole; a second "next deal" would only confuse
+      const next = numbered && !round ? nextDeal(this.game, this.session.seed, this.nextOptions()) : null;
       this.app.dialogs.open({
         name: 'win',
         title: t.win.title,
@@ -1098,7 +1313,7 @@ export class GameScreen implements InputHost {
         // leaving the rosette frozen over the empty slots.
         onClose: () => this.settleWonBoard(v),
         actions: [
-          [{ label: t.win.newGame, primary: true, id: 'win-new', onClick: () => this.newGame() }],
+          [{ label: round ? this.roundNextLabel(round) : t.win.newGame, primary: true, id: 'win-new', onClick: () => this.newGame() }],
           ...(next !== null ? [[{ label: t.win.nextDeal(formatDealNumber(next)), id: 'win-next', onClick: () => this.newGame(next) }]] : []),
           [{ label: t.win.home, onClick: () => this.app.goLauncher() }],
         ],
@@ -1125,6 +1340,159 @@ export class GameScreen implements InputHost {
     this.celebration = null;
     clearCelebration(this.board);
     void this.board.render(this.session.state, { animate: false });
+  }
+
+  /* ================================================================ over / rounds (quick games) */
+
+  /**
+   * The game is over ("Keine Züge mehr", `GameModule.isOver`, docs/analyse/schnelle-spiele.md
+   * §8.2): finished at once (no moves, undo, redo, hints; never saved again, the save is cleared),
+   * the result recorded (`recordFinished`, streak 0), a Golf round gets its hole; once the flights
+   * have landed and MOTION.overDelay passed, the sheet shows the result. No sound, no celebration.
+   */
+  private onOver(): void {
+    if (this.finished) return;
+    this.finished = true;
+    const ctx = this.app.ctx;
+    const g = this.game;
+    const s = this.session.state;
+    const restarted = this.session.flags.restarted;
+    const kind = g.result;
+    const lowerIsBetter = kind === 'left';
+    const score = this.session.score() ?? 0;
+    // "Neuer Rekord!" compares with the best result of every variant (the tile's "Rekord"), never the first
+    const prevBest = kind ? totals(ctx.stats, g.id, lowerIsBetter).bestResult : null;
+    if (kind) recordFinished(ctx.stats, g.id, this.session.variantKey(), { score, lowerIsBetter, countsForRecords: !restarted, timeMs: s.timeMs, moves: s.moves });
+    else recordAbandoned(ctx.stats, g.id, this.session.variantKey());
+    const newBest = !!kind && !restarted && beatsBest(prevBest, score, lowerIsBetter);
+    const round = kind ? this.finishHole(score) : null;
+    ctx.saveStats();
+    clearSavedGame(ctx.kv, g.id);
+    clearTimeout(this.saveTimer);
+    this.saveTimer = 0;
+    this.clearSelection();
+    this.clearHint();
+    this.stopSolver();
+    this.updateUi();
+    const v = this.ver;
+    const after = this.sequence ?? Promise.resolve();
+    void after.then(async () => {
+      if (v !== this.ver || this.disposed) return;
+      await wait(MOTION.overDelay);
+      if (v !== this.ver || this.disposed || !this.finished) return;
+      await this.noDialogOpen();
+      if (v !== this.ver || this.disposed || !this.finished) return;
+      this.showOver(score, newBest, round);
+    });
+  }
+
+  /** The sheet "Keine Züge mehr": deal, result, progress, record line, scorecard, actions. */
+  private showOver(score: number, newBest: boolean, round: RoundData | null): void {
+    const g = this.game;
+    const o = this.session.opts;
+    const lines: (Node | string)[] = [];
+    if (g.dealRange) lines.push(h('p', { class: 'deal', 'data-over': 'deal' }, t.over.deal(formatDealNumber(this.session.seed), isDefaultVariant(g, o) ? '' : g.variantLabel(o))));
+    lines.push(h('p', { class: 'result', 'data-over': 'result' }, g.result === 'left' ? t.over.left(score) : t.over.points(score)));
+    // points games: how much of the tableau was cleared ("22 von 28 Karten abgeräumt")
+    const total = findGame(g.id)?.shelf.tableauCards;
+    if (g.result === 'points' && total) {
+      const left = this.tableauCardsLeft();
+      lines.push(h('p', { 'data-over': 'cleared' }, t.over.cleared(Math.max(0, total - left), total)));
+    }
+    if (this.session.flags.restarted) lines.push(h('p', { class: 'note' }, t.win.restarted));
+    else if (newBest) lines.push(h('p', { 'data-over': 'record' }, t.over.newBest));
+    if (round) lines.push(...this.roundLines(round));
+    // In a round "Partie neu starten" retries the hole: its result comes off the scorecard again. A
+    // complete round is already counted, so its sheet offers no retry ("Neue Runde" starts the next).
+    const retry = !round || !roundComplete(round);
+    this.app.dialogs.open({
+      name: 'over',
+      title: t.over.title,
+      className: 'over-panel',
+      body: lines,
+      actions: [
+        [{ label: round ? this.roundNextLabel(round) : t.over.newGame, primary: true, id: 'over-new', onClick: () => this.newGame() }],
+        ...(retry ? [[{ label: t.over.restart, id: 'over-restart', onClick: () => this.retryDeal(round) }]] : []),
+        [
+          { label: t.over.home, id: 'over-home', onClick: () => this.app.goLauncher() },
+          { label: t.over.look, id: 'over-look' },
+        ],
+      ],
+    });
+  }
+
+  /**
+   * "Partie neu starten" on the over sheet: the same deal again. In a round it retries the hole
+   * (docs/analyse/schnelle-spiele.md §8.4): the finished hole's result comes off the stored round
+   * first, so the deal is the same hole again, not the next one.
+   */
+  private retryDeal(round: RoundData | null): void {
+    // only the hole this deal just finished (never another round's last hole)
+    if (round && !roundComplete(round) && round.results.at(-1)?.seed === this.session.seed) saveRound(this.app.ctx.kv, this.game.id, removeLastHole(round));
+    this.newGame(this.session.seed, this.session.opts, true);
+  }
+
+  /** Cards still on tableau piles (quick games: what was not cleared). */
+  private tableauCardsLeft(): number {
+    const L = this.board.layout;
+    let n = 0;
+    if (L) for (const [id, gm] of L.piles) if (gm.spec.kind === 'tableau') n += (this.session.state.piles[id] ?? []).length;
+    return n;
+  }
+
+  /**
+   * A finished hole of a round (`GameModule.holes`): added to the stored round; a complete round
+   * is counted (`recordRound`). Null outside rounds. `newBestRound` is never said for the first round.
+   */
+  private finishHole(score: number): (RoundData & { newBestRound?: boolean }) | null {
+    const holes = this.game.holes?.(this.session.opts) ?? 0;
+    if (!(holes > 0)) return null;
+    const ctx = this.app.ctx;
+    const variant = this.session.variantKey();
+    // a restarted deal (menu or sheet "Partie neu starten") marks the round: it never sets "Beste Runde"
+    const r = addHole(loadRound(ctx.kv, this.game.id), variant, holes, this.session.seed, score, this.session.flags.restarted);
+    saveRound(ctx.kv, this.game.id, r);
+    if (!roundComplete(r)) return r;
+    const first = bucket(ctx.stats, this.game.id, variant).rounds === 0;
+    const { newBestRound } = recordRound(ctx.stats, this.game.id, variant, roundTotal(r), r.retried !== true);
+    return { ...r, newBestRound: newBestRound && !first };
+  }
+
+  /** Scorecard of a round (sheet): "Loch 1 … 9 | Gesamt", "Ergebnis" per played hole; plus the round's end line. */
+  private roundLines(r: RoundData & { newBestRound?: boolean }): HTMLElement[] {
+    const R = t.round;
+    const holes = Array.from({ length: r.holes }, (_, i) => i);
+    const table = h(
+      'table',
+      { class: 'scorecard', 'data-over': 'scorecard' },
+      h('caption', {}, R.caption),
+      h('thead', {}, h('tr', {}, h('th', { scope: 'row' }, R.hole), ...holes.map((i) => h('th', { scope: 'col' }, String(i + 1))), h('th', { scope: 'col' }, R.total))),
+      h(
+        'tbody',
+        {},
+        h(
+          'tr',
+          {},
+          h('th', { scope: 'row' }, R.result),
+          ...holes.map((i) => {
+            const x = r.results[i];
+            return h('td', x ? { 'data-hole': String(i + 1) } : {}, x ? t.fmtSigned(x.score) : '');
+          }),
+          h('td', { class: 'sum' }, t.fmtSigned(roundTotal(r))),
+        ),
+      ),
+    );
+    const out: HTMLElement[] = [h('div', { class: 'scorecard-wrap' }, table)];
+    if (roundComplete(r)) {
+      out.push(h('p', { class: 'round-done', 'data-over': 'round-done' }, R.done(roundTotal(r))));
+      if (r.newBestRound) out.push(h('p', { 'data-over': 'round-record' }, R.newBest));
+    }
+    return out;
+  }
+
+  /** Primary button in a round: "Nächstes Loch (4 von 9)", or "Neue Runde" after the last hole. */
+  private roundNextLabel(r: RoundData): string {
+    return roundComplete(r) ? t.round.newRound : t.round.next(r.results.length + 1, r.holes);
   }
 
   private showStuck(): void {
@@ -1266,6 +1634,7 @@ export class GameScreen implements InputHost {
     if (!this.session.flags.counted && optionsKey(this.game, next) !== optionsKey(this.game, this.session.opts)) {
       this.session = GameSession.deal(this.game, this.session.seed, next, { restarted: this.session.flags.restarted });
       this.syncFaces();
+      this.hole = this.holeFor();
       this.ver++;
       this.stopSolver();
       this.saveNow();
@@ -1348,7 +1717,7 @@ export class GameScreen implements InputHost {
 
   private running(): boolean {
     const s = this.session?.state;
-    return !!s && s.started && !s.won && !document.hidden && !this.app.dialogs.anyOpen && !this.disposed;
+    return !!s && s.started && !s.won && !this.finished && !document.hidden && !this.app.dialogs.anyOpen && !this.disposed;
   }
 
   private tick(): void {
@@ -1385,7 +1754,8 @@ export class GameScreen implements InputHost {
   private saveNow(): void {
     if (this.disposed || !this.session) return;
     this.tick();
-    if (this.session.state.won) return;
+    // a won or finished ("Keine Züge mehr") game is never saved: the launcher must not offer it
+    if (this.session.state.won || this.finished) return;
     saveGame(this.app.ctx.kv, this.session);
   }
 
@@ -1419,16 +1789,24 @@ export class GameScreen implements InputHost {
     this.celebration = null;
     clearCelebration(this.board);
     this.clearHint();
+    this.clearSelection();
+    this.finished = false;
+    this.chainPill.clearPops();
     this.session = new GameSession(this.game, o, this.session.seed, s, undefined, { counted: s.started });
     this.syncFaces();
+    this.hole = this.holeFor();
     this.ver++;
     this.stopSolver();
     void this.board.render(s, { animate: false });
     this.updateUi();
+    this.syncChain(false);
     this.saveNow();
     return true;
   }
 }
+
+/** Quick games: the stock glows this long after the last change when only a draw is left (armNudge). */
+const NUDGE_MS = 1200;
 
 /** Cards a step moved, in the order of its move effects (a dealt row: column by column). */
 function movedCards(step: Step): CardId[] {

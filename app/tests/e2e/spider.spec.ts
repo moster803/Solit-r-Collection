@@ -84,7 +84,7 @@ test.describe('Spider', () => {
 
   test('launcher tile → play; deal Nr. 4.711: golden layout, 104 cards, big index on phones, five stock groups', async ({ page }) => {
     await page.goto('/?test=1#/');
-    await expect(page.locator('.tile')).toHaveCount(3);
+    await expect(page.locator('.tile')).toHaveCount(6);
     const tile = page.locator('.tile[data-game=spider]');
     await expect(tile.locator('h3')).toHaveText('Spider');
     await expect(tile.locator('.tile-art .card')).toHaveCount(9);

@@ -11,7 +11,7 @@
 import { rankOf, suitOf, type CardId } from '../engine/card';
 
 /** Same names as the feedback hook (src/app/feedback.ts). */
-export type FxName = 'pick' | 'place' | 'nope' | 'flip' | 'draw' | 'recycle' | 'foundation' | 'suitComplete' | 'deal' | 'win';
+export type FxName = 'pick' | 'place' | 'nope' | 'flip' | 'draw' | 'recycle' | 'foundation' | 'suitComplete' | 'chain' | 'deal' | 'win';
 /** Who caused it: the player, the deal, auto-complete / autoplay, or undo. */
 export type FxCause = 'player' | 'deal' | 'auto' | 'undo';
 
@@ -40,7 +40,10 @@ export function soundFor(e: FxName, cause: FxCause = 'player'): SoundCue | null 
     if (e === 'pick' || e === 'nope') return null;
     // auto-complete plays up to 52 notes in a row: a little softer than a single landing
     if (e === 'foundation' || e === 'suitComplete') return { recipe: e, gain: 0.75 };
+    if (e === 'chain') return { recipe: 'foundation', gain: 0.75 };
   }
+  // a chain link sings the foundation note of its place in the chain (chainHz)
+  if (e === 'chain') return { recipe: 'foundation', gain: 1 };
   return { recipe: e, gain: 1 };
 }
 
@@ -51,6 +54,7 @@ export const VIBRATION: Readonly<Partial<Record<FxName, readonly number[]>>> = {
   draw: [12],
   recycle: [12],
   foundation: [18],
+  chain: [14],
   nope: [10, 40, 10],
   suitComplete: [15, 30, 15, 30, 25],
   win: [30, 60, 30, 60, 80],
@@ -109,6 +113,15 @@ export function midiToHz(midi: number, cents = 0): number {
 export function foundationHz(card: CardId): number {
   const note = FOUNDATION_NOTES[rankOf(card) - 1] ?? FOUNDATION_NOTES[0] ?? 72;
   return midiToHz(note, SUIT_DETUNE_CENTS[suitOf(card)] ?? 0);
+}
+
+/**
+ * Pitch of the n-th card of a chain (TriPeaks, Golf, Pyramide): the n-th note of the foundation
+ * scale (C5 … E7), the 13th and later stay on the top note; no suit detune.
+ */
+export function chainHz(n: number): number {
+  const i = Math.min(Math.max(Number.isFinite(n) ? Math.floor(n) : 1, 1), 13) - 1;
+  return midiToHz(FOUNDATION_NOTES[i] ?? 72);
 }
 
 /**

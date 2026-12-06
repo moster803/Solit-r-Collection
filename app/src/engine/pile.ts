@@ -59,6 +59,24 @@ export interface PileSpec {
   suit?: Suit;
   /** German accessible name ("Stapel", "Ablage 1", "Spalte 3" …). */
   label: string;
+  /**
+   * No slot outline and no hit area of its own when empty (pyramid and peak positions: a pile
+   * that holds one card and is gone once it is played).
+   */
+  noSlot?: true;
+  /**
+   * Cards landing here from a non-stock pile are chain links (TriPeaks/Golf waste, Pyramide's
+   * "Abgeräumt"): feedback 'chain' with `RenderOptions.chain`, a pulse, no ripple, never the King
+   * sweep.
+   */
+  land?: 'chain';
+  /**
+   * Cards resting here are out of play (Pyramide's "Abgeräumt"): drawn dimmed once they have
+   * landed (`.card.spent`), so the pile never looks like a live card.
+   */
+  spent?: true;
+  /** A small word under the pile's slot that stays visible over its cards ("Abgeräumt"). */
+  caption?: string;
 }
 
 export interface LayoutSpec {
@@ -93,6 +111,20 @@ export interface LayoutSpec {
    * for the larger rank (`LayoutTuning.bigIndexCap`). For boards with many narrow columns.
    */
   bigIndex?: { below: number };
+  /**
+   * Piles overlap (pyramid rows, peaks): a hit goes to the topmost card under the point (highest
+   * z), not to the nearest slot centre.
+   */
+  overlapping?: true;
+  /**
+   * Fixed shapes on tall boards: free = H − rows·ch (≥ 0). Piles in `bottom` move down by
+   * gap = min(free, maxGap·ch) (default maxGap ∞, so they reach the bottom edge); then every pile
+   * moves down by (free − gap)·share (default share 0.5: the shape is centred in what is left).
+   * Hit rects follow.
+   */
+  slack?: { bottom?: readonly PileId[]; share?: number; maxGap?: number };
+  /** Centre of the chain pill ("Kette 5") in card units (mirrored with the layout). Absent = no pill. */
+  chainAt?: { col: number; row: number };
 }
 
 /** Lookup helper. */
@@ -102,7 +134,7 @@ export function pileSpec(layout: LayoutSpec, id: PileId): PileSpec | undefined {
 
 /**
  * Mirrors a layout horizontally (left-hand mode): stock goes to the other side.
- * Fan directions 'left'/'right' are swapped.
+ * Fan directions 'left'/'right' are swapped; `chainAt` (a centre) goes to cols − col.
  */
 export function mirrorLayout(layout: LayoutSpec): LayoutSpec {
   const piles: PileSpec[] = layout.piles.map((p) => ({
@@ -120,5 +152,7 @@ export function mirrorLayout(layout: LayoutSpec): LayoutSpec {
       if (m && at) m.at = at;
     });
   }
-  return { ...layout, piles };
+  const out: LayoutSpec = { ...layout, piles };
+  if (layout.chainAt) out.chainAt = { col: layout.cols - layout.chainAt.col, row: layout.chainAt.row };
+  return out;
 }

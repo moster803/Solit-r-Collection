@@ -3,7 +3,7 @@
 Strict TypeScript + Vite, no UI framework, zero runtime dependencies.
 Design docs: `../docs/analyse/architektur.md` (architecture) and `../docs/analyse/kritik-am-plan.md` (review).
 
-Status: **Phase 5: Spider** is the third game (two decks, 1/2/4 suits through a face table, finished runs leave by themselves as forced follow-ups, numbered deals, visible-state lookahead hints; `../docs/analyse/spider.md`). **Phase 4: FreeCell** is the second game (numbered deals, solver hints in a worker). Before that, **step 2 done**: engine, Klondike rules, persistence and migration (step 1), plus the app shell,
+Status: **Phase 6: Schnelle Spiele** adds TriPeaks, Golf and Pyramide (`../docs/analyse/schnelle-spiele.md`): one deck each, numbered deals 1…1 000 000, tap first (`ownTap`), blind visible-state hints, an exact end test (`isOver` → sheet "Keine Züge mehr" with the result), results instead of win rates (points / cards left), chain sound and "Kette n" pill, Golf rounds over 9 holes with a scorecard; the start page groups "Klassiker" and "Schnelle Spiele". **Phase 5: Spider** is the third game (two decks, 1/2/4 suits through a face table, finished runs leave by themselves as forced follow-ups, numbered deals, visible-state lookahead hints; `../docs/analyse/spider.md`). **Phase 4: FreeCell** is the second game (numbered deals, solver hints in a worker). Before that, **step 2 done**: engine, Klondike rules, persistence and migration (step 1), plus the app shell,
 board renderer, input, dialogs, settings, stats, PWA and E2E tests (step 2). Phase 1b part 1 (visual layer):
 theme system with "Kiefer" (dark) / "Salbei" (light), new card faces and back, self-hosted OFL fonts,
 card options (Beschriftung, Großdruck, 4 Farben), "Über & Lizenzen", new name and icon. Phase 1b part 2 (motion,
@@ -62,8 +62,22 @@ src/games/
                 the next reveal or finished run, face-down ids are opaque; `solve` never says "unsolvable"),
                 layout.ts (8 foundations + grouped stock above 10 columns; landscape stock left, foundations 2 × 4
                 right; `fanGroup`, `bigIndex`), shelf.ts (tile art, preview faces, progress in runs), index.ts
+  tripeaks/     (docs/analyse/schnelle-spiele.md §3) rules.ts (28 single-card positions `p0…p27` with a static
+                coverage table, deal, chain/peak/stock scoring, `isOver`, validateState), analysis.ts (`tapAction`,
+                `whyNot` stockEmpty, blind DFS `hintPlan` over face-up free cards, stops at the first reveal),
+                layout.ts (three peaks, `overlapping`, `noSlot`, `slack`, `chainAt`, `bigIndex`), options.ts
+                (Rundlauf), shelf.ts, index.ts
+  golf/         (§4) rules.ts (7 fanned columns, the three King rules, result = cards left / −stock), analysis.ts
+                (`whyNot` covered/kingStop/stockEmpty, DFS over column tops), layout.ts (portrait: talon under
+                the columns; landscape: a column on the right), options.ts (Auf einen König, Spielart, `holes`),
+                shelf.ts, index.ts
+  pyramid/      (§5) rules.ts (28 positions, stock/open/waste/out, pairs = 13, Kings alone, passes, exact `isOver`
+                by simulating the talon), analysis.ts (`tapAction` incl. 'select', `partners`, `whyNot`
+                covered/noPair, DFS over visible cards), layout.ts (talon under the thumb, "Abgeräumt" in the free
+                corner), options.ts (Durchgänge 1/3/unbegrenzt), shelf.ts, index.ts
 src/persist/    kv.ts (namespaced, corruption-safe), savegame.ts, schema.ts (migrations), migrations/001-legacy-klondike.ts
-src/stats/      per game + variant statistics (incl. 'legacy' bucket)
+src/stats/      per game + variant statistics (incl. 'legacy' bucket, results of quick games); round.ts (Golf rounds,
+                `round/<game>` in the Kv, DOM-free)
 src/settings/   typed settings with defaults
 src/app/        shell (DOM): app.ts (routes #/ and #/play/<id>, Back handling), context.ts (kv/settings/stats,
                 runs migrations), router.ts, game/game-screen.ts (one running game: HUD, thumb bar, timer,
@@ -155,9 +169,51 @@ Optional hooks (all generic, a game without them behaves like Klondike):
 | `knownUnsolvable(seed, o)` | Deals lost from the start (FreeCell #11982 with 4 cells): a later "unsolvable" proof then says "Diese Verteilung ist nicht lösbar" instead of "nimm ein paar Züge zurück" (also when a cached solve proved the dealt board), and the win sheet's "Nächstes Spiel (Nr. …)" skips them |
 | `tapAction` | If a game has it, it decides alone: `null` means "refuse" (shake + `whyNot` toast), never "any legal move". Without it the shell plays the best-scoring legal move. Either way, a tap on the run of the hint move just shown (until the board changes) plays that hint |
 | `autoMove(s, o, 'always')` | May be stricter than asked: FreeCell plays only safe cards for "Immer" (nothing comes back from its foundations, and the solver's plans autoplay only safe cards; hints broke otherwise). Auto-complete uses `autoCompleteStep` |
+| `ownTap: true` | Quick games (TriPeaks, Golf, Pyramide): the game's `tapAction` decides in BOTH "Antippen" settings (select-then-target does not apply). Flow (`app/game/tap-flow.ts` `ownTapDecision`, unit-tested): a selection → the same card deselects, a `canDrop` target plays the pair, anything else clears it and counts as a fresh tap; empty piles and foundations do nothing; a face-up card that `canPickUp` refuses shakes with its `whyNot` toast ('covered'); a tap on the shown hint's card OR on the top card of its target pile plays the hint; then `tapAction` |
+| `tapAction` → `'select'` | (`TapResult = Move \| null \| 'select'`) mark this card `.selected` and every pile `canDrop` accepts `.target` (Pyramide with two or more partners); the next tap on a target plays `{ t: 'move', from: sel, to }`. `GameSession.tapResult` passes it on; `GameSession.tapAction` (old callers) reads it as null |
+| `whyNot` codes `covered`, `kingStop`, `noPair`, `stockEmpty` | Toasts "Diese Karte ist noch bedeckt – …", "Auf einen König passt hier nichts – …", "Keine freie Karte ergibt mit dieser zusammen 13.", "Der Stapel ist leer.". A refused stock tap with any code other than `dealBlocked` toasts without a shake |
+| `isOver(s, o)` | Exact end test after every play / redo (cheap). True → the game is FINISHED: no moves, undo, redo or hints, not `inProgress`, never saved again and its save cleared (the launcher never offers it), the result recorded (`recordFinished`, streak 0), a round gets its hole; after the flights + `MOTION.overDelay` (800 ms, so the card that ended it is seen) the sheet "Keine Züge mehr" (`data-dialog="over"`: deal line, result, "n von N Karten abgeräumt" for points games, "Neuer Rekord!" / "Wiederholung …", scorecard; buttons "Neues Spiel" (round: "Nächstes Loch (n von 9)" / "Neue Runde"), "Partie neu starten" (in a round it retries the hole: `removeLastHole` takes its result off the card first; left out once the round is complete; the menu's "Partie neu starten" after the end, e.g. after "Ansehen", does the same), "Alle Spiele", "Ansehen"). Reset by a new deal and `debugLoadState`. Games without it keep the heuristic `isStuck` sheet. Never "verloren" |
+| `result: 'points' \| 'left'` | What the score means (TriPeaks/Pyramide points, higher is better; Golf cards left, lower is better). Won and finished games record it (`results`, `resultSum`, `bestResult`); the HUD says "Rest" instead of "Punkte" for 'left'; the win sheet puts the result right under the deal line as its hero (`p.result`, "Alles abgeräumt – Ergebnis −3") and never says "Neue Bestzeit!" / fewest moves; "Neuer Rekord!" only when the result beats the best of every variant (`beatsBest` against `totals`, so never on the first result, never for a restarted deal); Golf stores no points `bestScore`; Statistik shows "Bestes Ergebnis", "Ø Ergebnis"; the tile shows exactly one extra: "Rekord 1.240 Punkte" / "Bestes Ergebnis −2", else "Beste Runde", else a streak, never a best time. The HUD's fit ladder hides the move counter (`.hud.lean`) before the words "Zeit" / "Punkte" Mirror it in `GameShelf.result` |
+| `chain(s, o)` | Chain length after a move: passed as `RenderOptions.chain` (pitch of the 'chain' sound, `chainHz(n)` = the n-th foundation note) and shown as the pill "Kette n" (from 2) at `LayoutSpec.chainAt` (`.chain-pill`, pops over `MOTION.chainPop`, fades when the chain resets). Points games also get a "+n" score pop where the card landed (`.score-pop`, normal motion only) |
+| `holes(o)` | Holes of a round (Golf "Runde über 9 Löcher": 9). A finished hole (win or over) goes into the round record `round/<game>` (`stats/round.ts`, not the save); a complete round counts (`recordRound`: "Runden", "Beste Runde"); the HUD tag reads "Loch 3/9" (no deal number; " · <variant>" for a non-default one); a hole that was a restarted deal marks the round `retried` (it counts, but never as "Beste Runde"); the sheets show the scorecard (`table.scorecard`). An abandoned hole adds nothing (the same hole is dealt again). In a round the win sheet offers no "Nächstes Spiel (Nr. …)": its primary button deals the next hole |
 
 Layout and launcher extras:
 
+- Quick-game layout fields (`engine/pile.ts`): `PileSpec.noSlot` (a position that holds one card: no outline, never hit
+  when empty), `PileSpec.land: 'chain'` (a card landing there from a non-stock pile sounds 'chain' with
+  `RenderOptions.chain`, once per render, and pulses: no ripple, never the King sweep), `LayoutSpec.overlapping`
+  (`hitTest` takes the topmost card, highest z, under the point), `LayoutSpec.slack` (fixed shapes on tall boards:
+  free = H − rows·ch; the `bottom` piles sink by min(free, maxGap·ch), then all piles move by (free − gap)·share;
+  `slackOffsets`) and `LayoutSpec.chainAt` (the pill's centre; `mirrorLayout` mirrors it to cols − col;
+  `BoardLayout.chainAt` in px). Boards with more than 19 piles get `zStrideFor(n)` = ⌊3800 / n⌋ instead of 200
+  (`BoardLayout.zStride`), so resting cards stay below the flights (FLY_Z 4000); the count badge uses the stride.
+  In `overlapping` layouts a top card that another pile's top card lies on gets `.covered` (`coveredCards`): its
+  centre art is hidden, so only the index shows between the covering cards (pyramid, peaks); the mini board draws no
+  centre pip for it either — but only while less than half of its centre box (`CENTRE_BOX`) shows: a card with one of
+  its two covering cards gone keeps its art. Free cards keep their full face, which also tells the player which cards
+  play. With no card under the point, an overlapping layout's hit test takes the nearest top card within `HIT_SLOP`
+  (0.2 card widths). `PileSpec.spent` (Pyramide's "Abgeräumt": `.card.spent`, a table tint over the face once landed)
+  and `PileSpec.caption` (a word under the slot that stays visible over the cards, `.slot-cap`).
+- "Draw now" (games with `isOver`, `GameScreen.armNudge`): when the visible board has no move but the stock, the
+  stock's top card (or its slot) glows (`.nudge`) after the board has rested 1.2 s; normal motion pulses the glow's
+  opacity, reduced/off keep it steady; `audit()` ignores that CSS animation. A tap on a TriPeaks/Golf waste card does
+  nothing (`ownTapDecision`).
+- Chain pill and score pop (`app/game/chain-pill.ts`, `.chain-pill` / `.score-pop` in board.css): "Kette n" at
+  `BoardLayout.chainAt` from a chain of 2 (`GameModule.chain`), popping when the link has landed; a chain of 3 or more that a draw ended stays 600 ms with a small emphasis before it
+  fades; "+n" rises from the waste where the card landed, or where the card was for a removal onto a foundation
+  (Pyramide; points games, normal motion only). Both sit outside the card layer (no `audit()` impact).
+- The deal schedules cards that start on a 'waste' pile (TriPeaks/Golf's first waste card, Pyramide's open card) after
+  the tableau. A pair (two move effects from two piles onto one, `ownTap` games) flies its second card
+  `MOTION.pairStagger` (50 ms) later.
+- Launcher sections: `GameEntry.group` ('classic' | 'quick', absent = classic). With quick games the start page shows
+  "Klassiker" (heading id `games-h` kept) and "Schnelle Spiele" ("Kurze Runden für zwischendurch.") as two grids
+  (`section.games[data-group]`); without them the single "Spiele" section stays as it was. `ShelfCard.bare`: a tile
+  art card that never shows its centre art (covered diagonally) drops `.ctr`. `GameShelf.progressUnit: 'cleared'` with
+  `tableauCards` → "12 von 28 Karten abgeräumt" on the "Weiterspielen" card (`MiniBoard.tableauCards`).
+- Stats (schema v1, additive): `VariantStats.results / resultSum / bestResult / rounds / bestRound` (0 / null in old
+  data, `normalizeVariant` repairs them), `recordFinished`, `recordWin(…, { result })` (`WinRecords.newBestResult` only
+  then), `recordRound`, `totals(…, lowerIsBetter)`. Klondike, FreeCell and Spider never touch them.
+- Settings: with quick games installed, "Antippen" gets a note and the autoplay note one more sentence.
 - Slots get `data-kind` (pile kind) and `data-hint` (`emptyHint`). `emptyHint: 'cell'` draws a recessed free-cell
   well with a tray glyph; `'suit'` with `PileSpec.suit` draws the faint suit symbol of a fixed-suit foundation
   (board.css). Slots of piles that a new option removes are taken off the board.

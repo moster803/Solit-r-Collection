@@ -19,6 +19,10 @@ export interface TileStats {
   bestTimeMs: number | null;
   /** Current winning streak (the best of the variants). */
   streak: number;
+  /** Result games only (GameShelf.result): the best result over all variants, or null. */
+  bestResult?: number | null;
+  /** Result games only: the lowest round total (Golf), or null. */
+  bestRound?: number | null;
 }
 
 /**
@@ -27,11 +31,48 @@ export interface TileStats {
  * as "not won": without `running` the very first game would show "0 % gewonnen" while it
  * is still being played.
  */
-export function tileStats(data: StatsData, gameId: string, running = false): TileStats {
-  const t = totals(data, gameId);
+export function tileStats(data: StatsData, gameId: string, running = false, result?: GameShelf['result']): TileStats {
+  const t = totals(data, gameId, result === 'left');
   const played = Math.max(0, t.played - (running ? 1 : 0));
   const won = Math.min(t.won, played);
-  return { played, won, ratePct: played ? Math.round((100 * won) / played) : null, bestTimeMs: t.bestTimeMs, streak: t.streak };
+  return {
+    played,
+    won,
+    ratePct: played ? Math.round((100 * won) / played) : null,
+    bestTimeMs: t.bestTimeMs,
+    streak: t.streak,
+    ...(result ? { bestResult: t.bestResult, bestRound: t.bestRound } : {}),
+  };
+}
+
+/**
+ * The small lines under a tile's win rate. Other games: the best time and a streak of 2 or more
+ * (at most two). Result games (GameShelf.result) are played for their result, and their tiles are
+ * narrow (two per row on a phone): exactly one line, the first of "Rekord 1.240 Punkte" /
+ * "Bestes Ergebnis −2", "Beste Runde 21", a streak of 2 or more; never a best time (review D1).
+ */
+export function tileExtras(st: TileStats, result?: GameShelf['result']): string[] {
+  const L = t.launcher;
+  const out: string[] = [];
+  if (result) {
+    if (st.bestResult != null) out.push(result === 'left' ? L.bestLeft(st.bestResult) : L.bestPoints(st.bestResult));
+    else if (st.bestRound != null) out.push(L.bestRound(st.bestRound));
+    else if (st.streak >= 2) out.push(L.streak(st.streak));
+    return out;
+  }
+  if (st.bestTimeMs !== null) out.push(L.bestTime(st.bestTimeMs));
+  if (st.streak >= 2) out.push(L.streak(st.streak));
+  return out.slice(0, 2);
+}
+
+/** Launcher sections (GameEntry.group, absent = 'classic'), in registry order; empty groups are left out. */
+export function launcherSections(entries: readonly GameEntry[]): { group: 'classic' | 'quick'; entries: GameEntry[] }[] {
+  const classic = entries.filter((e) => (e.group ?? 'classic') === 'classic');
+  const quick = entries.filter((e) => e.group === 'quick');
+  return [
+    ...(classic.length ? [{ group: 'classic' as const, entries: classic }] : []),
+    ...(quick.length ? [{ group: 'quick' as const, entries: quick }] : []),
+  ];
 }
 
 /**
@@ -93,18 +134,27 @@ export function pickContinue(entries: readonly GameEntry[], peek: (id: string) =
 export interface HeroProgress {
   /** Whole percent for the meter. */
   pct: number;
-  /** "26 von 52 Karten abgelegt" / "3 von 8 Folgen fertig". */
+  /** "26 von 52 Karten abgelegt" / "3 von 8 Folgen fertig" / "12 von 28 Karten abgeräumt". */
   text: string;
 }
 
 /**
  * Progress line of the "Weiterspielen" card from the preview's counts: cards on the foundations
- * of all cards on the board (default), or finished 13-card runs of nCards / 13
- * (`GameShelf.progressUnit` 'run', Spider). Null when the board is empty.
+ * of all cards on the board (default), finished 13-card runs of nCards / 13
+ * (`GameShelf.progressUnit` 'run', Spider), or cards cleared from the tableau of the
+ * `tableauCards` dealt there ('cleared': TriPeaks, Golf, Pyramide). Null when the board is empty.
  */
-export function heroProgress(shelf: Pick<GameShelf, 'nCards' | 'progressUnit'>, m: { foundationCards: number; totalCards: number }): HeroProgress | null {
+export function heroProgress(
+  shelf: Pick<GameShelf, 'nCards' | 'progressUnit' | 'tableauCards'>,
+  m: { foundationCards: number; totalCards: number; tableauCards?: number },
+): HeroProgress | null {
   if (m.totalCards <= 0) return null;
   const L = t.launcher;
+  if (shelf.progressUnit === 'cleared' && shelf.tableauCards && m.tableauCards !== undefined) {
+    const total = shelf.tableauCards;
+    const done = Math.max(0, Math.min(total, total - m.tableauCards));
+    return { pct: Math.round((100 * done) / total), text: L.progressCleared(done, total) };
+  }
   if (shelf.progressUnit === 'run') {
     const total = Math.floor(shelf.nCards / 13);
     const done = Math.min(total, Math.floor(m.foundationCards / 13));

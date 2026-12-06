@@ -5,7 +5,9 @@
  *               game, variant, time, moves, foundation progress; one tap continues
  *   ask         once: "Töne einschalten?" (design.md §3, sound is off by default)
  *   Spiele      one tile per registry entry: real card art, description, win rate of the
- *               finished games, games played, best time, streak. One clear action per state:
+ *               finished games, games played, best time, streak (result games: best result,
+ *               best round). Two sections by `GameEntry.group` once there are quick games:
+ *               "Klassiker" and "Schnelle Spiele". One clear action per state:
  *               nothing running → "Spielen"; running (shown in the hero) → only "Neues Spiel",
  *               a tap on the tile continues; running but not in the hero → "Weiterspielen" + "Neues Spiel"
  *   footer      offline note, beta note, version
@@ -23,7 +25,7 @@ import { peekSavedGame } from '../../persist/savegame';
 import { ICONS, h, svg } from '../dom';
 import { t } from '../i18n';
 import { APP_VERSION, BUILD_ID, IS_BETA } from '../context';
-import { boardFits, heroProgress, isResumable, pickContinue, tileStats, type ContinueInfo } from './launcher-model';
+import { boardFits, heroProgress, isResumable, launcherSections, pickContinue, tileExtras, tileStats, type ContinueInfo } from './launcher-model';
 import { toast } from './toast';
 import type { App } from '../app';
 
@@ -163,8 +165,9 @@ function buildArt(entry: GameEntry, labels: readonly string[]): HTMLElement {
     // a face-down card never shows its front: no markup to clone
     else el.querySelector('.front')?.replaceChildren();
     // A card fanned under another one in the same column shows only its index band: its
-    // centre picture (court art = many <use> clones) is never visible, so skip it entirely.
-    const covered = entry.shelf.art.some((b) => b !== a && Math.abs(b.x - a.x) < 0.01 && b.y > a.y && !b.rot && !a.rot);
+    // centre picture (court art = many <use> clones) is never visible, so skip it entirely
+    // (also for cards the shelf marks `bare`: covered diagonally, e.g. a pyramid's upper rows).
+    const covered = !!a.bare || entry.shelf.art.some((b) => b !== a && Math.abs(b.x - a.x) < 0.01 && b.y > a.y && !b.rot && !a.rot);
     if (covered) el.querySelector('.ctr')?.remove();
     // Tile art cards are small (never `.lg`), so only the `c1` picture is ever shown: drop the
     // hidden big-card group, whose <use> clones cost layout time on every launcher render.
@@ -197,7 +200,7 @@ function tileStatsEl(entry: GameEntry, st: ReturnType<typeof tileStats>, running
   if (st.ratePct === null) {
     return h('div', { class: 'tile-stats empty', 'data-played': '0' }, h('span', { class: 'none' }, running ? L.firstRunning : L.notPlayed));
   }
-  const extra = [st.bestTimeMs !== null ? L.bestTime(st.bestTimeMs) : null, st.streak >= 2 ? L.streak(st.streak) : null].filter((x): x is string => !!x);
+  const extra = tileExtras(st, entry.shelf.result);
   return h(
     'div',
     { class: 'tile-stats', 'data-played': String(st.played), 'data-rate': String(st.ratePct), 'aria-label': L.statsLabel(entry.title, st.ratePct, st.played, extra), role: 'img' },
@@ -214,7 +217,7 @@ function tileStatsEl(entry: GameEntry, st: ReturnType<typeof tileStats>, running
 function tile(app: App, entry: GameEntry, labels: readonly string[], inHero: boolean): HTMLElement {
   const L = t.launcher;
   const running = isResumable(peekSavedGame(app.ctx.kv, entry.id));
-  const st = tileStats(app.ctx.stats, entry.id, running);
+  const st = tileStats(app.ctx.stats, entry.id, running, entry.shelf.result);
   const newBtn = h(
     'button',
     {
@@ -281,15 +284,25 @@ export function renderLauncher(app: App): HTMLElement {
   const labels = rankLabels(app.ctx.settings.global.cardLabels);
   const cont = pickContinue(GAMES, (id) => peekSavedGame(app.ctx.kv, id));
   const focusGame = cont?.entry.id ?? GAMES[0]?.id ?? 'klondike';
-  const tiles = h('div', { class: 'tiles' });
-  for (const g of GAMES) tiles.append(tile(app, g, labels, cont?.entry.id === g.id));
+  const sections = launcherSections(GAMES);
+  // one group only (no quick games installed): the plain "Spiele" section as before
+  const grouped = sections.length > 1;
+  const games = sections.map((sec, i) => {
+    const tiles = h('div', { class: 'tiles' });
+    for (const g of sec.entries) tiles.append(tile(app, g, labels, cont?.entry.id === g.id));
+    // the first section keeps the id `games-h` (links, tests)
+    const hid = i === 0 ? 'games-h' : `games-h-${sec.group}`;
+    const title = !grouped ? L.games : sec.group === 'quick' ? L.groupQuick : L.groupClassic;
+    const note = grouped && sec.group === 'quick' ? h('p', { class: 'group-note' }, L.groupQuickNote) : null;
+    return h('section', { class: 'games', 'aria-labelledby': hid, ...(grouped ? { 'data-group': sec.group } : {}) }, h('h2', { id: hid, class: 'eyebrow' }, title), note, tiles);
+  });
   const inner = h(
     'div',
     { class: 'inner' + (cont ? ' has-hero' : '') },
     header(app, focusGame),
     cont ? hero(app, cont) : null,
     soundAsk(app),
-    h('section', { class: 'games', 'aria-labelledby': 'games-h' }, h('h2', { id: 'games-h', class: 'eyebrow' }, L.games), tiles),
+    ...games,
     h(
       'footer',
       {},

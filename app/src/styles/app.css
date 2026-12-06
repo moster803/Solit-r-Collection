@@ -157,6 +157,16 @@ dialog,
 .hud.tight .sp {
   display: none;
 }
+/* quick games (GameModule.result): moves mean little in chain games, so their counter goes first
+   (screen readers keep it) */
+.hud.lean > .mv {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
 /* still too narrow: the counters without their words (screen readers keep them) */
 .hud.bare {
   gap: 0.55rem;
@@ -717,6 +727,13 @@ dialog.sheet:not(.center) .panel::before,
 .win-panel .big {
   font-size: 1.05rem;
 }
+/* quick games: the result is the hero line under the deal, as on the over sheet (review D3) */
+.win-panel .result {
+  margin: 0.1rem 0 0.2rem;
+  font: 600 1.45rem/1.25 var(--font-head);
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--accent);
+}
 .win-panel .deal {
   margin: -0.4rem 0 0.4rem;
   color: var(--muted);
@@ -839,4 +856,68 @@ body:has(.board .auto:not([hidden])) .toasts {
 /* Statistics with more than one game: the game switch sits above the variant tabs, apart from them */
 .seg[data-setting='stats-game'] {
   margin-bottom: 0.7rem;
+}
+/* three games per row (Klassiker over Schnelle Spiele); a label that does not fit still wraps */
+.panel .seg[data-setting='stats-game'] button {
+  flex-basis: 30%;
+}
+
+/* ---------------------------------------------------------------- over sheet, scorecard (quick games) */
+.over-panel {
+  text-align: center;
+}
+.over-panel h2 {
+  font-size: 1.7rem;
+  font-variation-settings: 'opsz' 72;
+}
+.over-panel .deal {
+  margin: -0.4rem 0 0.4rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.over-panel .result {
+  font: 600 1.45rem/1.25 var(--font-head);
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--accent);
+}
+.scorecard-wrap {
+  margin: 0.6rem 0 0.3rem;
+  overflow-x: auto;
+}
+.scorecard {
+  width: 100%;
+  border-collapse: collapse;
+  /* nine holes, "Ergebnis" and "Gesamt" in one row on a 360 px phone */
+  font-size: min(0.8rem, 3.2vw);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.scorecard caption {
+  caption-side: top;
+  padding-bottom: 0.3rem;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+.scorecard th,
+.scorecard td {
+  min-width: 1.6em;
+  padding: 0.3em 0.12em;
+  border: 1px solid var(--surface-line);
+  text-align: center;
+}
+.scorecard thead th {
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--surface-2);
+}
+.scorecard tbody th {
+  font-weight: 600;
+  text-align: left;
+  padding-inline: 0.3em;
+}
+.scorecard .sum {
+  font-weight: 700;
+  color: var(--accent);
+}
+.round-done {
+  font-weight: 600;
 }

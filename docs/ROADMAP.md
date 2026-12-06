@@ -25,8 +25,8 @@ Die ausführlichen Analysen, auf denen dieser Plan beruht, liegen in [`docs/anal
 | 2 | Komfort, Feinschliff von Bedienung und Optik, Umstieg auf die Hauptadresse | Teil 1 live unter /next/ (Töne, Vibration, neue Startseite, App-Symbol); Umstieg erst nach Test auf dem Handy |
 | 3 | Lösbare Spiele, Tagesaufgabe, Punkte-Modi, Statistik, weitere Designs | offen |
 | 4 | FreeCell | live unter /next/ (klassische Spielnummern 1–1.000.000 mit "Spiel wählen", 4/3/2 freie Zellen, Mehrfachzüge, Tipps vom Löser im Hintergrund, "nicht lösbar"-Hinweis); Test auf dem Handy steht aus |
-| 5 | Spider (1, 2 oder 4 Farben) | fertig auf dem Branch (Spielnummern 1–1.000.000, 1/2/4 Farben, fertige Folgen wandern von selbst auf die Ablage, Austeilen Spalte für Spalte, Hinweise wenn Austeilen oder ein gemischter Lauf nicht geht, Tipps ohne Blick auf verdeckte Karten, große Kartenecken auf schmalen Handys, optional Punkte); Test auf dem Handy steht aus |
-| 6 | Schnelle Spiele: TriPeaks, Golf, Pyramide | offen |
+| 5 | Spider (1, 2 oder 4 Farben) | live unter /next/ (Spielnummern 1–1.000.000, 1/2/4 Farben, fertige Folgen wandern von selbst auf die Ablage, Austeilen Spalte für Spalte, Hinweise wenn Austeilen oder ein gemischter Lauf nicht geht, Tipps ohne Blick auf verdeckte Karten, große Kartenecken auf schmalen Handys, optional Punkte); Test auf dem Handy steht aus |
+| 6 | Schnelle Spiele: TriPeaks, Golf, Pyramide | fertig auf dem Branch (Spielnummern 1–1.000.000, ein Tippen spielt die Karte, Ketten mit Anzeige "Kette n" und Punkten, Paare zu 13 in der Pyramide mit Auswahl bei zwei Partnern, Tipps ohne Blick auf verdeckte Karten, genaues Spielende mit "Keine Züge mehr", Ergebnisse und Bestwerte in der Statistik, Rundlauf König–Ass als Standard, klassische Regeln wählbar, Golf auf Wunsch als Runde über 9 Löcher mit Wertungskarte, Startseite mit den Bereichen "Klassiker" und "Schnelle Spiele"); Test auf dem Handy steht aus |
 | 7 | Weitere Spiele, Erfolge, Bedienung mit Screenreader und Tastatur | offen |
 
 ---

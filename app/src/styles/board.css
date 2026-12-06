@@ -163,6 +163,11 @@
 .card.deep.win::before {
   opacity: 1; /* the win rosette spreads every card out */
 }
+/* A card under overlapping cards (pyramid, peaks): its centre art would peek through the gaps
+   between the covering cards as thin slivers, so only the index shows (BoardView). */
+.card.covered:not(.win) .ctr {
+  visibility: hidden;
+}
 /* Flip = scaleX on .cin plus a face swap at the midpoint (BoardView), no 3D: cheaper and
    no backface glitches in Samsung Internet. The hidden face only has opacity 0, so the
    flip can cross over by animating opacity. */
@@ -368,6 +373,55 @@
   box-shadow: inset 0 0 0 2px var(--nope);
   pointer-events: none;
 }
+/* "Draw now" (GameScreen.armNudge, quick games): nothing on the board plays, so the stock's top
+   card (or its empty slot, when only a turn-over is left) glows softly. Only the glow's opacity
+   pulses (never the box-shadow itself); reduced motion / off: a steady glow. */
+.card.nudge .back::after,
+.slot.nudge::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    0 0 0 2.5px var(--hint),
+    0 0 14px 2px color-mix(in srgb, var(--hint) 55%, transparent);
+  pointer-events: none;
+  opacity: 0.85;
+}
+:root[data-motion='normal'] .card.nudge .back::after,
+:root[data-motion='normal'] .slot.nudge::after {
+  animation: nudge-glow 1.4s ease-in-out infinite alternate;
+}
+@keyframes nudge-glow {
+  from {
+    opacity: 0.15;
+  }
+  to {
+    opacity: 0.9;
+  }
+}
+/* PileSpec.spent (Pyramide's "Abgeräumt"): cards out of play recede into the table once they have
+   landed (a tint of the table edge colour over the face), so the pile never reads as a live card. */
+.card.spent:not(.flying):not(.win) .front::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--table-e) 46%, transparent);
+  pointer-events: none;
+}
+/* PileSpec.caption: a small word under the slot, visible over the pile's cards ("Abgeräumt") */
+.slot .slot-cap {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  margin-top: calc(var(--cw) * 0.06);
+  transform: translateX(-50%);
+  font: 600 max(10px, calc(var(--cw) * 0.2)) / 1.2 var(--font-ui);
+  letter-spacing: 0.02em;
+  color: var(--table-muted);
+  white-space: nowrap;
+}
 /* the selected run also looks lifted (its own hue + the lifted shadow), targets do not */
 .card.selected::after {
   opacity: 0.6;
@@ -543,4 +597,38 @@
   .slot.hint {
     outline: 3px solid Highlight;
   }
+}
+
+/* Quick games (docs/analyse/schnelle-spiele.md §11.2): the chain pill "Kette 5" at the layout's
+   `chainAt` (GameScreen/ChainPill) and the "+50" score pop. Decorations only: no pointer events,
+   sized with the cards (--cw), so large print and tablets scale them too. */
+.chain-pill,
+.score-pop {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.chain-pill[hidden] {
+  display: none;
+}
+.chain-pill > span {
+  display: block;
+  padding: 0.18em 0.62em 0.22em;
+  border-radius: 99px;
+  font: 750 max(11px, calc(var(--cw) * 0.32)) / 1.1 var(--font-ui);
+  color: var(--on-accent);
+  background: var(--table-accent);
+  box-shadow:
+    0 0 0 1.5px color-mix(in srgb, var(--face) 70%, transparent),
+    0 2px 6px rgba(var(--shadow-rgb), 0.35);
+}
+.score-pop {
+  font: 800 clamp(14px, calc(var(--cw) * 0.42), 30px) / 1 var(--font-ui);
+  color: var(--table-text);
+  text-shadow:
+    0 1px 2px rgba(var(--shadow-rgb), 0.55),
+    0 0 1px rgba(var(--shadow-rgb), 0.6);
 }

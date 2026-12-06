@@ -23,15 +23,17 @@ import { RANK_LABELS_DE, cardName, faceOf, isRed, rankOf, suitOf, type CardId, t
 import type { LayoutSpec, Orientation } from '../engine/pile';
 import type { GameState, PileId } from '../engine/state';
 import { faceMarkup } from './card-art';
-import { buriedCards, chooseOrientation, computeLayout, landingRect, type BoardLayout, type CardPos, type LayoutTuning, type Rect, type Viewport } from './layout-engine';
+import { buriedCards, chooseOrientation, coveredCards, computeLayout, landingRect, spentCards, type BoardLayout, type CardPos, type LayoutTuning, type Rect, type Viewport } from './layout-engine';
 import { EASE, MOTION, approach, liftScaleAt, tiltDecay, tiltFor, type MotionLevel } from './motion';
 
-export type FxEvent = 'pick' | 'place' | 'nope' | 'flip' | 'draw' | 'recycle' | 'foundation' | 'suitComplete';
+export type FxEvent = 'pick' | 'place' | 'nope' | 'flip' | 'draw' | 'recycle' | 'foundation' | 'suitComplete' | 'chain';
 /**
  * What a card's arrival sounds like (by the piles it left and reached). 'complete' = the top card
- * of a collected run (RenderOptions.collect): only the suit-complete sound.
+ * of a collected run (RenderOptions.collect): only the suit-complete sound. 'chain' = a card
+ * reaching a `land: 'chain'` pile from a non-stock pile (TriPeaks/Golf waste, Pyramide's
+ * "Abgeräumt"): the rising chain note, never the King sweep.
  */
-type LandFx = 'place' | 'draw' | 'recycle' | 'foundation' | 'complete';
+export type LandFx = 'place' | 'draw' | 'recycle' | 'foundation' | 'complete' | 'chain';
 export type FxContext = 'player' | 'deal' | 'auto' | 'undo';
 
 export interface RenderOptions {
@@ -70,14 +72,21 @@ export interface RenderOptions {
    * ripple, king sweep) and one 'suitComplete'; the other arrivals are silent.
    */
   collect?: PileId[];
+  /**
+   * Chain length after this move (GameModule.chain): a card landing on a `land: 'chain'` pile from
+   * a non-stock pile sounds 'chain' with it as the count (the pitch), once per render, and gets a
+   * pulse (no ripple, no King sweep).
+   */
+  chain?: number;
 }
 
 /**
- * Layers inside the board (its own stacking context). Resting cards use pile order × 200 +
- * index + 1 (layout-engine), so up to 19 piles (Spider: 19) stay below FLY_Z; flights stay
- * below DRAG_Z (max FLY_Z + 3 999; a collected card leaving its column: FLY_Z + COLLECT_Z +
- * index). The win rosette uses 4000+ (no flights then), the
- * auto-complete button 9000 and the celebration canvas 9100 (board.css).
+ * Layers inside the board (its own stacking context). Resting cards use pile order × zStride +
+ * index + 1 (layout-engine `zStrideFor`: 200 up to 19 piles, ⌊3800 / piles⌋ beyond, e.g. 126 for
+ * Pyramide's 30+ piles), so every resting z stays below 3 800 < FLY_Z; flights stay below DRAG_Z
+ * (max FLY_Z + 3 999; a collected card leaving its column: FLY_Z + COLLECT_Z + index). The win
+ * rosette uses 4000+ (no flights then), the auto-complete button 9000 and the celebration canvas
+ * 9100 (board.css).
  */
 const FLY_Z = 4000;
 /** Above FLY_Z: a collected card once it leaves its column (above any resting z, < 3800). */
@@ -107,6 +116,8 @@ interface Flight {
   /** Sound/haptics event due when this card lands (carried over when a new render retargets it). */
   fx?: LandFx;
   ctx?: FxContext;
+  /** With fx 'chain': the chain length it sounds. */
+  chain?: number;
 }
 
 interface DragState {
@@ -179,18 +190,25 @@ export function slotGlyph(hint: 'cell' | 'suit', suit?: number): string {
   return suit === undefined ? '' : suitGhost(suit);
 }
 
-/** The sound/haptic events of an arrival (a king on a foundation also completes its suit). */
+/** The sound/haptic events of an arrival (a king on a foundation also completes its suit; a chain link never does). */
 function landEvents(fx: LandFx, c: CardId): FxEvent[] {
   if (fx === 'complete') return ['suitComplete'];
   return fx === 'foundation' && rankOf(c) === 13 ? ['foundation', 'suitComplete'] : [fx];
 }
 
-/** The sound of a card arriving: on a foundation, coming off / going back to the stock, else a plain place. */
-function landFx(fromKind: string | undefined, toKind: string | undefined): LandFx {
+/**
+ * The sound of a card arriving: a chain link (onto a `land: 'chain'` pile, not from the stock), on
+ * a foundation, coming off / going back to the stock, else a plain place. A card moving between
+ * two talon piles (Pyramide's draw: the open card onto the waste while the next one opens) is
+ * part of the draw: it sounds 'draw' too, so the two landings merge into one sound and one buzz.
+ */
+export function landFx(fromKind: string | undefined, toKind: string | undefined, toLand?: 'chain'): LandFx {
+  if (toLand === 'chain' && fromKind !== 'stock' && toKind !== 'stock') return 'chain';
   if (toKind === 'foundation') return 'foundation';
   // cards going back onto the stock: the waste turned over (or an undone draw)
   if (toKind === 'stock') return 'recycle';
   if (fromKind === 'stock') return 'draw';
+  if (fromKind === 'waste' && toKind === 'waste') return 'draw';
   return 'place';
 }
 
@@ -211,7 +229,7 @@ export class BoardView {
    * suitComplete), flips in place, invalid moves. Fired for every motion level, at the
    * moment the card visibly arrives; each event at most once per render.
    */
-  onFx: ((e: FxEvent, c: CardId | null, ctx: FxContext) => void) | null = null;
+  onFx: ((e: FxEvent, c: CardId | null, ctx: FxContext, count?: number) => void) | null = null;
 
   private cards: HTMLElement[] = [];
   private inners: HTMLElement[] = [];
@@ -228,6 +246,10 @@ export class BoardView {
   private frontBuilt: boolean[] = [];
   /** Cards that currently carry the `deep` class (no resting shadow, see buriedCards). */
   private deep = new Set<CardId>();
+  /** Cards that currently carry the `covered` class (no centre art, see coveredCards). */
+  private covered = new Set<CardId>();
+  /** Cards that currently carry the `spent` class (on a `PileSpec.spent` pile, drawn dimmed). */
+  private spent = new Set<CardId>();
   private dirty: boolean[] = [];
   private flights: (Flight | null)[] = [];
   private flips: Animation[][] = [];
@@ -360,8 +382,9 @@ export class BoardView {
       const topCard = state.piles[id]?.at(-1);
       b.hidden = n === 0 || !top || topCard === undefined;
       if (b.hidden || !top || topCard === undefined) continue;
-      // above its own pile's cards (z = pile order × 200 + index), below later piles, flights and drags
-      const z = String(Math.floor((L.cards[topCard]?.z ?? 0) / 200) * 200 + 199);
+      // above its own pile's cards (z = pile order × zStride + index), below later piles, flights and drags
+      const zs = L.zStride;
+      const z = String(Math.floor((L.cards[topCard]?.z ?? 0) / zs) * zs + zs - 1);
       if (b.style.zIndex !== z) b.style.zIndex = z;
       const text = String(n);
       if (b.textContent !== text) b.textContent = text;
@@ -384,6 +407,8 @@ export class BoardView {
 
   private ensureSlots(L: BoardLayout): void {
     for (const [id, g] of L.piles) {
+      // pyramid and peak positions (PileSpec.noSlot): no outline when empty
+      if (g.spec.noSlot) continue;
       let s = this.slots.get(id);
       if (!s) {
         s = document.createElement('div');
@@ -396,6 +421,12 @@ export class BoardView {
         if (hint === 'recycle') s.innerHTML = RECYCLE_SVG;
         else if (hint === 'A' || hint === 'K') s.textContent = hint;
         else if (hint === 'cell' || hint === 'suit') s.innerHTML = slotGlyph(hint, g.spec.suit);
+        if (g.spec.caption) {
+          const cap = document.createElement('span');
+          cap.className = 'slot-cap';
+          cap.textContent = g.spec.caption;
+          s.append(cap);
+        }
         this.el.prepend(s);
         this.slots.set(id, s);
       }
@@ -405,7 +436,7 @@ export class BoardView {
     // piles that the options removed (e.g. fewer free cells in the next game)
     if (this.slots.size > L.piles.size) {
       for (const [id, s] of this.slots) {
-        if (L.piles.has(id)) continue;
+        if (L.piles.has(id) && !L.piles.get(id)?.spec.noSlot) continue;
         s.remove();
         this.slots.delete(id);
       }
@@ -477,13 +508,14 @@ export class BoardView {
     // deal); otherwise each event once per render, when its first card arrives.
     const quiet = o.animate === false || ctx === 'deal';
     const said = new Set<FxEvent>();
-    const say = (e: FxEvent, c: CardId, cx: FxContext = ctx): void => {
+    const say = (e: FxEvent, c: CardId, cx: FxContext = ctx, n?: number): void => {
       if (quiet || said.has(e)) return;
       said.add(e);
-      this.onFx?.(e, c, cx);
+      if (e === 'chain') this.onFx?.(e, c, cx, n ?? 1);
+      else this.onFx?.(e, c, cx);
     };
-    const arrive = (c: CardId, ev: LandFx, cx: FxContext = ctx): void => {
-      for (const e of landEvents(ev, c)) say(e, c, cx);
+    const arrive = (c: CardId, ev: LandFx, cx: FxContext = ctx, n?: number): void => {
+      for (const e of landEvents(ev, c)) say(e, c, cx, n);
     };
     const collect = o.collect?.length ? new Set<PileId>(o.collect) : null;
     /** Top card of a collect pile (the only one with landing effects). */
@@ -502,6 +534,8 @@ export class BoardView {
       delay: number;
       dur: number;
       ev: LandFx | undefined;
+      /** With ev 'chain': the chain length it sounds (this render's, or the one a retargeted flight carries). */
+      chainN: number | undefined;
       /** Moving into a collect pile: z before the flight starts (the column's order), else null. */
       waitZ: number | null;
     }
@@ -535,20 +569,22 @@ export class BoardView {
       if (moved) landAt = Math.max(landAt, delay + dur);
       // a card that changes piles makes a sound when it arrives; one still flying keeps its due sound
       // (a collected run: only its top card, with the suit-complete sound)
+      const changedPile = !collecting && !!prev && prev.pile !== p.pile;
       const ev = collecting
         ? collectTop(p)
           ? 'complete'
           : undefined
-        : prev && prev.pile !== p.pile
-          ? landFx(this.kindOf(L, prev.pile), this.kindOf(L, p.pile))
+        : changedPile && prev
+          ? landFx(this.kindOf(L, prev.pile), this.kindOf(L, p.pile), L.piles.get(p.pile)?.spec.land)
           : this.flights[c]?.fx;
-      changes.push({ c, p, from, wasUp, moved, delay, dur, ev, waitZ: collecting && prev ? prev.z : null });
+      const chainN = ev !== 'chain' ? undefined : changedPile ? (o.chain ?? 1) : this.flights[c]?.chain;
+      changes.push({ c, p, from, wasUp, moved, delay, dur, ev, chainN, waitZ: collecting && prev ? prev.z : null });
     }
 
     // pass 2: commit final places, start flights and flips
     const flipStill = o.flipAt ?? (landAt > 0 ? landAt + MOTION.flipAfterLanding : 0);
     for (const ch of changes) {
-      const { c, p, from, wasUp, moved, delay, dur, ev, waitZ } = ch;
+      const { c, p, from, wasUp, moved, delay, dur, ev, chainN, waitZ } = ch;
       const el = this.cards[c] as HTMLElement;
       this.stopCard(c);
       this.held.delete(c);
@@ -572,28 +608,30 @@ export class BoardView {
         // dealt cards wait stacked on the stock: 28 lifted shadows there would add up
         el.classList.toggle('dealt', !!dealSlot);
         const anim = el.animate([{ transform: fullTransform(from) }, { transform: fullTransform(to) }], { duration: dur, delay, easing, fill: 'backwards' });
-        const rec: Flight = { anim, from, to, ...(ev && !quiet ? { fx: ev, ctx } : {}) };
+        const rec: Flight = { anim, from, to, ...(ev && !quiet ? { fx: ev, ctx } : {}), ...(chainN !== undefined ? { chain: chainN } : {}) };
         this.flights[c] = rec;
         if (collectZ)
           this.later(delay, () => {
             if (this.flights[c] === rec) el.style.zIndex = String(FLY_Z + COLLECT_Z + p.index);
           });
-        const kind = this.layout?.piles.get(p.pile)?.spec.kind;
+        const spec = this.layout?.piles.get(p.pile)?.spec;
+        // a chain pile (PileSpec.land) pulses only for a chain link (not for a card drawn onto it)
+        const pulse = spec?.land === 'chain' ? ev === 'chain' : spec?.kind === 'foundation';
         waits.push(
           this.track(anim, () => {
             if (this.flights[c] !== rec) return;
             this.flights[c] = null;
             el.style.zIndex = String(p.z);
             el.classList.remove('flying', 'dealt');
-            if (kind === 'foundation' && o.land !== false && (!collect?.has(p.pile) || collectTop(p))) this.landed(c, p.pile);
-            if (ev) arrive(c, ev);
+            if (pulse && o.land !== false && (!collect?.has(p.pile) || collectTop(p))) this.landed(c, p.pile);
+            if (ev) arrive(c, ev, ctx, chainN);
           }),
         );
       } else {
         el.style.zIndex = String(p.z);
         el.classList.remove('flying', 'dealt');
         // no flight (reduced motion / off, or no distance): it has arrived now
-        if (ev) arrive(c, ev);
+        if (ev) arrive(c, ev, ctx, chainN);
       }
       // a card turning over in place (revealed tableau card, undo turning it back): when the flip starts
       const flipsHere = !dealSlot && !ev && wasUp !== p.faceUp;
@@ -628,6 +666,14 @@ export class BoardView {
     for (const c of this.deep) if (!next.has(c)) this.cards[c]?.classList.remove('deep');
     for (const c of next) if (!this.deep.has(c)) this.cards[c]?.classList.add('deep');
     this.deep = next;
+    const cov = coveredCards(L, state);
+    for (const c of this.covered) if (!cov.has(c)) this.cards[c]?.classList.remove('covered');
+    for (const c of cov) if (!this.covered.has(c)) this.cards[c]?.classList.add('covered');
+    this.covered = cov;
+    const sp = spentCards(L, state);
+    for (const c of this.spent) if (!sp.has(c)) this.cards[c]?.classList.remove('spent');
+    for (const c of sp) if (!this.spent.has(c)) this.cards[c]?.classList.add('spent');
+    this.spent = sp;
   }
 
   /** scaleX flip: 1→0 (70 ms ease-in), face swap + 2 px lift at the midpoint, 0→1 (90 ms ease-out). */
@@ -670,13 +716,17 @@ export class BoardView {
     });
   }
 
-  /** Foundation landing: pulse on the card, ring ripple from the slot, sweep on a king. */
+  /**
+   * Foundation landing: pulse on the card, ring ripple from the slot, sweep on a king. A chain pile
+   * (PileSpec.land 'chain': TriPeaks/Golf waste, Pyramide's "Abgeräumt") only pulses.
+   */
   private landed(c: CardId, pile: PileId): void {
     if (this.motion !== 'normal') return;
     const inner = this.inners[c] as HTMLElement;
     void this.track(
       inner.animate([{ transform: 'scale(1)' }, { transform: `scale(${MOTION.pulseScale})`, offset: 0.4 }, { transform: 'scale(1)' }], { duration: MOTION.pulseMs, easing: EASE.spring }),
     );
+    if (this.layout?.piles.get(pile)?.spec.land === 'chain') return;
     const slot = this.slots.get(pile);
     if (slot) {
       let ring = slot.querySelector<HTMLElement>(':scope > .ripple');
@@ -736,7 +786,8 @@ export class BoardView {
       for (const e of landEvents(f.fx, c)) {
         if (said.has(e)) continue;
         said.add(e);
-        this.onFx?.(e, c, f.ctx);
+        if (e === 'chain') this.onFx?.(e, c, f.ctx, f.chain ?? 1);
+        else this.onFx?.(e, c, f.ctx);
       }
     }
   }
@@ -1068,6 +1119,8 @@ export class BoardView {
     const out: string[] = [];
     const L = this.computeLayout(state);
     const deep = buriedCards(L, state);
+    const covered = coveredCards(L, state);
+    const spent = spentCards(L, state);
     for (let c = 0; c < this.cards.length; c++) {
       const p = L.cards[c];
       const el = this.cards[c] as HTMLElement;
@@ -1082,11 +1135,16 @@ export class BoardView {
       if (el.style.zIndex !== String(p.z)) out.push(`card ${c}: z ${el.style.zIndex}, expected ${p.z}`);
       for (const cls of ['flying', 'dragging', 'win', 'win-out', 'win-gone', 'nope', 'excess']) if (el.classList.contains(cls)) out.push(`card ${c}: class ${cls}`);
       if (getComputedStyle(el).willChange !== 'auto') out.push(`card ${c}: will-change ${getComputedStyle(el).willChange}`);
-      // (the 140 ms CSS fade of the lifted shadow after a drop is not a board animation)
-      const anims = el.getAnimations({ subtree: true }).filter((a) => a.playState !== 'finished' && !(typeof CSSTransition === 'function' && a instanceof CSSTransition));
+      // (the 140 ms CSS fade of the lifted shadow after a drop and the "draw now" glow of the stock
+      // are not board animations)
+      const anims = el
+        .getAnimations({ subtree: true })
+        .filter((a) => a.playState !== 'finished' && !(typeof CSSTransition === 'function' && a instanceof CSSTransition) && !(typeof CSSAnimation === 'function' && a instanceof CSSAnimation && a.animationName === 'nudge-glow'));
       if (anims.length) out.push(`card ${c}: ${anims.length} animation(s) still running`);
       if (el.style.display === 'none') out.push(`card ${c}: hidden`);
       if (el.classList.contains('deep') !== deep.has(c)) out.push(`card ${c}: ${deep.has(c) ? 'missing' : 'stray'} class deep`);
+      if (el.classList.contains('covered') !== covered.has(c)) out.push(`card ${c}: ${covered.has(c) ? 'missing' : 'stray'} class covered`);
+      if (el.classList.contains('spent') !== spent.has(c)) out.push(`card ${c}: ${spent.has(c) ? 'missing' : 'stray'} class spent`);
     }
     if (this.el.querySelector('.ghost, .sweep, canvas')) out.push('effect elements left on the board');
     if (this.running.size) out.push(`${this.running.size} tracked animation(s) running`);

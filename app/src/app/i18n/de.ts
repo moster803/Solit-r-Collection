@@ -17,12 +17,17 @@ const fmtTime = (ms: number): string => {
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 };
 
+const fmtInt = (n: number): string => n.toLocaleString('de-DE');
+/** A result that may be negative (Golf): a real minus sign (U+2212), never "-0". */
+const fmtSigned = (n: number): string => (n < 0 ? `\u2212${fmtInt(-n)}` : fmtInt(Math.abs(n)));
+
 export const de = {
   lang: 'de',
   appName: 'Solitär Kollektion',
   appNameBeta: 'Solitär Kollektion (Test)',
   fmtTime,
-  fmtInt: (n: number): string => n.toLocaleString('de-DE'),
+  fmtInt,
+  fmtSigned,
   fmtPercent: (x: number): string => `${Math.round(x * 100)} %`,
 
   launcher: {
@@ -41,10 +46,16 @@ export const de = {
     progress: (done: number, total: number): string => `${done} von ${total} Karten abgelegt`,
     /** Games counting finished runs (GameShelf.progressUnit 'run', Spider). */
     progressRuns: (done: number, total: number): string => `${done} von ${total} Folgen fertig`,
+    /** Games counting cleared tableau cards (GameShelf.progressUnit 'cleared': TriPeaks, Golf, Pyramide). */
+    progressCleared: (done: number, total: number): string => `${done} von ${total} Karten abgeräumt`,
     resumeLabel: (game: string, variant: string, ms: number, moves: number): string =>
       `Weiterspielen: ${game}${variant ? `, ${variant}` : ''}, Zeit ${fmtTime(ms)}, ${moves} ${moves === 1 ? 'Zug' : 'Züge'}`,
     // game tiles
     games: 'Spiele',
+    /** Launcher sections (GameEntry.group). */
+    groupClassic: 'Klassiker',
+    groupQuick: 'Schnelle Spiele',
+    groupQuickNote: 'Kurze Runden für zwischendurch.',
     play: 'Spielen',
     newGame: 'Neues Spiel',
     newLabel: (game: string): string => `Neues Spiel: ${game}`,
@@ -54,6 +65,10 @@ export const de = {
     firstRunning: 'Deine erste Partie läuft',
     bestTime: (ms: number): string => `Bestzeit ${fmtTime(ms)}`,
     streak: (n: number): string => `Serie ${n}`,
+    /** Tile extras of result games (GameShelf.result). */
+    bestPoints: (n: number): string => `Rekord ${fmtInt(n)} Punkte`,
+    bestLeft: (n: number): string => `Bestes Ergebnis ${fmtSigned(n)}`,
+    bestRound: (n: number): string => `Beste Runde ${fmtSigned(n)}`,
     /** Screen reader text of a tile's numbers; `extra` = best time, streak. */
     statsLabel: (game: string, pct: number, n: number, extra: readonly string[] = []): string => [`${game}: ${pct} % gewonnen`, played(n), ...extra].join(', '),
     // one-time question (design.md §3: sound is off by default and asked once)
@@ -76,6 +91,10 @@ export const de = {
     home: 'Alle Spiele',
     /** HUD tag of games with numbered deals ("Nr. 11.982"). */
     dealTag: (n: string): string => `Nr. ${n}`,
+    /** Score label of games whose result is the cards left (Golf). */
+    left: 'Rest',
+    /** HUD tag in a round (Golf "Loch 3/9"). */
+    hole: (n: number, of: number): string => `Loch ${n}/${of}`,
   },
 
   bar: {
@@ -96,6 +115,8 @@ export const de = {
   board: {
     label: 'Spielfeld',
     autoComplete: 'Automatisch ablegen',
+    /** Chain pill next to the waste (TriPeaks, Golf), from 2 on. */
+    chain: (n: number): string => `Kette ${n}`,
   },
 
   menu: {
@@ -144,6 +165,32 @@ export const de = {
     look: 'Weiter ansehen',
   },
 
+  /** Quick games: no move is left (GameModule.isOver); never "verloren". */
+  over: {
+    title: 'Keine Züge mehr',
+    deal: (n: string, variant = ''): string => `Spiel Nr. ${n}${variant ? ` · ${variant}` : ''}`,
+    points: (n: number): string => `${fmtInt(n)} Punkte`,
+    left: (n: number): string => (n === 1 ? 'Noch 1 Karte übrig' : `Noch ${n} Karten übrig`),
+    cleared: (done: number, total: number): string => `${done} von ${total} Karten abgeräumt`,
+    newBest: 'Neuer Rekord!',
+    newGame: 'Neues Spiel',
+    restart: 'Partie neu starten',
+    home: 'Alle Spiele',
+    look: 'Ansehen',
+  },
+
+  /** Golf: a round over 9 holes (stats/round.ts). */
+  round: {
+    caption: 'Runde über 9 Löcher',
+    hole: 'Loch',
+    result: 'Ergebnis',
+    total: 'Gesamt',
+    next: (n: number, of: number): string => `Nächstes Loch (${n} von ${of})`,
+    done: (total: number): string => `Runde beendet – Gesamt ${fmtSigned(total)}`,
+    newRound: 'Neue Runde',
+    newBest: 'Beste Runde bisher!',
+  },
+
   win: {
     title: 'Geschafft!',
     summary: (ms: number, moves: number): string => `In ${fmtTime(ms)} Min. mit ${moves} ${moves === 1 ? 'Zug' : 'Zügen'}`,
@@ -158,6 +205,10 @@ export const de = {
     restarted: 'Wiederholung – zählt nicht für Rekorde.',
     newGame: 'Neues Spiel',
     home: 'Alle Spiele',
+    /** Golf won: the result is −(stock cards left). */
+    cleared: (n: number): string => `Alles abgeräumt – Ergebnis ${fmtSigned(-n)}`,
+    /** Result games: the best result improved. */
+    newBest: 'Neuer Rekord!',
   },
 
   hint: {
@@ -190,6 +241,14 @@ export const de = {
     mixedRun: 'Nur Karten einer Farbe lassen sich zusammen verschieben.',
     /** No row is dealt while a column is empty (Spider). */
     dealBlocked: 'Erst alle leeren Spalten füllen – dann kannst du austeilen.',
+    /** A card still covered by other cards (Pyramide, Golf). */
+    covered: 'Diese Karte ist noch bedeckt – erst die Karten darauf abräumen.',
+    /** Classic Golf: nothing goes on a King on the waste. */
+    kingStop: 'Auf einen König passt hier nichts – zieh eine Karte vom Stapel.',
+    /** Pyramide: no free card makes 13 with this one. */
+    noPair: 'Keine freie Karte ergibt mit dieser zusammen 13.',
+    /** TriPeaks, Golf: a stock tap with an empty stock. */
+    stockEmpty: 'Der Stapel ist leer.',
     noSuchDeal: (min: string, max: string): string => `Diese Spielnummer gibt es nicht (${min} bis ${max}). Hier ist ein zufälliges Spiel.`,
     nextGame: 'Gilt ab dem nächsten Spiel.',
     newerData:
@@ -205,6 +264,10 @@ export const de = {
     autoPlayNote: '„Wenn sicher“ legt nur Karten ab, die du im Spiel nicht mehr brauchst. In FreeCell gilt „Immer“ wie „Wenn sicher“: Abgelegte Karten kommen dort nicht zurück. In Spider kommen fertige Folgen immer von selbst auf die Ablage.',
     tap: 'Antippen einer Karte',
     tapChoices: { move: 'Bewegt sie automatisch', select: 'Auswählen, dann Ziel antippen' },
+    /** Shown under "Antippen" when the quick games are installed (GameModule.ownTap). */
+    tapNote: 'In TriPeaks, Golf und Pyramide spielt Antippen die Karte immer sofort. Passen in Pyramide mehrere Karten, tippst du danach die zweite an.',
+    /** Appended to autoPlayNote when the quick games are installed. */
+    autoPlayQuickNote: 'TriPeaks, Golf und Pyramide legen nichts automatisch ab.',
     autoComplete: '„Automatisch ablegen“ anbieten, wenn sicher gewonnen',
     leftHanded: 'Linkshänder-Modus (Spielfeld gespiegelt)',
     sound: 'Töne',
@@ -286,6 +349,11 @@ export const de = {
     fewestMoves: 'Wenigste Züge',
     avgTime: 'Ø Zeit',
     bestScore: 'Beste Punkte',
+    /** Result games (GameModule.result). */
+    bestResult: 'Bestes Ergebnis',
+    avgResult: 'Ø Ergebnis',
+    rounds: 'Runden',
+    bestRound: 'Beste Runde',
     none: '–',
     close: 'Schließen',
   },
