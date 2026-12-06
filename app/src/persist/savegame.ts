@@ -7,6 +7,7 @@
  *     base?,     // state the move log starts from; absent = deal(seed, opts)
  *     legacy?,   // migrated legacy undo snapshots (oldest first) leading up to `base`
  *     log,       // undo entries above base, oldest first: { m: Move[], k?: 'auto' }
+ *                // (forced follow-up steps are left out; replay re-derives them)
  *     redo,      // redo entries, next-to-redo first; a migrated legacy undo step that
  *                // was undone is { m: [custom 'legacy-undo'], k: 'legacy', a: state after }
  *     snapshot,  // the current state (authoritative fallback)
@@ -19,6 +20,7 @@
  * a bad save.
  */
 
+import { drainFollowUps } from '../engine/autoplay';
 import { History, type EntryKind, type HistoryEntry, type Step } from '../engine/history';
 import { applyMove, isMove, restoreEffect, type Move } from '../engine/moves';
 import { isValidSeed } from '../engine/rng';
@@ -65,7 +67,8 @@ function toSaved(e: HistoryEntry): SavedEntry {
     if (!eff || eff.t !== 'restore') throw new Error('legacy entry without restore effect');
     return { m: [LEGACY_MOVE], k: 'legacy', a: serializeState(eff.after) };
   }
-  const out: SavedEntry = { m: e.steps.map((s) => s.move) };
+  // Forced follow-ups are not stored: replay re-derives them (format unchanged, v1).
+  const out: SavedEntry = { m: e.steps.filter((s) => !s.follow).map((s) => s.move) };
   if (e.kind === 'auto') out.k = 'auto';
   return out;
 }
@@ -126,6 +129,7 @@ function replayEntry<O extends object>(game: GameModule<O>, s: GameState, o: O, 
     for (const m of e.m) {
       if (!game.isLegal(s, m, o)) return null;
       steps.push(applyMove(game, s, m, o));
+      steps.push(...drainFollowUps(game, s, o));
     }
   } catch {
     return null;
@@ -172,16 +176,16 @@ export function decodeSession<O extends object>(game: GameModule<O>, raw: unknow
     if (base) replayed = replay(game, opts, base, log, redo, raw.legacy, valid);
   }
 
-  const meta = (from: GameState | null): Pick<GameState, 'timeMs' | 'started' | 'won'> =>
-    from ? { timeMs: from.timeMs, started: from.started, won: from.won } : { timeMs: 0, started: true, won: false };
+  const meta = (from: GameState | null): Pick<GameState, 'timeMs' | 'started'> => (from ? { timeMs: from.timeMs, started: from.started } : { timeMs: 0, started: true });
 
+  // `won` always follows the board: a stored flag on a board that is not won would freeze it
   if (replayed && (!snapshot || statesEqual(replayed.state, snapshot))) {
     Object.assign(replayed.state, meta(snapshot));
-    if (game.isWon(replayed.state)) replayed.state.won = true;
+    replayed.state.won = game.isWon(replayed.state);
     return { session: new GameSession(game, opts, seed, replayed.state, replayed.history, flags), outcome: snapshot ? 'replayed' : 'replay-only' };
   }
   if (snapshot) {
-    if (game.isWon(snapshot)) snapshot.won = true;
+    snapshot.won = game.isWon(snapshot);
     return { session: new GameSession(game, opts, seed, snapshot, new History(), flags), outcome: 'snapshot' };
   }
   return null;

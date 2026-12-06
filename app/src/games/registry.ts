@@ -6,6 +6,7 @@
 import type { AnyGameModule, GameShelf } from './types';
 import { freecellShelf } from './freecell/shelf';
 import { klondikeShelf } from './klondike/shelf';
+import { spiderShelf } from './spider/shelf';
 
 /**
  * A new game appears on the launcher with one entry here: its tile (art, description, win
@@ -23,6 +24,7 @@ export interface GameEntry {
 export const GAMES: readonly GameEntry[] = [
   { id: 'klondike', title: 'Klondike', shelf: klondikeShelf, load: () => import('./klondike').then((m) => m.klondike) },
   { id: 'freecell', title: 'FreeCell', shelf: freecellShelf, load: () => import('./freecell').then((m) => m.freecell) },
+  { id: 'spider', title: 'Spider', shelf: spiderShelf, load: () => import('./spider').then((m) => m.spider) },
 ];
 
 export function findGame(id: string): GameEntry | undefined {

@@ -4,6 +4,7 @@
  */
 
 import type { GameEntry } from '../../games/registry';
+import type { GameShelf } from '../../games/types';
 import type { SaveSummary } from '../../persist/savegame';
 import { totals, type StatsData } from '../../stats/stats';
 import { formatDealNumber } from '../../engine/rng';
@@ -87,4 +88,27 @@ export function pickContinue(entries: readonly GameEntry[], peek: (id: string) =
     best = { entry, save, variant };
   }
   return best;
+}
+
+export interface HeroProgress {
+  /** Whole percent for the meter. */
+  pct: number;
+  /** "26 von 52 Karten abgelegt" / "3 von 8 Folgen fertig". */
+  text: string;
+}
+
+/**
+ * Progress line of the "Weiterspielen" card from the preview's counts: cards on the foundations
+ * of all cards on the board (default), or finished 13-card runs of nCards / 13
+ * (`GameShelf.progressUnit` 'run', Spider). Null when the board is empty.
+ */
+export function heroProgress(shelf: Pick<GameShelf, 'nCards' | 'progressUnit'>, m: { foundationCards: number; totalCards: number }): HeroProgress | null {
+  if (m.totalCards <= 0) return null;
+  const L = t.launcher;
+  if (shelf.progressUnit === 'run') {
+    const total = Math.floor(shelf.nCards / 13);
+    const done = Math.min(total, Math.floor(m.foundationCards / 13));
+    return { pct: total ? Math.round((100 * done) / total) : 0, text: L.progressRuns(done, total) };
+  }
+  return { pct: Math.round((100 * m.foundationCards) / m.totalCards), text: L.progress(m.foundationCards, m.totalCards) };
 }

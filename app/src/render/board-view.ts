@@ -8,8 +8,9 @@
  *   style read), mid-drag, lifted or tilted.
  * - The inline transform always holds the card's FINAL place; animations only overlay
  *   it. So cancelling any animation leaves the card exactly at its model position.
- * - Flying cards sit at z = 1000 + final z until their own flight ends, so a card can
- *   never slip under the cards it lands on; the final z is committed when it lands.
+ * - Flying cards sit at z = FLY_Z + final z until their own flight ends, so a card can
+ *   never slip under the cards it lands on (or under any resting card on its way: resting z
+ *   stays below FLY_Z); the final z is committed when it lands.
  * - Flips use scaleX on the inner element plus a face swap at the midpoint (no 3D:
  *   cheaper, no backface glitches in Samsung Internet).
  * - Motion level (design.md §3): 'normal' = everything; 'reduced' = cards jump, flips are
@@ -18,7 +19,7 @@
  *   animation and effect and puts every card exactly on its model place.
  */
 
-import { RANK_LABELS_DE, cardName, isRed, rankOf, suitOf, type CardId } from '../engine/card';
+import { RANK_LABELS_DE, cardName, faceOf, isRed, rankOf, suitOf, type CardId, type FaceTable } from '../engine/card';
 import type { LayoutSpec, Orientation } from '../engine/pile';
 import type { GameState, PileId } from '../engine/state';
 import { faceMarkup } from './card-art';
@@ -26,8 +27,11 @@ import { buriedCards, chooseOrientation, computeLayout, landingRect, type BoardL
 import { EASE, MOTION, approach, liftScaleAt, tiltDecay, tiltFor, type MotionLevel } from './motion';
 
 export type FxEvent = 'pick' | 'place' | 'nope' | 'flip' | 'draw' | 'recycle' | 'foundation' | 'suitComplete';
-/** What a card's arrival sounds like (by the piles it left and reached). */
-type LandFx = 'place' | 'draw' | 'recycle' | 'foundation';
+/**
+ * What a card's arrival sounds like (by the piles it left and reached). 'complete' = the top card
+ * of a collected run (RenderOptions.collect): only the suit-complete sound.
+ */
+type LandFx = 'place' | 'draw' | 'recycle' | 'foundation' | 'complete';
 export type FxContext = 'player' | 'deal' | 'auto' | 'undo';
 
 export interface RenderOptions {
@@ -59,11 +63,27 @@ export interface RenderOptions {
    * start from where the finger left them, not from a snap).
    */
   keepHeld?: boolean;
+  /**
+   * Foundation piles that receive a collected run (Spider, a finished K→A run): cards moving into
+   * one start `index in the pile × MOTION.collectStagger` ms after the first (bottom card first),
+   * fly `MOTION.collectTravel` ms, and only the pile's top card gets the landing effects (pulse,
+   * ripple, king sweep) and one 'suitComplete'; the other arrivals are silent.
+   */
+  collect?: PileId[];
 }
 
-const FLY_Z = 1000;
-const DRAG_Z = 5000;
-const GHOST_Z = 5600;
+/**
+ * Layers inside the board (its own stacking context). Resting cards use pile order × 200 +
+ * index + 1 (layout-engine), so up to 19 piles (Spider: 19) stay below FLY_Z; flights stay
+ * below DRAG_Z (max FLY_Z + 3 999; a collected card leaving its column: FLY_Z + COLLECT_Z +
+ * index). The win rosette uses 4000+ (no flights then), the
+ * auto-complete button 9000 and the celebration canvas 9100 (board.css).
+ */
+const FLY_Z = 4000;
+/** Above FLY_Z: a collected card once it leaves its column (above any resting z, < 3800). */
+const COLLECT_Z = 3800;
+const DRAG_Z = 8000;
+const GHOST_Z = 8600;
 
 interface Vis {
   x: number;
@@ -109,28 +129,39 @@ interface DragState {
   raf: number;
 }
 
+/** Suit, colour and court classes of a card element showing `face`. */
+const FACE_CLASSES = ['s0', 's1', 's2', 's3', 'red', 'court', 'ace'];
+function faceClasses(face: CardId): string[] {
+  const r = rankOf(face);
+  const out = [`s${suitOf(face)}`];
+  if (isRed(face)) out.push('red');
+  if (r > 10) out.push('court');
+  else if (r === 1) out.push('ace');
+  return out;
+}
+
 /**
  * One card element: `.card` (positioned; its ::before/::after are the rest and lifted
  * shadows, whose OPACITY changes) > `.cin` (flip, pulse, shake) > `.front` + `.back`.
+ * `face` = the face it shows (GameModule.faces, e.g. 1-suit Spider); `data-card` stays the id.
  */
-export function createCardElement(c: CardId, labels: readonly string[] = RANK_LABELS_DE): { el: HTMLElement; inner: HTMLElement } {
-  const r = rankOf(c);
-  const s = suitOf(c);
+export function createCardElement(c: CardId, labels: readonly string[] = RANK_LABELS_DE, face: CardId = c, withFront = true): { el: HTMLElement; inner: HTMLElement } {
   const el = document.createElement('div');
-  el.className = `card down s${s}` + (isRed(c) ? ' red' : '') + (r > 10 ? ' court' : r === 1 ? ' ace' : '');
+  el.className = `card down ${faceClasses(face).join(' ')}`;
   el.dataset.card = String(c);
   el.setAttribute('aria-hidden', 'true');
-  el.title = cardName(c);
+  el.title = cardName(face);
   const inner = document.createElement('div');
   inner.className = 'cin';
-  inner.innerHTML = `<div class="front">${faceMarkup(c, labels[r] ?? '?')}</div><div class="back"></div>`;
+  // withFront false: an empty front (BoardView fills it when the card first turns face up)
+  inner.innerHTML = `<div class="front">${withFront ? faceMarkup(face, labels[rankOf(face)] ?? '?') : ''}</div><div class="back"></div>`;
   el.append(inner);
   return { el, inner };
 }
 
-/** Changes the index letters of an existing card element (Beschriftung setting). */
-export function relabelCard(el: HTMLElement, c: CardId, labels: readonly string[]): void {
-  const label = labels[rankOf(c)] ?? '?';
+/** Changes the index letters of an existing card element showing `face` (Beschriftung setting). */
+export function relabelCard(el: HTMLElement, face: CardId, labels: readonly string[]): void {
+  const label = labels[rankOf(face)] ?? '?';
   for (const rk of el.querySelectorAll<HTMLElement>('.rk')) if (rk.textContent !== label) rk.textContent = label;
 }
 
@@ -146,6 +177,12 @@ const suitGhost = (suit: number): string => `<svg class="suit-ghost" viewBox="0 
 export function slotGlyph(hint: 'cell' | 'suit', suit?: number): string {
   if (hint === 'cell') return CELL_SVG;
   return suit === undefined ? '' : suitGhost(suit);
+}
+
+/** The sound/haptic events of an arrival (a king on a foundation also completes its suit). */
+function landEvents(fx: LandFx, c: CardId): FxEvent[] {
+  if (fx === 'complete') return ['suitComplete'];
+  return fx === 'foundation' && rankOf(c) === 13 ? ['foundation', 'suitComplete'] : [fx];
 }
 
 /** The sound of a card arriving: on a foundation, coming off / going back to the stock, else a plain place. */
@@ -184,6 +221,11 @@ export class BoardView {
   private tgt: (Target | undefined)[] = [];
   private vis: Vis[] = [];
   private shownUp: boolean[] = [];
+  /**
+   * Cards whose front markup exists. Fronts are built when a card first shows its face (a face
+   * that is never seen costs nothing: Spider opens with 94 of 104 cards face down).
+   */
+  private frontBuilt: boolean[] = [];
   /** Cards that currently carry the `deep` class (no resting shadow, see buriedCards). */
   private deep = new Set<CardId>();
   private dirty: boolean[] = [];
@@ -196,6 +238,8 @@ export class BoardView {
   /** Cards lifted by a press and not yet put back by a render. */
   private held = new Set<CardId>();
   private labels: readonly string[] = RANK_LABELS_DE;
+  /** Displayed face per card id (null = the ids are the faces). */
+  private faces: FaceTable | null = null;
   /** Called every drag frame with the lead card's rectangle (target preview). */
   private dragFrameCb: ((r: Rect) => void) | null = null;
 
@@ -203,17 +247,20 @@ export class BoardView {
     el: HTMLElement,
     private readonly specFor: (o: Orientation) => LayoutSpec,
     nCards: number,
+    faces?: FaceTable,
   ) {
     this.el = el;
     el.classList.add('board');
     this.overlay = document.createElement('div');
+    this.faces = faces ?? null;
     for (let c = 0; c < nCards; c++) {
-      const { el: ce, inner } = createCardElement(c);
+      const { el: ce, inner } = createCardElement(c, RANK_LABELS_DE, faceOf(this.faces, c), false);
       this.cards.push(ce);
       this.inners.push(inner);
       this.fronts.push(inner.firstElementChild as HTMLElement);
       this.backs.push(inner.lastElementChild as HTMLElement);
       this.shownUp.push(false);
+      this.frontBuilt.push(false);
       this.dirty.push(true);
       this.flights.push(null);
       this.flips.push([]);
@@ -226,7 +273,42 @@ export class BoardView {
   setLabels(labels: readonly string[]): void {
     if (labels === this.labels) return;
     this.labels = labels;
-    this.cards.forEach((el, c) => relabelCard(el, c, labels));
+    this.cards.forEach((el, c) => {
+      if (this.frontBuilt[c]) relabelCard(el, faceOf(this.faces, c), labels);
+    });
+  }
+
+  /** Builds the front of card `c` (face and labels of now) the first time it is needed. */
+  private ensureFront(c: CardId): void {
+    if (this.frontBuilt[c]) return;
+    this.frontBuilt[c] = true;
+    const face = faceOf(this.faces, c);
+    (this.fronts[c] as HTMLElement).innerHTML = faceMarkup(face, this.labels[rankOf(face)] ?? '?');
+  }
+
+  /** The face card `c` shows. */
+  faceOf(c: CardId): CardId {
+    return faceOf(this.faces, c);
+  }
+
+  /**
+   * Switches the face table (a new game with other options, e.g. 1 → 2 suits). Only the cards
+   * whose face changes get a new front (classes, title, markup); labels are kept.
+   */
+  setFaces(faces: FaceTable | null): void {
+    if (faces === this.faces) return;
+    const old = this.faces;
+    this.faces = faces;
+    this.cards.forEach((el, c) => {
+      const face = faceOf(faces, c);
+      if (face === faceOf(old, c)) return;
+      el.classList.remove(...FACE_CLASSES);
+      el.classList.add(...faceClasses(face));
+      el.title = cardName(face);
+      if (!this.frontBuilt[c]) return; // built with the new face when it first shows
+      const front = this.fronts[c] as HTMLElement;
+      front.innerHTML = faceMarkup(face, this.labels[rankOf(face)] ?? '?');
+    });
   }
 
   /* ------------------------------------------------------------ geometry */
@@ -252,6 +334,45 @@ export class BoardView {
 
   slotElement(id: PileId): HTMLElement | undefined {
     return this.slots.get(id);
+  }
+
+  /** Count badges by pile (PileSpec.countBadge). */
+  private badges = new Map<PileId, HTMLElement>();
+
+  /**
+   * The number of `fanGroup` groups left, in the top card's bottom-right corner (hidden when the pile is
+   * empty). It jumps to the new top at once; flying cards pass over it.
+   */
+  private syncBadges(L: BoardLayout, state: GameState): void {
+    for (const [id, g] of L.piles) {
+      if (!g.spec.countBadge || !g.spec.fanGroup) continue;
+      let b = this.badges.get(id);
+      if (!b) {
+        b = document.createElement('span');
+        b.className = 'count-badge';
+        b.dataset.pile = id;
+        b.setAttribute('aria-hidden', 'true');
+        this.el.append(b);
+        this.badges.set(id, b);
+      }
+      const n = Math.ceil((state.piles[id]?.length ?? 0) / g.spec.fanGroup);
+      const top = g.cards[g.cards.length - 1];
+      const topCard = state.piles[id]?.at(-1);
+      b.hidden = n === 0 || !top || topCard === undefined;
+      if (b.hidden || !top || topCard === undefined) continue;
+      // above its own pile's cards (z = pile order × 200 + index), below later piles, flights and drags
+      const z = String(Math.floor((L.cards[topCard]?.z ?? 0) / 200) * 200 + 199);
+      if (b.style.zIndex !== z) b.style.zIndex = z;
+      const text = String(n);
+      if (b.textContent !== text) b.textContent = text;
+      const tr = `translate3d(${top.x + L.cw}px,${top.y + L.ch}px,0)`;
+      if (b.style.transform !== tr) b.style.transform = tr;
+    }
+    for (const [id, b] of this.badges) {
+      if (L.piles.get(id)?.spec.countBadge) continue;
+      b.remove();
+      this.badges.delete(id);
+    }
   }
 
   /** True while any flight, flip, board effect or effect timer (the "nope" flash) is running (not the win celebration). */
@@ -336,8 +457,11 @@ export class BoardView {
     st.setProperty('--r', `${L.radius}px`);
     // Big cards (tablets): full pip layouts and the mirrored bottom index (design.md §2).
     this.el.classList.toggle('lg', L.cw >= 72);
+    // Narrow cards on many-column boards (LayoutSpec.bigIndex): the bigger index.
+    this.el.classList.toggle('bigix', L.bigIndex);
     this.el.classList.toggle('land', L.orientation === 'landscape');
     this.ensureSlots(L);
+    this.syncBadges(L, state);
     const level = this.motion;
     const animate = (o.animate ?? true) && level !== 'off';
     const travel = animate && level === 'normal';
@@ -359,9 +483,11 @@ export class BoardView {
       this.onFx?.(e, c, cx);
     };
     const arrive = (c: CardId, ev: LandFx, cx: FxContext = ctx): void => {
-      say(ev, c, cx);
-      if (ev === 'foundation' && rankOf(c) === 13) say('suitComplete', c, cx);
+      for (const e of landEvents(ev, c)) say(e, c, cx);
     };
+    const collect = o.collect?.length ? new Set<PileId>(o.collect) : null;
+    /** Top card of a collect pile (the only one with landing effects). */
+    const collectTop = (p: CardPos): boolean => !!collect?.has(p.pile) && p.index === (state.piles[p.pile]?.length ?? 0) - 1;
     const durOf = (dist: number): number => (typeof o.duration === 'function' ? o.duration(dist) : (o.duration ?? MOTION.dropMs));
     const easing = o.easing ?? EASE.out;
     const waits: Promise<unknown>[] = [];
@@ -376,6 +502,8 @@ export class BoardView {
       delay: number;
       dur: number;
       ev: LandFx | undefined;
+      /** Moving into a collect pile: z before the flight starts (the column's order), else null. */
+      waitZ: number | null;
     }
     const changes: Change[] = [];
     let landAt = 0;
@@ -401,22 +529,31 @@ export class BoardView {
       const wasUp = dealSlot ? false : (this.shownUp[c] as boolean);
       const dist = Math.hypot(from.x - p.x, from.y - p.y);
       const moved = travel && (dist > 0.5 || Math.abs(from.rot) > 0.05 || Math.abs(from.sc - 1) > 0.002);
-      const delay = travel && o.delay ? o.delay(c, p) : 0;
-      const dur = moved ? durOf(dist) : 0;
+      const collecting = !!collect?.has(p.pile) && !!prev && prev.pile !== p.pile;
+      const delay = travel ? (collecting ? p.index * MOTION.collectStagger : o.delay ? o.delay(c, p) : 0) : 0;
+      const dur = moved ? (collecting ? MOTION.collectTravel : durOf(dist)) : 0;
       if (moved) landAt = Math.max(landAt, delay + dur);
       // a card that changes piles makes a sound when it arrives; one still flying keeps its due sound
-      const ev = prev && prev.pile !== p.pile ? landFx(this.kindOf(L, prev.pile), this.kindOf(L, p.pile)) : this.flights[c]?.fx;
-      changes.push({ c, p, from, wasUp, moved, delay, dur, ev });
+      // (a collected run: only its top card, with the suit-complete sound)
+      const ev = collecting
+        ? collectTop(p)
+          ? 'complete'
+          : undefined
+        : prev && prev.pile !== p.pile
+          ? landFx(this.kindOf(L, prev.pile), this.kindOf(L, p.pile))
+          : this.flights[c]?.fx;
+      changes.push({ c, p, from, wasUp, moved, delay, dur, ev, waitZ: collecting && prev ? prev.z : null });
     }
 
     // pass 2: commit final places, start flights and flips
     const flipStill = o.flipAt ?? (landAt > 0 ? landAt + MOTION.flipAfterLanding : 0);
     for (const ch of changes) {
-      const { c, p, from, wasUp, moved, delay, dur, ev } = ch;
+      const { c, p, from, wasUp, moved, delay, dur, ev, waitZ } = ch;
       const el = this.cards[c] as HTMLElement;
       this.stopCard(c);
       this.held.delete(c);
       el.style.transform = restTransform(p.x, p.y);
+      if (p.faceUp) this.ensureFront(c);
       el.classList.toggle('down', !p.faceUp);
       el.classList.remove('dragging');
       this.shownUp[c] = p.faceUp;
@@ -426,13 +563,21 @@ export class BoardView {
       this.tgt[c] = { x: p.x, y: p.y, z: p.z, up: p.faceUp, pile: p.pile };
 
       if (moved) {
-        el.style.zIndex = String(FLY_Z + p.z);
+        // A collected run waits in its column in the column's order (the King under the Queen)
+        // and only takes its foundation order when it leaves, above everything still waiting
+        // (the King, leaving last, lands on top).
+        const collectZ = waitZ !== null && delay > 0;
+        el.style.zIndex = String(collectZ ? FLY_Z + waitZ : waitZ !== null ? FLY_Z + COLLECT_Z + p.index : FLY_Z + p.z);
         el.classList.add('flying');
         // dealt cards wait stacked on the stock: 28 lifted shadows there would add up
         el.classList.toggle('dealt', !!dealSlot);
         const anim = el.animate([{ transform: fullTransform(from) }, { transform: fullTransform(to) }], { duration: dur, delay, easing, fill: 'backwards' });
         const rec: Flight = { anim, from, to, ...(ev && !quiet ? { fx: ev, ctx } : {}) };
         this.flights[c] = rec;
+        if (collectZ)
+          this.later(delay, () => {
+            if (this.flights[c] === rec) el.style.zIndex = String(FLY_Z + COLLECT_Z + p.index);
+          });
         const kind = this.layout?.piles.get(p.pile)?.spec.kind;
         waits.push(
           this.track(anim, () => {
@@ -440,7 +585,7 @@ export class BoardView {
             this.flights[c] = null;
             el.style.zIndex = String(p.z);
             el.classList.remove('flying', 'dealt');
-            if (kind === 'foundation' && o.land !== false) this.landed(c, p.pile);
+            if (kind === 'foundation' && o.land !== false && (!collect?.has(p.pile) || collectTop(p))) this.landed(c, p.pile);
             if (ev) arrive(c, ev);
           }),
         );
@@ -588,8 +733,7 @@ export class BoardView {
     for (let c = 0; c < this.flights.length; c++) {
       const f = this.flights[c];
       if (!f?.fx || !f.ctx) continue;
-      const evs: FxEvent[] = f.fx === 'foundation' && rankOf(c) === 13 ? ['foundation', 'suitComplete'] : [f.fx];
-      for (const e of evs) {
+      for (const e of landEvents(f.fx, c)) {
         if (said.has(e)) continue;
         said.add(e);
         this.onFx?.(e, c, f.ctx);
@@ -632,6 +776,7 @@ export class BoardView {
       if (!t) continue;
       el.style.transform = restTransform(t.x, t.y);
       el.style.zIndex = String(t.z);
+      if (t.up) this.ensureFront(c);
       el.classList.toggle('down', !t.up);
       el.classList.remove('dragging');
       this.shownUp[c] = t.up;
@@ -833,12 +978,13 @@ export class BoardView {
 
   /**
    * Invalid tap: 3 shake cycles over 260 ms at ±4 px. Reduced motion / off: a 300 ms
-   * red outline flash instead (feedback must not depend on motion).
+   * red outline flash instead (feedback must not depend on motion). Only face-up cards shake,
+   * unless `faceDown` (a refused deal shakes the stock's top card).
    */
-  shake(c: CardId): void {
+  shake(c: CardId, opts?: { faceDown?: boolean }): void {
     const inner = this.inners[c];
     const el = this.cards[c];
-    if (!inner || !el || !this.shownUp[c]) return;
+    if (!inner || !el || (!this.shownUp[c] && !opts?.faceDown)) return;
     this.onFx?.('nope', c, 'player');
     if (this.motion !== 'normal') {
       el.classList.add('nope');
@@ -932,8 +1078,9 @@ export class BoardView {
       if (!(Math.abs(x - p.x) < 0.6 && Math.abs(y - p.y) < 0.6)) out.push(`card ${c}: at ${el.style.transform}, expected ${p.x.toFixed(1)},${p.y.toFixed(1)}`);
       if (/rotate|scale/.test(el.style.transform)) out.push(`card ${c}: still tilted/scaled (${el.style.transform})`);
       if (el.classList.contains('down') === p.faceUp) out.push(`card ${c}: wrong face`);
+      if (p.faceUp && !(this.fronts[c] as HTMLElement).firstChild) out.push(`card ${c}: face up without a front`);
       if (el.style.zIndex !== String(p.z)) out.push(`card ${c}: z ${el.style.zIndex}, expected ${p.z}`);
-      for (const cls of ['flying', 'dragging', 'win', 'nope', 'excess']) if (el.classList.contains(cls)) out.push(`card ${c}: class ${cls}`);
+      for (const cls of ['flying', 'dragging', 'win', 'win-out', 'win-gone', 'nope', 'excess']) if (el.classList.contains(cls)) out.push(`card ${c}: class ${cls}`);
       if (getComputedStyle(el).willChange !== 'auto') out.push(`card ${c}: will-change ${getComputedStyle(el).willChange}`);
       // (the 140 ms CSS fade of the lifted shadow after a drop is not a board animation)
       const anims = el.getAnimations({ subtree: true }).filter((a) => a.playState !== 'finished' && !(typeof CSSTransition === 'function' && a instanceof CSSTransition));

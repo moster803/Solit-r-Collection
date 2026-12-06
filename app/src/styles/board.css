@@ -23,6 +23,16 @@
   --rank-size: 0.42;
   --pip-size: 0.25;
 }
+/* Big index (LayoutSpec.bigIndex: narrow cards on many-column boards, cw < 48 px, never .lg):
+   a taller rank and pip; the fanned step keeps room for it (layout-engine bigIndexCap). */
+.board.bigix {
+  --rank-size: 0.5;
+  --pip-size: 0.3;
+}
+:root[data-print='large'] .board.bigix {
+  --rank-size: 0.56;
+  --pip-size: 0.3;
+}
 
 /* ---------------------------------------------------------------- empty slots */
 .slot {
@@ -366,6 +376,35 @@
 .card.win {
   transform-origin: 0 0;
 }
+/* PileSpec.countBadge (Spider stock: deals left): a round number inside the top card's
+   bottom-right corner (the element sits at that corner, BoardView.syncBadges). */
+.count-badge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  min-width: calc(var(--cw) * 0.5);
+  height: calc(var(--cw) * 0.5);
+  padding: 0 0.2em;
+  margin: calc(var(--cw) * -0.58) 0 0 calc(var(--cw) * -0.58);
+  border-radius: 99px;
+  display: grid;
+  place-items: center;
+  font: 750 max(11px, calc(var(--cw) * 0.34)) / 1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--on-accent);
+  background: var(--accent);
+  box-shadow:
+    0 0 0 1.5px var(--face),
+    0 1px 3px rgba(var(--shadow-rgb), 0.45);
+  pointer-events: none;
+}
+.count-badge[hidden] {
+  display: none;
+}
+/* Two-deck win: second-deck cards lying under the one that fades out (effects/win.ts). */
+.card.win-gone {
+  visibility: hidden;
+}
 /* Invalid move with reduced motion / animations off: a short red outline instead of the shake. */
 .card.nope .front {
   box-shadow:
@@ -406,7 +445,7 @@
   left: 50%;
   bottom: 0.75rem;
   transform: translateX(-50%);
-  z-index: 6000;
+  z-index: 9000; /* above flights (4000+), drags (8000+) and the hint ghost (8600+), board-view.ts */
   background: var(--accent);
   color: var(--on-accent);
   border: 0;
@@ -432,7 +471,7 @@
 .celebrate {
   position: absolute;
   inset: 0;
-  z-index: 7000;
+  z-index: 9100;
   pointer-events: none;
 }
 

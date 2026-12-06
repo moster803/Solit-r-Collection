@@ -2,7 +2,8 @@
  * Undo/redo stacks of effect lists.
  *
  * One `HistoryEntry` is one undo step. It may contain several moves (`steps`): a player
- * move plus the automatic foundation moves it triggered, or a whole auto-complete run.
+ * move plus the automatic foundation moves and forced follow-ups (`Step.follow`) it
+ * triggered, or a whole auto-complete run.
  * Each step keeps its own effects so the renderer can animate them in sequence.
  *
  * Entries migrated from the legacy app hold a single 'restore' effect (kind 'legacy');
@@ -15,6 +16,12 @@ import type { GameState } from './state';
 export interface Step {
   move: Move;
   effects: Effect[];
+  /**
+   * Forced follow-up (`GameModule.followUp`, e.g. a finished Spider run leaving the board).
+   * Not counted as a move, never stored in saves (replay re-derives it), undone together with
+   * the move that caused it.
+   */
+  follow?: true;
 }
 
 /** 'player' = a move (+ triggered autoplay), 'auto' = auto-complete run, 'legacy' = migrated snapshot. */

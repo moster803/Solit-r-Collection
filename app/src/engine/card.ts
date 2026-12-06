@@ -79,6 +79,25 @@ export function cardName(c: CardId): string {
   return `${SUIT_NAMES_DE[suitOf(c)]} ${RANK_NAMES_DE[rankOf(c)]}`;
 }
 
+/**
+ * Displayed face per card id (index = CardId, value = a one-deck face 0…51). Lets a game show
+ * other suits than the ids encode (1- and 2-suit Spider) while ids stay unique. Rules,
+ * rendering, the mini-board and ARIA names use the face; state, undo, saves and animation keep
+ * the id. No table means every card shows its own id.
+ */
+export type FaceTable = readonly CardId[];
+
+/** Face of every card id: suits[floor(c/13) % suits.length]·13 + c % 13 (4 suits = c % 52). */
+export function suitFaces(nCards: number, suits: readonly Suit[]): FaceTable {
+  if (!suits.length) throw new Error('suitFaces: no suits');
+  return Array.from({ length: nCards }, (_, c) => (suits[Math.floor(c / 13) % suits.length] as Suit) * 13 + (c % 13));
+}
+
+/** The displayed face of `c` (no table: the id itself). */
+export function faceOf(faces: FaceTable | null | undefined, c: CardId): CardId {
+  return faces ? (faces[c] ?? c) : c;
+}
+
 /** Fresh ordered deck(s): [0, 1, …, decks*52-1]. */
 export function newDeck(decks = 1): CardId[] {
   return Array.from({ length: decks * CARDS_PER_DECK }, (_, i) => i);

@@ -388,6 +388,26 @@ test.describe('launcher performance', () => {
     expect(await page.evaluate(() => (window as unknown as { __cls: number }).__cls)).toBeLessThan(0.01);
   });
 
+  test('renders in < 50 ms at 4× CPU throttling with Spider (104 cards) as the running game', async ({ page }) => {
+    await presetSettings(page, { autoPlay: 'off' });
+    await presetStats(page);
+    await openGame(page, 4711, 'spider');
+    for (let i = 0; i < 2; i++) await tapPile(page, 'stock');
+    await page.goBack();
+    await expect(page.locator('[data-screen=launcher]')).toBeVisible();
+    await expect(page.locator('[data-action=resume]')).toHaveAttribute('data-game', 'spider');
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    const ms: number[] = [];
+    for (let i = 0; i < 11; i++) {
+      ms.push(await page.evaluate(() => (window as unknown as { __solitaire: { launcherRenderMs(): number } }).__solitaire.launcherRenderMs()));
+      await page.waitForTimeout(50);
+    }
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    ms.sort((a, b) => a - b);
+    expect(ms[2], `runs: ${ms.map((x) => x.toFixed(1)).join(', ')}`).toBeLessThan(50);
+  });
+
   test('first paint of the launcher does not shift (cold load)', async ({ page }) => {
     await page.addInitScript(() => {
       const w = window as unknown as { __cls: number };

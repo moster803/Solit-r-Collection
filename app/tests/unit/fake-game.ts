@@ -1,10 +1,12 @@
 /**
  * A tiny fake GameModule for generic features only some games use (numbered deals, solver,
- * whyNot). Three cards, piles a / b / home: a card moves from a or b to any other pile;
- * the game is won when every card is on 'home'. Options: { level: 1 | 2 } (default 1).
+ * whyNot, forced follow-ups, face tables). Three cards, piles a / b / home: a card moves from a
+ * or b to any other pile; the game is won when every card is on 'home'. Options:
+ * { level: 1 | 2 } (default 1). `fakeFollowGame` adds `followUp` and `faces`.
  */
 
-import { moveCards, type Effect } from '../../src/engine/moves';
+import type { FaceTable } from '../../src/engine/card';
+import { moveCards, type Effect, type Move } from '../../src/engine/moves';
 import { createState, type GameState } from '../../src/engine/state';
 import type { GameModule, SolveBudget, SolveResult } from '../../src/games/types';
 
@@ -58,4 +60,27 @@ export function fakeGame(extra: Partial<GameModule<FakeOptions>> = {}): FakeGame
     ...extra,
   };
   return g;
+}
+
+/** The forced follow-up of `fakeFollowGame`: a full pile 'b' (2 cards) goes home in one move. */
+export const COLLECT: Move = { t: 'move', from: 'b', index: 0, to: 'home' };
+
+/** Faces of `fakeFollowGame`: level 1 shows every card as a spade of its rank (Spider-like). */
+export const FAKE_FACES: Record<1 | 2, FaceTable> = { 1: [0, 1, 2], 2: [13, 27, 41] };
+
+/**
+ * `fakeGame` plus a Spider-like forced follow-up: whenever pile 'b' holds exactly 2 cards, both
+ * go to 'home' (`COLLECT`, legal only then; a player can never play it) — and a face table.
+ * Deal a [0, 1], b [2]: playing a[1] → b triggers the follow-up.
+ */
+export function fakeFollowGame(extra: Partial<GameModule<FakeOptions>> = {}): FakeGame {
+  const base = fakeGame();
+  const full = (s: GameState): boolean => (s.piles.b ?? []).length === 2;
+  const isCollect = (m: Move): boolean => m.t === 'move' && m.from === 'b' && m.index === 0 && m.to === 'home';
+  return fakeGame({
+    isLegal: (s, m, o) => (isCollect(m) && full(s)) || base.isLegal(s, m, o),
+    followUp: (s) => (full(s) ? COLLECT : null),
+    faces: (o) => FAKE_FACES[o.level],
+    ...extra,
+  });
 }

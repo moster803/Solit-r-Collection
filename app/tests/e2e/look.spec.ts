@@ -1,6 +1,8 @@
 /** Phase 1b visual layer: name, theme/scheme, card options, fonts, About screen. */
 import { expect, test, type Page } from '@playwright/test';
+import { serializeState, type SerializedState } from '../../src/engine/state';
 import { c } from '../unit/helpers';
+import { sp } from '../unit/spider-helpers';
 import { load, openGame, position, presetSettings, settle } from './helpers';
 
 const QD = c('Qd');
@@ -327,5 +329,111 @@ test.describe('FreeCell look', () => {
         expect(Math.sign(m.piles.c0!.slot.x - m.piles.f0!.slot.x)).toBe(-Math.sign(c0 - f0));
       });
     }
+  }
+});
+
+/**
+ * Spider (Phase 5): a mid-game board with long columns, tens and courts, two runs home and two
+ * deals left (4 suits), at the phone and tablet sizes (screenshots attached).
+ */
+function spiderLong(): SerializedState {
+  const s = sp(
+    {
+      t0: ["Ks'", "Qh'", "Js'", "10h'", "9s'", "8h'", "7s'", "6h'"],
+      t1: ['Qd', 'Jd', '10d', '9d', '8d', '7d', '6d', '5d', '4d', '3d', '2d'],
+      t2: ['Kc', 'Qc', 'Jc', '10c', '9c'],
+      t3: ["10s'"],
+      t4: ["Kh'", "Qs'", "Jh'"],
+      t5: ["Kd'", "Qc'", "Jd'", "10c'", "9d'"],
+      t6: ['8c', "7h'"],
+      t7: ["9h'", "8s'"],
+      t8: ["Jc'"],
+      t9: ['5c', '4c'],
+    },
+    { runs: 2 },
+  );
+  const used = new Set(Object.values(s.piles).flat());
+  const free: number[] = [];
+  for (let k = 0; k < 104; k++) if (!used.has(k)) free.push(k);
+  (s.piles.stock as number[]).push(...free.splice(0, 20));
+  free.forEach((k, i) => (s.piles[`t${i % 10}`] as number[]).unshift(k));
+  return { ...serializeState(s), started: true, moves: 61, timeMs: 400_000 };
+}
+const SPIDER_LONG = spiderLong();
+
+test.describe('Spider look', () => {
+  // eslint-disable-next-line no-empty-pattern
+  test.beforeEach(async ({}, info) => {
+    test.skip(info.project.name !== 'galaxy-portrait', 'the sizes are set per test');
+  });
+  test.use({ deviceScaleFactor: 2 });
+
+  type Box = { x: number; y: number; w: number; h: number };
+  const overlap = (a: Box, b: Box) => a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
+
+  for (const [w, h, minCw, big] of [
+    [320, 552, 28, true],
+    [360, 640, 32, true],
+    [660, 360, 34, true],
+    [712, 1138, 60, false],
+  ] as const) {
+    for (const scheme of ['light', 'dark'] as const) {
+      test(`${w}×${h} ${scheme}: big index readable, "10" clear of the pip, stock in groups, eight foundation wells`, async ({ page }, info) => {
+        await page.setViewportSize({ width: w, height: h });
+        await page.emulateMedia({ colorScheme: scheme });
+        await presetSettings(page, { autoPlay: 'off', scheme: 'system' });
+        await openGame(page, 1, 'spider');
+        await load(page, SPIDER_LONG, { suits: 4 });
+        await page.evaluate(() => document.fonts.ready);
+        const r = await page.evaluate(() => {
+          const L = (window as unknown as { __solitaire: { layout(): { cw: number; orientation: string; piles: Record<string, { slot: { x: number; y: number; w: number; h: number }; cards: { x: number; y: number }[] }> } } }).__solitaire.layout();
+          const up = [...document.querySelectorAll<HTMLElement>('.board .card:not(.down)')];
+          const rank = up[0]?.querySelector('.ix:not(.ix2) .rk')?.getBoundingClientRect().height ?? 0;
+          // every face-up ten: the rank box ends before the pip begins
+          const tens = up
+            .map((e) => e.querySelector('.ix:not(.ix2)'))
+            .filter((ix): ix is Element => !!ix?.querySelector('.rk.ten'))
+            .map((ix) => (ix.querySelector('.ip') as Element).getBoundingClientRect().left - (ix.querySelector('.rk') as Element).getBoundingClientRect().right);
+          return { L, rank, tens, big: document.querySelector('.board')?.classList.contains('bigix') };
+        });
+        expect(r.L.cw).toBeGreaterThanOrEqual(minCw);
+        expect(r.big).toBe(big);
+        expect(r.rank).toBeGreaterThanOrEqual(big ? 0.45 * r.L.cw : 12);
+        expect(r.rank).toBeGreaterThanOrEqual(12);
+        expect(r.tens.length).toBeGreaterThan(3);
+        for (const gap of r.tens) expect(gap).toBeGreaterThanOrEqual(1);
+        // the stock: 20 cards = two backs
+        const st = r.L.piles.stock!.cards.map((p) => (r.L.orientation === 'portrait' ? p.x : p.y));
+        expect(new Set(st.map((v) => Math.round(v * 10))).size).toBe(2);
+        // eight foundation wells (two filled), no overlapping slots
+        await expect(page.locator('.slot[data-kind=foundation]')).toHaveCount(8);
+        const slots = Object.entries(r.L.piles).map(([id, p]) => ({ id, ...p.slot }));
+        for (let i = 0; i < slots.length; i++) for (let j = i + 1; j < slots.length; j++) expect(overlap(slots[i]!, slots[j]!), `${slots[i]!.id} / ${slots[j]!.id}`).toBe(false);
+        // no art peeks out of a fanned card
+        expect((await centreClearance(page)).filter((x) => x.gap < 1)).toEqual([]);
+        await info.attach(`spider-${w}x${h}-${scheme}.png`, { body: await page.screenshot(), contentType: 'image/png' });
+      });
+    }
+  }
+
+  for (const [w, h] of [
+    [320, 552],
+    [360, 640],
+  ] as const) {
+    test(`${w}×${h} Großdruck: the centre art stays under the next card, "10" clear of the pip`, async ({ page }) => {
+      await page.setViewportSize({ width: w, height: h });
+      await presetSettings(page, { autoPlay: 'off', largePrint: true });
+      await openGame(page, 1, 'spider');
+      await load(page, SPIDER_LONG, { suits: 4 });
+      await page.evaluate(() => document.fonts.ready);
+      expect((await centreClearance(page)).filter((x) => x.gap < 1)).toEqual([]);
+      const tens = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('.board .card:not(.down) .ix:not(.ix2)')]
+          .filter((ix) => ix.querySelector('.rk.ten'))
+          .map((ix) => (ix.querySelector('.ip') as Element).getBoundingClientRect().left - (ix.querySelector('.rk') as Element).getBoundingClientRect().right),
+      );
+      expect(tens.length).toBeGreaterThan(3);
+      for (const gap of tens) expect(gap).toBeGreaterThanOrEqual(1);
+    });
   }
 });

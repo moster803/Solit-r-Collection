@@ -18,12 +18,12 @@
 import { GAMES, type GameEntry } from '../../games/registry';
 import { rankLabels } from '../../engine/card';
 import { createCardElement, slotGlyph } from '../../render/board-view';
-import { miniBoard, miniBoardSvg } from '../../render/mini-board';
+import { cropMiniBoard, miniBoard, miniBoardSvg } from '../../render/mini-board';
 import { peekSavedGame } from '../../persist/savegame';
 import { ICONS, h, svg } from '../dom';
 import { t } from '../i18n';
 import { APP_VERSION, BUILD_ID, IS_BETA } from '../context';
-import { boardFits, isResumable, pickContinue, tileStats, type ContinueInfo } from './launcher-model';
+import { boardFits, heroProgress, isResumable, pickContinue, tileStats, type ContinueInfo } from './launcher-model';
 import { toast } from './toast';
 import type { App } from '../app';
 
@@ -59,29 +59,44 @@ function header(app: App, focusGame: string): HTMLElement {
   );
 }
 
-function hero(app: App, info: ContinueInfo): HTMLElement {
-  const L = t.launcher;
-  const { entry, save, variant } = info;
+/**
+ * The last built "Weiterspielen" picture and progress line: the launcher renders again on
+ * every visit, and a 104-card board costs real time on a slow phone. Keyed by the save
+ * (game, time stamp, moves) and everything the picture depends on.
+ */
+let heroCache: { key: string; pv: HTMLElement; progress: HTMLElement | null } | null = null;
+
+function heroPicture(app: App, info: ContinueInfo): { pv: HTMLElement; progress: HTMLElement | null } {
+  const { entry, save } = info;
+  const g = app.ctx.settings.global;
+  const key = [entry.id, save.savedAt, save.moves, save.seed, JSON.stringify(save.opts ?? null), g.cardLabels, g.leftHanded].join('|');
+  if (heroCache?.key === key) return { pv: heroCache.pv.cloneNode(true) as HTMLElement, progress: (heroCache.progress?.cloneNode(true) as HTMLElement | undefined) ?? null };
   const pv = h('span', { class: 'hero-pv' });
   let progress: HTMLElement | null = null;
   if (save.board && boardFits(save.board, entry.shelf.nCards)) {
     try {
       const spec = entry.shelf.layout(save.opts, 'portrait');
-      const m = miniBoard(spec, save.board, PREVIEW_W, PREVIEW_H, app.ctx.settings.global.leftHanded);
-      pv.innerHTML = miniBoardSvg(m, rankLabels(app.ctx.settings.global.cardLabels), 'pv');
-      if (m.totalCards > 0) {
-        const pct = Math.round((100 * m.foundationCards) / m.totalCards);
-        progress = h(
-          'span',
-          { class: 'hero-prog' },
-          h('span', { class: 'meter', style: `--p:${pct}%` }),
-          h('span', { class: 'prog-text' }, L.progress(m.foundationCards, m.totalCards)),
-        );
+      const full = miniBoard(spec, save.board, PREVIEW_W, PREVIEW_H, g.leftHanded, entry.shelf.faces?.(save.opts));
+      const m = entry.shelf.previewCrop ? cropMiniBoard(full) : full;
+      // a cropped picture keeps its own aspect ratio (known before the first paint: no shift)
+      if (m.height !== PREVIEW_H) pv.style.aspectRatio = `${PREVIEW_W} / ${m.height}`;
+      pv.innerHTML = miniBoardSvg(m, rankLabels(g.cardLabels), 'pv');
+      const pr = heroProgress(entry.shelf, m);
+      if (pr) {
+        progress = h('span', { class: 'hero-prog' }, h('span', { class: 'meter', style: `--p:${pr.pct}%` }), h('span', { class: 'prog-text' }, pr.text));
       }
     } catch {
       /* no picture: the empty table stays */
     }
   }
+  heroCache = { key, pv: pv.cloneNode(true) as HTMLElement, progress: (progress?.cloneNode(true) as HTMLElement | undefined) ?? null };
+  return { pv, progress };
+}
+
+function hero(app: App, info: ContinueInfo): HTMLElement {
+  const L = t.launcher;
+  const { entry, save, variant } = info;
+  const { pv, progress } = heroPicture(app, info);
   const body = h(
     'span',
     { class: 'hero-body' },
@@ -110,7 +125,23 @@ function hero(app: App, info: ContinueInfo): HTMLElement {
   );
 }
 
+/**
+ * Built tile art per (game, rank labels): the art never changes otherwise (colours are CSS
+ * variables), so later launcher renders clone it instead of building every card again.
+ */
+const artCache = new Map<string, HTMLElement>();
+
 function art(entry: GameEntry, labels: readonly string[]): HTMLElement {
+  const key = `${entry.id}|${labels.join(',')}`;
+  let built = artCache.get(key);
+  if (!built) {
+    built = buildArt(entry, labels);
+    artCache.set(key, built);
+  }
+  return built.cloneNode(true) as HTMLElement;
+}
+
+function buildArt(entry: GameEntry, labels: readonly string[]): HTMLElement {
   const box = h('div', { class: 'tile-art', 'aria-hidden': 'true' });
   const fan = h('div', { class: 'fan' });
   let w = 0;
@@ -129,6 +160,8 @@ function art(entry: GameEntry, labels: readonly string[]): HTMLElement {
     el.removeAttribute('title');
     el.removeAttribute('data-card');
     if (a.up) el.classList.remove('down');
+    // a face-down card never shows its front: no markup to clone
+    else el.querySelector('.front')?.replaceChildren();
     // A card fanned under another one in the same column shows only its index band: its
     // centre picture (court art = many <use> clones) is never visible, so skip it entirely.
     const covered = entry.shelf.art.some((b) => b !== a && Math.abs(b.x - a.x) < 0.01 && b.y > a.y && !b.rot && !a.rot);

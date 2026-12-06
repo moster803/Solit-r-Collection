@@ -153,6 +153,22 @@ dialog,
 .hud.tight .tag {
   padding-inline: 0.3rem;
 }
+/* no free space left anyway: the spacer would only cost one more gap */
+.hud.tight .sp {
+  display: none;
+}
+/* still too narrow: the counters without their words (screen readers keep them) */
+.hud.bare {
+  gap: 0.55rem;
+}
+.hud.bare .lbl {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
 .hud [hidden] {
   display: none;
 }

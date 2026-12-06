@@ -45,6 +45,8 @@ export interface LayoutTuning {
   indexCap: number;
   /** Clear space (px) a face-up step keeps besides the rank's cap height. */
   indexPad: number;
+  /** `indexCap` of the big index (LayoutSpec.bigIndex, CSS `.board.bigix`), in card widths. */
+  bigIndexCap: number;
 }
 
 export const DEFAULT_TUNING: LayoutTuning = {
@@ -55,10 +57,14 @@ export const DEFAULT_TUNING: LayoutTuning = {
   minDownStep: 0.07, // > the card back's margin (6 % of the width ≈ 0.043 card heights), so the back colour shows
   indexCap: 0.44 * 0.7, // Barlow Semi Condensed: rank 0.44 · cw, cap height 0.70 em
   indexPad: 6,
+  bigIndexCap: 0.5 * 0.7, // .board.bigix: rank 0.50 · cw
 };
 
-/** Tuning for "Großdruck": rank 0.52 · cw in Atkinson Hyperlegible Next (cap 0.668 em), face-up step ≥ 0.34 · ch. */
-export const LARGE_PRINT_TUNING: Partial<LayoutTuning> = { minUpStep: 0.34, indexCap: 0.52 * 0.668 };
+/**
+ * Tuning for "Großdruck": rank 0.52 · cw in Atkinson Hyperlegible Next (cap 0.668 em), face-up
+ * step ≥ 0.34 · ch; big index rank 0.56 · cw.
+ */
+export const LARGE_PRINT_TUNING: Partial<LayoutTuning> = { minUpStep: 0.34, indexCap: 0.52 * 0.668, bigIndexCap: 0.56 * 0.668 };
 
 /** Smallest face-up step (in card heights) that keeps the index readable at card width `cw`. */
 export function minFaceUpStep(cw: number, aspect: number, t: LayoutTuning): number {
@@ -68,7 +74,7 @@ export function minFaceUpStep(cw: number, aspect: number, t: LayoutTuning): numb
 export interface CardPos {
   x: number;
   y: number;
-  /** Stacking order (pile order × 200 + index + 1). Flying cards get 1000 + z. */
+  /** Stacking order (pile order × 200 + index + 1). Flying cards get FLY_Z (4000) + z (board-view.ts). */
   z: number;
   faceUp: boolean;
   pile: PileId;
@@ -96,6 +102,8 @@ export interface BoardLayout {
   piles: Map<PileId, PileGeom>;
   /** By card id (undefined for ids not on the board). */
   cards: (CardPos | undefined)[];
+  /** The board uses the big card index (LayoutSpec.bigIndex; the view sets `.board.bigix`). */
+  bigIndex: boolean;
 }
 
 /**
@@ -183,6 +191,9 @@ export function computeLayout(specIn: LayoutSpec, s: GameState, vp: Viewport, tu
   // 1. fit the design grid
   let cw = Math.min(W / spec.cols, H / (spec.rows * aspect), t.maxCardWidth);
   const gridCw = cw;
+  // big index: decided from the grid width (before fill shrinking), so it does not flicker
+  const bigIndex = !!spec.bigIndex && gridCw < spec.bigIndex.below;
+  if (bigIndex) t.indexCap = t.bigIndexCap;
   // 2./3. fill piles must fit with their minimum overlap, else shrink the cards
   for (const p of spec.piles) {
     if (p.extent !== 'fill' || p.fan === 'none') continue;
@@ -217,6 +228,13 @@ export function computeLayout(specIn: LayoutSpec, s: GameState, vp: Viewport, tu
     } else if (p.extent === 'fill') {
       const avail = dy > 0 ? bottom - by - ch : dy < 0 ? by - vp.padTop : dx > 0 ? right - bx - cw : bx - vp.padX;
       steps = fanSteps(s, p, cards, unit, Math.max(0, avail), dy ? minUpV : t.minUpStep, t, packTight);
+    } else if (p.fanGroup && p.fanGroup > 0) {
+      // fixed extent in groups: one step between groups (Spider stock: one back per deal)
+      const g = p.fanGroup;
+      const groups = Math.ceil(cards.length / g);
+      let step = p.fanStep.faceUp;
+      if (typeof p.extent === 'number' && groups > 1) step = Math.min(step, (p.extent - 1) / (groups - 1));
+      steps = cards.map((_, j) => (j < cards.length - 1 && Math.floor(j / g) !== Math.floor((j + 1) / g) ? step * unit : 0));
     } else {
       // fixed extent, optionally only the top `fanLimit` cards spread (draw-3 waste)
       const limit = p.fanLimit ?? cards.length;
@@ -264,6 +282,7 @@ export function computeLayout(specIn: LayoutSpec, s: GameState, vp: Viewport, tu
     radius: Math.max(3, cw * 0.07),
     piles,
     cards: cardsOut,
+    bigIndex,
   };
 }
 

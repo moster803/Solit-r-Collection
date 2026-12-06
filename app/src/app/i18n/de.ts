@@ -39,6 +39,8 @@ export const de = {
     time: 'Zeit',
     moves: 'Züge',
     progress: (done: number, total: number): string => `${done} von ${total} Karten abgelegt`,
+    /** Games counting finished runs (GameShelf.progressUnit 'run', Spider). */
+    progressRuns: (done: number, total: number): string => `${done} von ${total} Folgen fertig`,
     resumeLabel: (game: string, variant: string, ms: number, moves: number): string =>
       `Weiterspielen: ${game}${variant ? `, ${variant}` : ''}, Zeit ${fmtTime(ms)}, ${moves} ${moves === 1 ? 'Zug' : 'Züge'}`,
     // game tiles
@@ -146,7 +148,7 @@ export const de = {
     title: 'Geschafft!',
     summary: (ms: number, moves: number): string => `In ${fmtTime(ms)} Min. mit ${moves} ${moves === 1 ? 'Zug' : 'Zügen'}`,
     /** Numbered deals (games with `dealRange`). */
-    dealSolved: (n: string): string => `Spiel Nr. ${n} gelöst`,
+    dealSolved: (n: string, variant = ''): string => `Spiel Nr. ${n} gelöst${variant ? ` · ${variant}` : ''}`,
     nextDeal: (n: string): string => `Nächstes Spiel (Nr. ${n})`,
     /** Instead of "Neue Bestzeit!" and "So wenige Züge …" on the very first win of a game. */
     firstWin: (game: string): string => `Dein erster Sieg in ${game}!`,
@@ -161,6 +163,10 @@ export const de = {
   hint: {
     draw: 'Karte vom Stapel ziehen',
     recycle: 'Stapel umdrehen – tippe auf den leeren Stapel',
+    /** Spider: the hint is "deal a row". */
+    dealRow: 'Teile neue Karten aus – tippe auf den Stapel.',
+    /** Spider: the hint fills an empty column because the deal is blocked until none is empty. */
+    fillFirst: 'Erst die leeren Spalten füllen – dann austeilen.',
     noPasses: 'Keine Durchgänge mehr – der Stapel kann nicht mehr umgedreht werden.',
     none: 'Kein Tipp gefunden – probier es selbst weiter.',
     /** Only when the solver PROVED it (never said unasked). */
@@ -180,6 +186,10 @@ export const de = {
       toEmpty
         ? `Auf eine leere Spalte nur ${n} ${n === 1 ? 'Karte' : 'Karten'} auf einmal.`
         : `Nur ${n} ${n === 1 ? 'Karte' : 'Karten'} auf einmal – mach Zellen oder Spalten frei.`,
+    /** Only runs of one suit move as a unit (Spider). */
+    mixedRun: 'Nur Karten einer Farbe lassen sich zusammen verschieben.',
+    /** No row is dealt while a column is empty (Spider). */
+    dealBlocked: 'Erst alle leeren Spalten füllen – dann kannst du austeilen.',
     noSuchDeal: (min: string, max: string): string => `Diese Spielnummer gibt es nicht (${min} bis ${max}). Hier ist ein zufälliges Spiel.`,
     nextGame: 'Gilt ab dem nächsten Spiel.',
     newerData:
@@ -192,7 +202,7 @@ export const de = {
     appliesNext: 'Gilt ab dem nächsten Spiel.',
     autoPlay: 'Karten automatisch auf die Ablagen legen',
     autoPlayChoices: { off: 'Aus', safe: 'Wenn sicher', always: 'Immer' },
-    autoPlayNote: '„Wenn sicher“ legt nur Karten ab, die du im Spiel nicht mehr brauchst. In FreeCell gilt „Immer“ wie „Wenn sicher“: Abgelegte Karten kommen dort nicht zurück.',
+    autoPlayNote: '„Wenn sicher“ legt nur Karten ab, die du im Spiel nicht mehr brauchst. In FreeCell gilt „Immer“ wie „Wenn sicher“: Abgelegte Karten kommen dort nicht zurück. In Spider kommen fertige Folgen immer von selbst auf die Ablage.',
     tap: 'Antippen einer Karte',
     tapChoices: { move: 'Bewegt sie automatisch', select: 'Auswählen, dann Ziel antippen' },
     autoComplete: '„Automatisch ablegen“ anbieten, wenn sicher gewonnen',

@@ -67,6 +67,16 @@ export const MOTION = {
   rippleMs: 320,
   rippleScale: 1.25,
   sweepMs: 500,
+  /** Deal a row (Spider): column i starts i × dealRowStagger ms after column 0 (travel: dealTravel). */
+  dealRowStagger: 40,
+  /**
+   * Collect a finished run onto a foundation (RenderOptions.collect): card k of the target pile
+   * starts k × collectStagger ms after the first, flies collectTravel ms; the whole collect starts
+   * collectPause ms after the move that finished the run has landed.
+   */
+  collectStagger: 28,
+  collectTravel: 320,
+  collectPause: 140,
   /** Auto-complete. */
   autoStagger: 70,
   autoTravel: 220,

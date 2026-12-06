@@ -3,7 +3,7 @@
 Strict TypeScript + Vite, no UI framework, zero runtime dependencies.
 Design docs: `../docs/analyse/architektur.md` (architecture) and `../docs/analyse/kritik-am-plan.md` (review).
 
-Status: **Phase 4: FreeCell** is the second game (numbered deals, solver hints in a worker). Before that, **step 2 done**: engine, Klondike rules, persistence and migration (step 1), plus the app shell,
+Status: **Phase 5: Spider** is the third game (two decks, 1/2/4 suits through a face table, finished runs leave by themselves as forced follow-ups, numbered deals, visible-state lookahead hints; `../docs/analyse/spider.md`). **Phase 4: FreeCell** is the second game (numbered deals, solver hints in a worker). Before that, **step 2 done**: engine, Klondike rules, persistence and migration (step 1), plus the app shell,
 board renderer, input, dialogs, settings, stats, PWA and E2E tests (step 2). Phase 1b part 1 (visual layer):
 theme system with "Kiefer" (dark) / "Salbei" (light), new card faces and back, self-hosted OFL fonts,
 card options (Beschriftung, Großdruck, 4 Farben), "Über & Lizenzen", new name and icon. Phase 1b part 2 (motion,
@@ -40,7 +40,7 @@ src/engine/     DOM-free core (barrel: src/engine/index.ts)
   moves.ts      Move / Effect, effect helpers for games, apply/revert, applyMove
   history.ts    undo/redo stacks of entries (one entry = player move + autoplay, or an auto-complete run)
   hints.ts      rankedMoves / bestHint / movesFrom
-  autoplay.ts   policy off|safe|always, planAutoComplete
+  autoplay.ts   policy off|safe|always, planAutoComplete, drainFollowUps (forced follow-ups, MAX_FOLLOW_UPS)
   scoring.ts    score counter helpers (modes none|standard|cash)
   session.ts    GameSession – the object the UI talks to
 src/games/
@@ -54,6 +54,14 @@ src/games/
                 bounded `isStuck`, hint score), solver.ts (typed-array best-first solver with a 64-bit transposition
                 table, used by `solve`), layout.ts (cells/foundations row or side stacks), options.ts (4/3/2 cells),
                 shelf.ts, index.ts
+  spider/       (docs/analyse/spider.md) rules.ts (piles, natural runs by FACE suit, apply, canonical legalMoves,
+                `followUp` = a finished K→A run to the first empty foundation, validateState), deal.ts (numbers
+                1…1 000 000, `shuffledDeckV1` over `newDeck(2)`, same ids for every variant), options.ts (Farben
+                1/2/4, Punkte, cached face tables), analysis.ts (tap priorities, `whyNot` mixedRun/dealBlocked,
+                hintScore, hintPlan, bounded `isStuck`), search.ts (visible-state BFS lookahead: shortest plan to
+                the next reveal or finished run, face-down ids are opaque; `solve` never says "unsolvable"),
+                layout.ts (8 foundations + grouped stock above 10 columns; landscape stock left, foundations 2 × 4
+                right; `fanGroup`, `bigIndex`), shelf.ts (tile art, preview faces, progress in runs), index.ts
 src/persist/    kv.ts (namespaced, corruption-safe), savegame.ts, schema.ts (migrations), migrations/001-legacy-klondike.ts
 src/stats/      per game + variant statistics (incl. 'legacy' bucket)
 src/settings/   typed settings with defaults
@@ -120,12 +128,16 @@ tests/unit/     Vitest; fixtures in tests/fixtures (captured from the legacy app
    `tests/unit/registry.test.ts` checks that the shelf agrees with the module.
 3. Add tests: a rules table and a random playout. Copy `tests/unit/playout.test.ts`: it
    checks invariants and undo/redo/replay round-trips.
-4. Add the layout for portrait and landscape, and extend `tests/unit/layout.test.ts`.
+4. Add the layout for portrait and landscape, and extend `tests/unit/layout.test.ts` (or a `<id>-layout.test.ts`
+   like `spider-layout.test.ts`, which also checks the card widths with the real `computeLayout`).
 5. E2E: `openGame(page, deal, '<id>')` in `tests/e2e/helpers.ts` opens any game by URL; `tests/e2e/freecell.spec.ts`
-   is the template for a second game (layout via `state()`, taps, drags, undo, hints, win, resume, launcher). The
+   (and `tests/e2e/spider.spec.ts` for a game with follow-ups, a face table and a stock that deals rows)
+   is the template for another game (layout via `state()`, taps, drags, undo, hints, win, resume, launcher). The
    launcher, the statistics (a game switch on top) and Settings from the start page (one rules section per game)
    pick the new game up from the registry. Keep `launcherRenderMs()` < 50 ms at 4× CPU throttling: tile art cards
-   drop their hidden big-card picture group (`.ctr .cn`), so court cards in the art stay cheap.
+   drop their hidden big-card picture group (`.ctr .cn`) and face-down cards their front, the built art is cached per
+   (game, labels) and cloned, and tiles below the fold are laid out only when they come near the screen
+   (`content-visibility: auto`). With an odd number of games, the last tile spans the row on 2-column phone grids.
 
 Optional hooks (all generic, a game without them behaves like Klondike):
 
@@ -133,12 +145,15 @@ Optional hooks (all generic, a game without them behaves like Klondike):
 |---|---|
 | `dealRange: { min, max }` | Numbered deals: the HUD tag shows "Nr. 11.982" (plus " · <variant>" for a non-default variant), Menu → "Spiel wählen …" opens a number dialog (`data-dialog="choose-deal"`), and a `?deal=` outside the range gives the toast "Diese Spielnummer gibt es nicht …" and a random deal |
 | `randomSeed(o, random)` | Seed for "Neues Spiel" and "Zufällige Nummer" (e.g. FreeCell skips its unsolvable deals); default: engine `randomSeed()` |
-| `solve(s, o, budget)` | Pure, synchronous solver → `{ status: 'solved', moves } \| 'unsolvable' \| 'unknown'`. Hints then come from it: `src/solver/` runs it in a module worker (200k nodes / 3 s for a hint, a 50k / 1 s pre-solve 500 ms after the board settles, cached per board), the hint button shows a busy state after 150 ms, a solution is adopted as the hint plan (`GameSession.adoptPlan`, followed by `planHint()` after the player's own autoplay), "nicht lösbar" is only said when proved and asked for; `unknown` falls back to `hintScore`/`isStuck`. Without `Worker` it runs on the main thread with ≤ 20k nodes / 250 ms. `moves` must replay with `applyMove` and autoplay off (list automatic moves explicitly) |
-| `whyNot(s, from, index, to \| null, o)` | A refused tap (`to` = null) or drop gets a reason toast (`{ code: 'capacity', max, toEmpty }` → "Nur 3 Karten auf einmal – …") and the run shakes |
-| (`dealRange`, HUD) | A deal number in the HUD tag is never the first thing cut: when it does not fit (320 px, large text), the HUD closes its gaps (`.hud.tight`, `GameScreen.fitHud`) before the tag gets "…" |
-| `isStuck` | Runs synchronously after every move: keep it under ~5 ms (bounded search, answer false when the budget runs out) |
+| `solve(s, o, budget)` | Pure, synchronous solver → `{ status: 'solved', moves } \| 'unsolvable' \| 'unknown'`. Hints then come from it: `src/solver/` runs it in a module worker (200k nodes / 3 s for a hint, a 50k / 1 s pre-solve 500 ms after the board settles, cached per board), the hint button shows a busy state after 150 ms, a solution is adopted as the hint plan (`GameSession.adoptPlan`, followed by `planHint()` after the player's own autoplay), "nicht lösbar" is only said when proved and asked for; `unknown` falls back to `hintScore`/`isStuck`. Without `Worker` it runs on the main thread with ≤ 20k nodes / 250 ms. `moves` must replay with `applyMove` and autoplay off (list automatic moves explicitly; follow-ups are re-derived, never listed). Games with hidden cards (Spider) return a plan to the next progress point (a revealed card, a finished run) and never `unsolvable`; Spider caps its search at 20k nodes |
+| `whyNot(s, from, index, to \| null, o)` | A refused tap (`to` = null) or drop gets a reason toast and the run shakes. `MoveRefusal` codes (texts in `app/game/refusal.ts`): `{ code: 'capacity', max, toEmpty }` → "Nur 3 Karten auf einmal – …" (FreeCell); `{ code: 'mixedRun' }` → "Nur Karten einer Farbe lassen sich zusammen verschieben."; `{ code: 'dealBlocked' }` → "Erst alle leeren Spalten füllen – …". A tap on the stock that `tapAction` refuses asks `whyNot(s, stock, top, null)`: `dealBlocked` toasts and shakes the face-down stock top (`BoardView.shake(c, { faceDown: true })`) |
+| `followUp(s, o)` | A forced move the game makes by itself after every applied move (Spider: a finished K→A run goes to a foundation), independent of the autoplay setting. `drainFollowUps` (engine/autoplay.ts) applies it until null (≤ `MAX_FOLLOW_UPS` = 16) after the player move, each autoplay and auto-complete move, each simulated plan move and each replayed move, as uncounted steps (`applyMove(…, { count: false })`) marked `Step.follow`. One undo takes back the move with its follow-ups. Saves leave follow steps out (format v1 unchanged) and replay re-derives them; plans and `solve()` never list them. GameScreen animates a follow step after the previous flights landed plus `MOTION.collectPause`, as a collect (`RenderOptions.collect`: bottom card first, `collectStagger` 28 ms, `collectTravel` 320 ms, landing effects and one `suitComplete` only on the pile's top card) |
+| `faces(o)` | Face table (`FaceTable`, `suitFaces(nCards, suits)`, `faceOf`): the face each card id shows, e.g. all ♠ in 1-suit Spider. Ids stay unique (state, undo, saves, animation); the rules, BoardView (`setFaces`, called on every session change: new game, resume, rules change, `debugLoadState`), card titles, the win particles and the launcher preview (`GameShelf.faces`) use the face. Must return the same array for equal options |
+| `Move { t: 'dealRow' }` | A dealt row (Spider) flies column by column (`MOTION.dealRowStagger` 40 ms, `dealTravel`, turning over on arrival) with one riffle (`feedback('deal', { count })`, no vibration); a `dealRow` hint outlines the stock top and says "Teile neue Karten aus – tippe auf den Stapel." |
+| (`dealRange`, HUD) | A deal number in the HUD tag is never the first thing cut: when it does not fit (320 px, large text, a counter that gains a digit), the HUD closes its gaps (`.hud.tight`), then hides the words "Zeit / Züge / Punkte" visually (`.hud.bare`, screen readers keep them), before the tag gets "…" (`GameScreen.fitHud`, re-run when the tag, the size or a counter's length changes) |
+| `isStuck(s, o, thorough?)` | Runs synchronously after every move: keep it under ~5 ms (bounded search, answer false when the budget runs out). `thorough` = the player asked for a hint and none was found: a few hundred ms are fine, and a proof opens the stuck sheet instead of "Kein Tipp gefunden" (Spider: 20k states / 300 ms) |
 | `knownUnsolvable(seed, o)` | Deals lost from the start (FreeCell #11982 with 4 cells): a later "unsolvable" proof then says "Diese Verteilung ist nicht lösbar" instead of "nimm ein paar Züge zurück" (also when a cached solve proved the dealt board), and the win sheet's "Nächstes Spiel (Nr. …)" skips them |
-| `tapAction` | If a game has it, it decides alone: `null` means "refuse" (shake + `whyNot` toast), never "any legal move". Without it the shell plays the best-scoring legal move |
+| `tapAction` | If a game has it, it decides alone: `null` means "refuse" (shake + `whyNot` toast), never "any legal move". Without it the shell plays the best-scoring legal move. Either way, a tap on the run of the hint move just shown (until the board changes) plays that hint |
 | `autoMove(s, o, 'always')` | May be stricter than asked: FreeCell plays only safe cards for "Immer" (nothing comes back from its foundations, and the solver's plans autoplay only safe cards; hints broke otherwise). Auto-complete uses `autoCompleteStep` |
 
 Layout and launcher extras:
@@ -157,6 +172,31 @@ Layout and launcher extras:
 - `LayoutSpec.fill` (`minUpStep`, `indexPad`, `minScale`): a layout with little height (FreeCell landscape) lets long
   'fill' columns pack tighter before the cards shrink, and puts a floor under the shrink. `LayoutSpec.keepOrder`: pile
   groups whose left-to-right order survives left-hand mirroring (fixed-suit foundations).
+- `PileSpec.fanGroup: n` (fixed-extent fans): n consecutive cards share one fan position, one step per group
+  (`min(fanStep.faceUp, (extent − 1) / (groups − 1))`); Spider's stock shows one back per remaining deal.
+  `PileSpec.countBadge` adds the number of groups left on the top card (`.count-badge`, `BoardView.syncBadges`; its
+  z-index sits above its own pile, below later piles, flights and drags).
+- `GameShelf.previewCrop`: the "Weiterspielen" picture is cut to the saved board's cards (`cropMiniBoard`, at least the
+  tableau top + 2.5 card heights), for games whose long columns start short (Spider). The built picture is cached per
+  save and settings (`heroPicture` in launcher.ts) and cloned on later launcher renders.
+- `LayoutSpec.bigIndex: { below }`: when the GRID card width (before 'fill' shrinking, so it never flickers) is below
+  `below` px, `BoardLayout.bigIndex` is set, BoardView adds `.board.bigix` (rank 0.50 cw, pip 0.30 cw; Großdruck rank
+  0.56 cw) and the face-up step keeps room for it (`LayoutTuning.bigIndexCap` 0.35 / Großdruck 0.374). For boards
+  with many narrow columns (Spider: 29–38 px cards on phones).
+- `GameShelf.faces(raw)` (= the module's `faces`) colours the "Weiterspielen" preview; `GameShelf.progressUnit: 'run'`
+  counts finished 13-card runs there ("3 von 8 Folgen fertig") instead of foundation cards.
+- BoardView builds a card's front markup only when the card first shows its face (`ensureFront`; `audit()` reports a
+  face-up card without a front). A 104-card Spider board opens with 10 fronts instead of 104 (game-screen open at 4×
+  CPU throttling: longest task ≈ 110–160 ms instead of 220–310 ms; Klondike ≈ 130–190 ms instead of 250–340 ms).
+  `createCardElement(c, labels, face, withFront = true)` still builds the front for the launcher and the settings preview.
+- Win celebration (`celebrate(board, { suits })`): only the first deck (ids < 52) forms the rosette; of the other cards
+  only the one showing on each spot fades out in place, the ones under it are hidden at once (`.win-gone`; never
+  `.win`, which would bring back the buried cards' shadows); the particles use only the suits in play (GameScreen
+  passes the suits of the face table).
+- A finished run whose collect is still waiting in the step chain (`MOTION.collectPause`) is not lost when a press
+  ends the chain early: it flies with its `suitComplete` (`GameScreen.pendingCollect`); an undo drops it silently.
+- Saved games: `won` is recomputed from the board on load (a stored flag never freezes an unfinished board).
+- Holding Space deals one Spider row, not all (key repeats are ignored when the stock tap would deal a row).
 - Free cells sit on a tray plate (`.slot[data-hint=cell]::before`, theme token `--cell-tray`, per scheme): check full
   cells next to full foundations in BOTH schemes; the dark table swallows dark rims.
 - `InputHost.excess(pile, index)`: cards of a lifted run beyond the game's limit get the class `excess` while dragging
@@ -178,7 +218,9 @@ Layout and launcher extras:
   from another host.
 - Any state change (button, key, dialog, resize, visibility) must call `input.cancel()` first; drops
   re-check the version and the grabbed cards (`board-input.ts`).
-- Animations go through `BoardView.render()`; flying cards keep z = 1000 + final z until they land.
+- Animations go through `BoardView.render()`; flying cards keep z = 4000 + final z until they land (resting z is pile
+  order × 200 + index, so it stays below 4000 for up to 19 piles; drags 8000+, hint ghost 8600+). A collected run
+  waits in its column in the column's order and takes its foundation order (4000 + 3800 + index) when each card leaves.
 - Motion (design.md §3): every number lives in `src/render/motion.ts` (`T`, `EASE`, `MOTION`), the CSS tokens
   (`--t-*`, `--ease-*`, `--motion-scale`) in `tokens.css` mirror them (a unit test checks this). Three levels:
   `normal`; `reduced` (system "Animationen entfernen" or Settings "Reduziert": cards jump, flips are a 120 ms

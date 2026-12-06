@@ -2,10 +2,11 @@
  * Win celebration (own design, design.md §3; deliberately NOT the well-known bouncing
  * card cascade):
  *
- *   0.0 s  gather: the four finished foundations give a short staggered pulse
+ *   0.0 s  gather: the finished foundations give a short staggered pulse
  *   0.4 s  the 52 cards spiral out into a rosette: one ring per suit at radii
  *          R·(0.55, 0.7, 0.85, 1.0), neighbouring rings turning in opposite directions
- *          (1.6 s, --ease-io), then keep turning slowly
+ *          (1.6 s, --ease-io), then keep turning slowly. Two-deck games: only the first
+ *          deck (ids < 52) forms the rosette, the other cards fade out in place.
  *   0.6 s  one <canvas> overlay releases a single burst of 40–60 suit pips that drift
  *          upwards and fade out over 1.8 s (no flashing)
  *   1.4 s  `done` resolves: the win sheet rises
@@ -17,7 +18,7 @@
  * `stop()` removes every trace (animations, timers, rAF, canvas, listeners, classes).
  */
 
-import { rankOf, suitOf } from '../../engine/card';
+import { CARDS_PER_DECK, SUITS, rankOf, suitOf, type Suit } from '../../engine/card';
 import type { BoardView } from '../board-view';
 import {
   EASE,
@@ -69,7 +70,12 @@ function suitPaths(): Path2D[] {
   });
 }
 
-export function celebrate(board: BoardView): Celebration {
+export interface CelebrateOptions {
+  /** Suits in play (faces of the game; 1-suit Spider: [0]). Particles use only these. Default: all four. */
+  suits?: readonly Suit[];
+}
+
+export function celebrate(board: BoardView, opts: CelebrateOptions = {}): Celebration {
   active?.stop();
   const L = board.layout;
   if (!L || board.motion !== 'normal' || (typeof document !== 'undefined' && document.hidden)) {
@@ -90,14 +96,34 @@ export function celebrate(board: BoardView): Celebration {
     if (g.spec.kind !== 'foundation') continue;
     const top = board.cardElements.find((_, c) => L.cards[c]?.pile === id && L.cards[c]?.index === g.cards.length - 1);
     const inner = top?.firstElementChild as HTMLElement | null;
-    if (inner) anims.push(inner.animate([{ transform: 'scale(1)' }, { transform: `scale(${MOTION.pulseScale})`, offset: 0.4 }, { transform: 'scale(1)' }], { duration: MOTION.pulseMs + 60, delay: 60 + k * 70, easing: EASE.spring }));
+    if (!inner) continue; // an empty foundation (two-deck games end with all full, but be safe)
+    anims.push(inner.animate([{ transform: 'scale(1)' }, { transform: `scale(${MOTION.pulseScale})`, offset: 0.4 }, { transform: 'scale(1)' }], { duration: MOTION.pulseMs + 60, delay: 60 + k * 70, easing: EASE.spring }));
     k++;
   }
 
-  // 2. rosette
+  // 2. rosette. Two-deck games: the rosette has one place per card of a deck, so the second
+  // deck leaves in place. Cheaply: only its card that shows on each spot fades (at most one per
+  // foundation); the ones lying exactly under it are hidden in the same style pass. They do not
+  // get `.win` either (that would bring back the resting shadows of the buried cards).
+  const shown = new Map<string, number>();
+  board.cardElements.forEach((_, c) => {
+    const p = L.cards[c];
+    if (!p || c < CARDS_PER_DECK) return;
+    const spot = `${p.pile}|${Math.round(p.x)}|${Math.round(p.y)}`;
+    const prev = shown.get(spot);
+    if (prev === undefined || (L.cards[prev]?.index ?? -1) < p.index) shown.set(spot, c);
+  });
+  const fading = new Set(shown.values());
   board.cardElements.forEach((el, c) => {
     const p = L.cards[c];
     if (!p) return;
+    if (c >= CARDS_PER_DECK) {
+      if (fading.has(c)) {
+        el.classList.add('win-out');
+        anims.push(el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MOTION.winRosette / 2, delay: t0, easing: EASE.io, fill: 'both' }));
+      } else el.classList.add('win-gone');
+      return;
+    }
     const s = suitOf(c);
     const r = rankOf(c);
     const start = toPolar(cx, cy, p.x + L.cw / 2, p.y + L.ch / 2);
@@ -151,6 +177,7 @@ export function celebrate(board: BoardView): Celebration {
     const st = getComputedStyle(board.el);
     const colours = ['--accent', '--face', '--ink-red'].map((n, i) => st.getPropertyValue(n).trim() || ['#e8b65a', '#f7f4ec', '#c21e32'][i] as string);
     const shapes = suitPaths();
+    const inPlay = opts.suits?.length ? opts.suits : SUITS;
     const parts: Particle[] = makeParticles(effectRandom((Math.random() * 2 ** 31) | 0));
     const begin = performance.now();
     const frame = (now: number): void => {
@@ -172,7 +199,7 @@ export function celebrate(board: BoardView): Celebration {
         ctx.fillStyle = colours[q.colour % colours.length] as string;
         ctx.setTransform(cos * sz, sin * sz, -sin * sz, cos * sz, (cx + st2.x) * dpr, (cy + st2.y) * dpr);
         ctx.translate(-50, -50);
-        ctx.fill(shapes[q.suit] as Path2D);
+        ctx.fill(shapes[inPlay[q.suit % inPlay.length] as Suit] as Path2D);
       }
       if (alive) raf = requestAnimationFrame(frame);
       else stopParticles();
@@ -218,9 +245,9 @@ export function celebrate(board: BoardView): Celebration {
 export function clearCelebration(board: BoardView): void {
   active?.stop();
   for (const el of board.cardElements) {
-    if (!el.classList.contains('win')) continue;
+    if (!el.classList.contains('win') && !el.classList.contains('win-out') && !el.classList.contains('win-gone')) continue;
     for (const a of el.getAnimations()) a.cancel();
-    el.classList.remove('win');
+    el.classList.remove('win', 'win-out', 'win-gone');
   }
   for (const cv of board.el.querySelectorAll('canvas.celebrate')) cv.remove();
   board.invalidate();

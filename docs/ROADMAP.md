@@ -24,8 +24,8 @@ Die ausführlichen Analysen, auf denen dieser Plan beruht, liegen in [`docs/anal
 | 1b | Neues Design und Animationen | fertig, live unter /next/ (mit Bildkarten Variante A) |
 | 2 | Komfort, Feinschliff von Bedienung und Optik, Umstieg auf die Hauptadresse | Teil 1 live unter /next/ (Töne, Vibration, neue Startseite, App-Symbol); Umstieg erst nach Test auf dem Handy |
 | 3 | Lösbare Spiele, Tagesaufgabe, Punkte-Modi, Statistik, weitere Designs | offen |
-| 4 | FreeCell | fertig auf dem Branch (klassische Spielnummern 1–1.000.000 mit "Spiel wählen", 4/3/2 freie Zellen, Mehrfachzüge, Tipps vom Löser im Hintergrund, "nicht lösbar"-Hinweis); Test auf dem Handy steht aus |
-| 5 | Spider (1, 2 oder 4 Farben) | offen |
+| 4 | FreeCell | live unter /next/ (klassische Spielnummern 1–1.000.000 mit "Spiel wählen", 4/3/2 freie Zellen, Mehrfachzüge, Tipps vom Löser im Hintergrund, "nicht lösbar"-Hinweis); Test auf dem Handy steht aus |
+| 5 | Spider (1, 2 oder 4 Farben) | fertig auf dem Branch (Spielnummern 1–1.000.000, 1/2/4 Farben, fertige Folgen wandern von selbst auf die Ablage, Austeilen Spalte für Spalte, Hinweise wenn Austeilen oder ein gemischter Lauf nicht geht, Tipps ohne Blick auf verdeckte Karten, große Kartenecken auf schmalen Handys, optional Punkte); Test auf dem Handy steht aus |
 | 6 | Schnelle Spiele: TriPeaks, Golf, Pyramide | offen |
 | 7 | Weitere Spiele, Erfolge, Bedienung mit Screenreader und Tastatur | offen |
 

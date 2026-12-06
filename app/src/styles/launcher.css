@@ -274,13 +274,26 @@
   gap: 0.7rem;
 }
 .tiles {
+  container: tiles / inline-size;
   display: grid;
   /* auto-fit: one game fills the row; with more games phones get two columns */
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
   gap: 0.8rem;
 }
+/* Exactly two columns (2 × 9.5rem + 0.8rem gap ≤ width < 3 × 9.5rem + 2 × 0.8rem): an odd last
+   tile spans the row instead of leaving an empty half cell. Wider grids are unchanged. */
+@container tiles (19.8rem <= width < 30.1rem) {
+  .tile:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
 .tile {
   container: tile / inline-size;
+  /* A tile below the fold is laid out only when it comes near the screen: the launcher is built
+     anew on every visit and must stay fast with more games (launcher.spec perf test). The size
+     estimate is only used until the tile was shown once (`auto` remembers its real height). */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 22rem;
   position: relative;
   background: color-mix(in srgb, var(--surface) 94%, transparent);
   color: var(--text);

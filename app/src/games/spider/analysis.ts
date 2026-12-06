@@ -1,0 +1,216 @@
+/**
+ * Spider move analysis (docs/analyse/spider.md §7, §9): tap priorities, refusal reasons, hint
+ * scores, the multi-move hint plan and the "no productive moves" check. All pure.
+ */
+
+import { rankOf, type CardId } from '../../engine/card';
+import type { Move } from '../../engine/moves';
+import { cloneState, type GameState, type PileId } from '../../engine/state';
+import type { MoveRefusal } from '../types';
+import { faces, type SpiderOptions } from './options';
+import {
+  RUN,
+  STOCK,
+  TABLEAU,
+  apply,
+  canDeal,
+  canDrop,
+  canPickUp,
+  descStart,
+  faceSuit,
+  firstEmptyColumn,
+  isLegal,
+  isTableau,
+  legalMoves,
+  natural,
+  piles,
+  runStart,
+  tableauCount,
+} from './rules';
+import { lookahead } from './search';
+
+/* ------------------------------------------------------------------ tap */
+
+/**
+ * Single tap = smart move (§7.2). The stock deals a row (if legal). A natural run goes to
+ * (1) a non-empty column whose top has the run's face suit, the longest natural run ending at
+ * that top first; (2) another non-empty column, the longest descending face-up sequence ending
+ * at its top first; (3) the first empty column, unless the run is the whole column. Ties go to
+ * the leftmost column.
+ */
+export function tapAction(s: GameState, pile: PileId, index: number, o: SpiderOptions): Move | null {
+  if (s.won) return null;
+  if (pile === STOCK) return canDeal(s) ? { t: 'dealRow' } : null;
+  if (!canPickUp(s, pile, index, o)) return null;
+  const f = faces(o);
+  const c = piles(s, pile)[index] as CardId;
+  const suit = faceSuit(f, c);
+  let same: PileId | null = null;
+  let sameLen = -1;
+  let other: PileId | null = null;
+  let otherLen = -1;
+  for (const t of TABLEAU) {
+    if (t === pile) continue;
+    const tp = piles(s, t);
+    const tc = tp[tp.length - 1];
+    if (tc === undefined || !canDrop(s, pile, index, t, o)) continue;
+    if (faceSuit(f, tc) === suit) {
+      const len = tp.length - runStart(s, tp, f);
+      if (len > sameLen) {
+        same = t;
+        sameLen = len;
+      }
+    } else {
+      const len = tp.length - descStart(s, tp);
+      if (len > otherLen) {
+        other = t;
+        otherLen = len;
+      }
+    }
+  }
+  const to = same ?? other ?? (index > 0 ? firstEmptyColumn(s) : undefined);
+  return to ? { t: 'move', from: pile, index, to } : null;
+}
+
+/* ------------------------------------------------------------------ refusal reason */
+
+/**
+ * Why a tap (`to` = null) or drop is refused, when the reason is worth telling (§7.3):
+ * - the stock while a column is empty and the tableau holds ≥ 10 cards → dealBlocked;
+ * - a face-up, rank-descending run of more than one face suit → mixedRun.
+ * Null for everything else (shake only).
+ */
+export function whyNot(s: GameState, from: PileId, index: number, to: PileId | null, o: SpiderOptions): MoveRefusal | null {
+  if (s.won) return null;
+  if (from === STOCK) {
+    if (to !== null || !piles(s, STOCK).length) return null;
+    return firstEmptyColumn(s) !== undefined && tableauCount(s) >= 10 ? { code: 'dealBlocked' } : null;
+  }
+  if (!isTableau(from) || !s.piles[from]) return null;
+  const p = piles(s, from);
+  if (index < 0 || index >= p.length || index < descStart(s, p)) return null;
+  const f = faces(o);
+  const suit = faceSuit(f, p[index] as CardId);
+  for (let i = index + 1; i < p.length; i++) if (faceSuit(f, p[i] as CardId) !== suit) return { code: 'mixedRun' };
+  return null;
+}
+
+/* ------------------------------------------------------------------ hints */
+
+/**
+ * Heuristic value of a single move (§9.3; > 0 = worth suggesting): +200 completes a run, +100
+ * reveals a face-down card, +60 empties its source column, +40 + run length when the target top
+ * has the run's face suit, −60 when the move breaks a natural run at the source. dealRow, moves
+ * to an empty column that reveal nothing and any other move: 0.
+ *
+ * A move scores > 0 only when it strictly increases (finished runs, revealed cards, natural
+ * links, empty columns) in that lexicographic order, so following positive hints cannot loop.
+ */
+export function hintScore(s: GameState, m: Move, o: SpiderOptions): number {
+  if (m.t !== 'move' || !isTableau(m.to) || !isLegal(s, m, o)) return 0;
+  const f = faces(o);
+  const p = piles(s, m.from);
+  const tp = piles(s, m.to);
+  const c = p[m.index] as CardId;
+  const len = p.length - m.index;
+  const below = m.index > 0 ? (p[m.index - 1] as CardId) : undefined;
+  const tc = tp[tp.length - 1];
+  let score = 0;
+  if (tc !== undefined) {
+    const join = faceSuit(f, tc) === faceSuit(f, c);
+    const natLen = len + (join ? tp.length - runStart(s, tp, f) : 0);
+    if (natLen >= RUN && rankOf(p[p.length - 1] as CardId) === 1) score += 200;
+    if (join) score += 40 + len;
+    if (below === undefined) score += 60;
+  }
+  if (below !== undefined) {
+    if (s.faceUp[below] !== 1) score += 100;
+    else if (natural(f, below, c)) score -= 60;
+  }
+  return score;
+}
+
+/** Lookahead budget of `hintPlan`. */
+export const HINT_NODES = 3000;
+
+/**
+ * The fill move that unblocks a deal: the maximal natural run at the top of a column with ≥ 2
+ * cards into the first empty column (a King-headed run +10, then longer runs, then the leftmost
+ * source). When the run is the whole column, all but its bottom card go (last resort).
+ */
+export function fillMove(s: GameState, o: SpiderOptions): Move | null {
+  const empty = firstEmptyColumn(s);
+  if (!empty) return null;
+  const f = faces(o);
+  let best: Move | null = null;
+  let bestScore = -Infinity;
+  for (const t of TABLEAU) {
+    const p = piles(s, t);
+    if (p.length < 2) continue;
+    let i = runStart(s, p, f);
+    let penalty = 0;
+    if (i >= p.length) continue;
+    if (i === 0) {
+      i = 1;
+      penalty = 100;
+    }
+    const score = (rankOf(p[i] as CardId) === 13 ? 10 : 0) + (p.length - i) - penalty;
+    if (score > bestScore) {
+      best = { t: 'move', from: t, index: i, to: empty };
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+/**
+ * Multi-move hint (§9.4) for when no single move scores > 0: the lookahead plan to the next
+ * reveal or finished run; else deal a row; else, while the deal is blocked by empty columns,
+ * fill every empty column (one fill per empty column, simulated in order) and deal; else null.
+ *
+ * Deviation from §9.4 "[fill] when several columns are empty": a lone fill is undone by the next
+ * positive single hint (moving the run back empties a column, +60), so hints would loop. The
+ * whole plan [fill, …, fill, dealRow] is followed by the session instead.
+ */
+export function hintPlan(s: GameState, o: SpiderOptions): Move[] | null {
+  if (s.won) return null;
+  const r = lookahead(s, o, HINT_NODES);
+  if (r.status === 'found') return r.moves;
+  if (canDeal(s)) return [{ t: 'dealRow' }];
+  if (!piles(s, STOCK).length) return null;
+  const sim = cloneState(s);
+  const out: Move[] = [];
+  while (!canDeal(sim)) {
+    const fill = fillMove(sim, o);
+    if (!fill || !isLegal(sim, fill, o) || out.length >= TABLEAU.length) return null;
+    apply(sim, fill, o);
+    out.push(fill);
+  }
+  out.push({ t: 'dealRow' });
+  return out;
+}
+
+/* ------------------------------------------------------------------ status */
+
+/** Lookahead budget of `isStuck` (it runs after every move): states, and a wall-clock guard in ms. */
+export const STUCK_NODES = 500;
+export const STUCK_MS = 15;
+/**
+ * Budget of the thorough check (`isStuck(…, true)`): only when the player asked for a hint and
+ * none was found, so a longer wait is fine. Exhausting the visible board proves "no progress".
+ */
+export const STUCK_THOROUGH_NODES = 20_000;
+export const STUCK_THOROUGH_MS = 300;
+
+/**
+ * "Keine sinnvollen Züge" (§9.5): never while the stock has cards (a deal is possible, or a
+ * fill makes it possible). With an empty stock: no legal move → true; else a lookahead of
+ * `budget` states: progress found or budget exhausted (states, or `maxMs` on a slow device) →
+ * false, nothing reachable → true.
+ */
+export function isStuck(s: GameState, o: SpiderOptions, budget = STUCK_NODES, maxMs = STUCK_MS): boolean {
+  if (s.won) return false;
+  if (piles(s, STOCK).length) return false;
+  if (!legalMoves(s, o).length) return true;
+  return lookahead(s, o, budget, maxMs).status === 'none';
+}

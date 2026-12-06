@@ -7,7 +7,7 @@
  */
 
 import type { GameModule } from '../games/types';
-import { nextAutoMove, planAutoComplete, type AutoPlayPolicy } from './autoplay';
+import { drainFollowUps, nextAutoMove, planAutoComplete, type AutoPlayPolicy } from './autoplay';
 import { History, type HistoryEntry, type Step } from './history';
 import { bestHint, movesFrom } from './hints';
 import { applyMove, type Move } from './moves';
@@ -70,12 +70,13 @@ export class GameSession<O extends object> {
   }
 
   /**
-   * Plays a move (plus the automatic foundation moves it triggers under `autoPlay`) as one
-   * undo step. Returns null (and changes nothing) if the move is illegal or the game is over.
+   * Plays a move (plus its forced follow-ups and the automatic foundation moves it triggers
+   * under `autoPlay`) as one undo step. Returns null (and changes nothing) if the move is illegal or the game is over.
    */
   play(m: Move, autoPlay: AutoPlayPolicy = 'off'): PlayResult | null {
     if (!this.isLegal(m)) return null;
     const steps: Step[] = [applyMove(this.game, this.state, m, this.opts)];
+    steps.push(...drainFollowUps(this.game, this.state, this.opts));
     this.chainAuto(steps, autoPlay);
     return this.commit({ kind: 'player', steps });
   }
@@ -99,7 +100,11 @@ export class GameSession<O extends object> {
     if (this.state.won) return null;
     const plan = planAutoComplete(this.game, this.state, this.opts);
     if (!plan) return null;
-    const steps = plan.map((m) => applyMove(this.game, this.state, m, this.opts));
+    const steps: Step[] = [];
+    for (const m of plan) {
+      steps.push(applyMove(this.game, this.state, m, this.opts));
+      steps.push(...drainFollowUps(this.game, this.state, this.opts));
+    }
     return this.commit({ kind: 'auto', steps });
   }
 
@@ -148,7 +153,7 @@ export class GameSession<O extends object> {
 
   /**
    * Adopts a multi-move plan (e.g. a solver's solution) as the hint plan. The moves are
-   * simulated on a copy with `applyMove`; if any step is illegal nothing is kept and the
+   * simulated on a copy with `applyMove` (plus forced follow-ups, which plans never list); if any step is illegal nothing is kept and the
    * result is null. Otherwise returns the first move (later `hint()` / `planHint()` calls
    * follow the plan while the board stays on it).
    */
@@ -166,6 +171,7 @@ export class GameSession<O extends object> {
       for (const m of moves) {
         keys.push(planKey(sim));
         applyMove(this.game, sim, m, this.opts);
+        drainFollowUps(this.game, sim, this.opts);
       }
     } catch {
       return null;
@@ -194,9 +200,10 @@ export class GameSession<O extends object> {
     return this.game.tapAction(this.state, pile, index, this.opts);
   }
 
-  /** "Keine sinnvollen Züge mehr" — heuristic, never call it lost. */
-  isStuck(): boolean {
-    return !this.state.won && !!this.game.isStuck?.(this.state, this.opts);
+  /** "Keine sinnvollen Züge mehr" — heuristic, never call it lost. `thorough`: see GameModule.isStuck. */
+  isStuck(thorough = false): boolean {
+    if (this.state.won || !this.game.isStuck) return false;
+    return thorough ? this.game.isStuck(this.state, this.opts, true) : this.game.isStuck(this.state, this.opts);
   }
 
   score(): number | null {
@@ -212,6 +219,7 @@ export class GameSession<O extends object> {
       const am = nextAutoMove(this.game, this.state, this.opts, autoPlay);
       if (!am || !this.game.isLegal(this.state, am, this.opts)) break;
       steps.push(applyMove(this.game, this.state, am, this.opts));
+      steps.push(...drainFollowUps(this.game, this.state, this.opts));
     }
   }
 

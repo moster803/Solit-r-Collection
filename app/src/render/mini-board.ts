@@ -10,7 +10,7 @@
  * picture follows Kiefer / Salbei and the 4-colour presets without being rebuilt.
  */
 
-import { rankOf, suitOf, type CardId } from '../engine/card';
+import { faceOf, rankOf, suitOf, type CardId, type FaceTable } from '../engine/card';
 import type { LayoutSpec, PileKind } from '../engine/pile';
 import type { GameState, PileId } from '../engine/state';
 import { computeLayout, type LayoutTuning } from './layout-engine';
@@ -23,6 +23,8 @@ export interface SavedBoard {
 
 export interface MiniCard {
   card: CardId;
+  /** Displayed face (= card unless the game has a face table, e.g. 1-suit Spider). */
+  face: CardId;
   x: number;
   y: number;
   up: boolean;
@@ -49,12 +51,17 @@ export interface MiniBoard {
   /** Cards on foundation piles / all cards on the board. */
   foundationCards: number;
   totalCards: number;
+  /** Lowest edge of any slot or card, plus the padding (≤ height). */
+  contentBottom: number;
+  /** Top of the highest tableau slot (height when there is none). */
+  tableauTop: number;
 }
 
 /** The index needs less room at this size than on the real board (only the rank is drawn). */
-const MINI_TUNING: Partial<LayoutTuning> = { maxCardWidth: 1000, minCardWidth: 4, minUpStep: 0.2, minDownStep: 0.06, indexCap: 0.3, indexPad: 1 };
+const MINI_TUNING: Partial<LayoutTuning> = { maxCardWidth: 1000, minCardWidth: 4, minUpStep: 0.2, minDownStep: 0.06, indexCap: 0.3, bigIndexCap: 0.3, indexPad: 1 };
 
-export function miniBoard(spec: LayoutSpec, board: SavedBoard, width: number, height: number, leftHanded = false): MiniBoard {
+/** `faces` = the game's face table for the saved options (GameShelf.faces), if it has one. */
+export function miniBoard(spec: LayoutSpec, board: SavedBoard, width: number, height: number, leftHanded = false, faces?: FaceTable): MiniBoard {
   const faceUp = new Uint8Array(board.faceUp.length);
   for (let i = 0; i < faceUp.length; i++) faceUp[i] = board.faceUp.charCodeAt(i) === 49 ? 1 : 0;
   const piles: Record<PileId, CardId[]> = {};
@@ -78,10 +85,29 @@ export function miniBoard(spec: LayoutSpec, board: SavedBoard, width: number, he
       const next = g.cards[j + 1];
       // hidden under the next card of the same pile (stock, foundations, the waste's buried part)
       if (next && Math.abs(next.x - p.x) < 0.25 && Math.abs(next.y - p.y) < 0.25) return;
-      cards.push({ card: c, x: p.x, y: p.y, up: faceUp[c] === 1, top: j === ids.length - 1 });
+      cards.push({ card: c, face: faceOf(faces, c), x: p.x, y: p.y, up: faceUp[c] === 1, top: j === ids.length - 1 });
     });
   }
-  return { width, height, cw: L.cw, ch: L.ch, r: Math.max(1.5, L.cw * 0.08), slots, cards, foundationCards, totalCards };
+  let bottom = 0;
+  let tableauTop = height;
+  for (const sl of slots) {
+    bottom = Math.max(bottom, sl.y + L.ch);
+    if (sl.kind === 'tableau') tableauTop = Math.min(tableauTop, sl.y);
+  }
+  for (const c of cards) bottom = Math.max(bottom, c.y + L.ch);
+  const contentBottom = Math.min(height, bottom + pad);
+  return { width, height, cw: L.cw, ch: L.ch, r: Math.max(1.5, L.cw * 0.08), slots, cards, foundationCards, totalCards, contentBottom, tableauTop };
+}
+
+/**
+ * The mini board cut to its content (GameShelf.previewCrop: long columns that rarely fill the
+ * box): as high as the lowest card, but always the tableau's top plus `minCards` card heights.
+ * Only the picture's height changes (the cards keep their size and place).
+ */
+export function cropMiniBoard(m: MiniBoard, minCards = 2.5): MiniBoard {
+  const min = m.tableauTop < m.height ? m.tableauTop + minCards * m.ch + Math.max(2, m.width * 0.02) : m.height;
+  const height = Math.round(Math.min(m.height, Math.max(m.contentBottom, min)) * 10) / 10;
+  return height < m.height ? { ...m, height } : m;
 }
 
 const f = (n: number): string => String(Math.round(n * 10) / 10);
@@ -120,8 +146,8 @@ export function miniBoardSvg(m: MiniBoard, labels: readonly string[], id = 'mb')
       out += `<use href="#${id}-b" x="${f(c.x)}" y="${f(c.y)}"/>`;
       continue;
     }
-    const s = suitOf(c.card);
-    const label = labels[rankOf(c.card)] ?? '?';
+    const s = suitOf(c.face);
+    const label = labels[rankOf(c.face)] ?? '?';
     out +=
       `<rect class="mc" x="${f(c.x)}" y="${f(c.y)}" width="${f(cw)}" height="${f(ch)}" rx="${f(r)}"/>` +
       `<text class="i${s}${label.length > 1 ? ' t' : ''}" x="${f(c.x + cw * 0.07)}" y="${f(c.y + cw * 0.06 + rk * 0.72)}" font-size="${f(rk)}">${label}</text>` +

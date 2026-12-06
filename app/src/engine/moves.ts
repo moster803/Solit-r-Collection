@@ -199,10 +199,21 @@ export function restoreEffect(before: GameState, after: GameState): Effect {
 
 /* ------------------------------------------------------------------ engine entry point */
 
-/** Applies one move through the game and adds the engine's 'moves' effect. Throws if illegal. */
-export function applyMove<O extends object>(game: GameModule<O>, s: GameState, m: Move, o: O): { move: Move; effects: Effect[] } {
+/**
+ * Applies one move through the game and adds the engine's 'moves' effect. Throws if illegal.
+ * `count: false` (forced follow-ups, see `GameModule.followUp`) leaves the move counter alone
+ * and adds no 'moves' effect.
+ */
+export function applyMove<O extends object>(
+  game: GameModule<O>,
+  s: GameState,
+  m: Move,
+  o: O,
+  opts?: { count?: boolean },
+): { move: Move; effects: Effect[] } {
   if (!game.isLegal(s, m, o)) throw new IllegalMoveError(m);
   const effects = game.apply(s, m, o);
+  if (opts?.count === false) return { move: m, effects };
   const from = s.moves;
   s.moves = from + 1;
   effects.push({ t: 'moves', from, to: from + 1 });

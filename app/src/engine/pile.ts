@@ -35,6 +35,17 @@ export interface PileSpec {
   /** Only the top N cards are spread (draw-3 waste); the rest stack under the first. */
   fanLimit?: number;
   /**
+   * Consecutive cards sharing one fan position (Spider stock: 10 = one deal), for fixed-extent
+   * fans: the pile shows one card per group of `fanGroup` cards, offset by one step per group
+   * (step = min(fanStep.faceUp, (extent − 1) / (groups − 1))). Replaces `fanLimit`.
+   */
+  fanGroup?: number;
+  /**
+   * With `fanGroup`: a small number on the pile's top card says how many groups are left
+   * (Spider stock: the deals left), since the fanned backs are only slivers on phones.
+   */
+  countBadge?: boolean;
+  /**
    * How far the pile may grow along `fan`, in card units measured from `at` (incl. the
    * card itself). 'fill' = up to the board edge.
    */
@@ -76,6 +87,12 @@ export interface LayoutSpec {
    * original order.
    */
   keepOrder?: readonly (readonly PileId[])[];
+  /**
+   * Below this GRID card width (px, before 'fill' shrinking, so it never flickers) the board uses
+   * the big card index (`BoardLayout.bigIndex`, CSS `.board.bigix`); fanned steps then keep room
+   * for the larger rank (`LayoutTuning.bigIndexCap`). For boards with many narrow columns.
+   */
+  bigIndex?: { below: number };
 }
 
 /** Lookup helper. */
