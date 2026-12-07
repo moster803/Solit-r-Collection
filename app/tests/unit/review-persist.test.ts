@@ -33,7 +33,7 @@ describe('data from a newer app version is never deleted or overwritten', () => 
     const newerSettings = JSON.stringify({ v: 2, global: { autoPlay: 'never-heard-of' } });
     st.setItem(DEFAULT_PREFIX + gameKey('klondike'), newerSave);
     st.setItem(DEFAULT_PREFIX + SETTINGS_KEY, newerSettings);
-    st.setItem(DEFAULT_PREFIX + META_KEY, JSON.stringify({ schema: 2, migrated: ['001-legacy-klondike', '002-future'], updatedAt: 1 }));
+    st.setItem(DEFAULT_PREFIX + META_KEY, JSON.stringify({ schema: 3, migrated: ['001-legacy-klondike', '002-beta-import', '003-future'], updatedAt: 1 }));
 
     const rep = runMigrations(kv, st);
     expect(rep.newer).toBe(true);

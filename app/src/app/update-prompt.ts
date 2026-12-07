@@ -10,6 +10,7 @@
  */
 
 import { registerSW } from 'virtual:pwa-register';
+import { PING, PONG, legacyCaches } from '../pwa/takeover';
 import { t } from './i18n';
 import { actionToast, toast, type ToastHandle } from './shell/toast';
 import type { App } from './app';
@@ -18,6 +19,13 @@ const CHECK_EVERY_MS = 5 * 60 * 1000;
 
 export function setupUpdates(app: App): void {
   if (!('serviceWorker' in navigator) || import.meta.env.DEV || !location.protocol.startsWith('http')) return;
+  // The one-time takeover of the legacy app (src/pwa/takeover.ts) moves every open page that
+  // does not answer this into the new app; pages of this app answer, so they are left alone.
+  navigator.serviceWorker.addEventListener('message', (e: MessageEvent) => {
+    const data = e.data as { type?: unknown } | null;
+    if (data && data.type === PING) e.ports[0]?.postMessage(PONG);
+  });
+  navigator.serviceWorker.startMessages();
   let prompt: ToastHandle | null = null;
   let lastCheck = Date.now();
   let offlineShown = false;
@@ -33,6 +41,36 @@ export function setupUpdates(app: App): void {
     location.reload();
   };
 
+  // A worker took control without the player asking ("Aktualisieren" sets `asked`). Either the
+  // takeover of the legacy app (our worker; it deleted the legacy caches before claiming: nothing
+  // to do, this page is already the new app), or a ROLLBACK: the legacy worker (deploy.yml
+  // fassung = alt) installs, skips waiting and claims every page itself, so workbox never sees a
+  // waiting worker and shows no prompt. Under it this page's game chunks are gone (404), so
+  // reload into the legacy app, at a quiet moment and with the game saved.
+  // The controller changes at the START of the new worker's activation; ours deletes the legacy
+  // caches in its activate handler, so look only once it is 'activated'.
+  let asked = false;
+  const activated = (w: ServiceWorker): Promise<void> =>
+    new Promise((resolve) => {
+      if (w.state === 'activated' || w.state === 'redundant') return resolve();
+      const on = (): void => {
+        if (w.state !== 'activated' && w.state !== 'redundant') return;
+        w.removeEventListener('statechange', on);
+        resolve();
+      };
+      w.addEventListener('statechange', on);
+    });
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    const controller = navigator.serviceWorker.controller;
+    if (asked || !controller || !('caches' in window)) return;
+    void activated(controller)
+      .then(() => legacyCaches(caches, new URL('./', location.href).href))
+      .then((legacy) => {
+        if (legacy.length && !asked) void reloadWhenIdle();
+      })
+      .catch(() => undefined);
+  });
+
   const updateSW = registerSW({
     immediate: true,
     onNeedRefresh() {
@@ -47,6 +85,7 @@ export function setupUpdates(app: App): void {
             onClick: () => {
               prompt?.close();
               prompt = null;
+              asked = true;
               void app.whenIdle().then(() => {
                 app.flushSave();
                 void updateSW(true);

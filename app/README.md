@@ -12,9 +12,81 @@ lift/tilt/magnet drag, deal in dealing order, scaleX flips, foundation pulse + r
 sheet slide + swipe-to-close, screen fade. Phase 2 (part): synthesised sounds and vibration (design.md §3,
 Settings → Ton und Vibration), app icon with the "Gitter" back, new start page ("Weiterspielen" card with a mini
 preview of the saved board, game tiles with card art and win rate).
-This build is the `/next/` beta (`APP_CHANNEL=next`, the default): storage prefix `solitaire-beta/`,
-manifest name "Solitär Kollektion (Test)" (short "Solitär Test") with its own `id`, and cache names `solitaire-next-*`.
-`APP_CHANNEL=stable npm run build` builds the real app identity (`solitaire/`, "Solitär Kollektion").
+**Umstieg (Phase 2) done:** the app is live at the main address (root of the Pages site) and has replaced the legacy
+app there; see "Channels, deploy and rollback" below.
+
+## Channels, deploy and rollback
+
+| Channel | Build | Identity |
+|---|---|---|
+| `stable` | `APP_CHANNEL=stable npm run build` | **the real app, deployed at the root.** Storage prefix `solitaire/`, caches `solitaire-*`, title/manifest name "Solitär Kollektion", short name "Solitär", manifest **without `id`** (see below), `start_url`/`scope` `./` |
+| `next` (default) | `npm run build` | the former `/next/` beta identity: prefix `solitaire-beta/`, caches `solitaire-next-*`, "Solitär Kollektion (Test)" / "Solitär Test", manifest `id` `solitaire-next`. **No longer deployed**; used by `npm run dev` and the E2E tests so they never touch real data |
+
+**Deploy** (`../.github/workflows/deploy.yml`, every push to `main`): check → test → `APP_CHANNEL=stable npm run build` →
+`node app/scripts/assemble-site.mjs _site` → GitHub Pages. The artifact:
+
+```
+/                  the stable build: index.html, sw.js, manifest.webmanifest, icons/, assets/
+/klondike/         public/klondike/index.html: redirect stub for the legacy deep link → ../#/play/klondike (query kept;
+                   precached, so it works offline)
+/next/             deploy/next/: the retired beta. index.html unregisters the /next/ worker, clears the
+                   solitaire-next-* caches and goes to ../; sw.js replaces the beta's worker in browsers that still
+                   have it (skipWaiting, clears its caches, unregisters itself, sends open pages to ../)
+```
+
+`assemble-site.mjs` refuses a build whose manifest is not the stable identity. CI (`../.github/workflows/ci.yml`) builds
+both channels and assembles the artifact.
+
+**How the installed legacy app becomes this app** (architektur.md §8, Phase 2):
+- Same URLs: `sw.js` with scope `./`, `manifest.webmanifest`, `icons/*`, `start_url`/`scope` `./`. The legacy manifest
+  has no `id`, so the installed app's identity is `start_url` resolved (`…/solit-r-collection/`). Ours has no `id`
+  either: an explicit `"id": "./"` would be resolved against the **origin** (`https://moster803.github.io/`) and
+  would make the installed icon a different app (checked with Chromium's `Page.getAppId` in the upgrade test).
+- The legacy pages call `registration.update()` whenever they come back to the front, and every navigation checks
+  `sw.js` too (bypassing the HTTP cache), so the byte-different new `sw.js` gets installed.
+- **One-time takeover** (`src/pwa/takeover.ts`, wired in `src/sw.ts`): the legacy pages have no update prompt. If the
+  registration's active worker is not ours (a legacy `solitaer-*` cache exists, or our precache does not), the new
+  worker calls `skipWaiting()` at install; at activate it deletes the `solitaer-*` caches, `clients.claim()`s and
+  navigates the open legacy pages: `klondike/` → `./#/play/klondike`, the start page → `./`. Pages of the new app
+  (one may already run under the legacy worker) answer a `SOLITAIRE_PING` message (`src/app/update-prompt.ts`) and
+  are left alone. Every later release finds our precache and keeps the normal prompt ("Neue Version verfügbar").
+  Only `solitaer-*` caches that hold this scope's start page count (the origin `moster803.github.io` is shared by all
+  Pages sites of the owner). **Never remove the takeover**: a phone that skips releases still runs the legacy worker
+  when it meets whatever release is live then.
+- **Interrupted switch** (boot watchdog, inline in `index.html`): the legacy worker refreshes its cache in the
+  background, so after the first online start it already holds the NEW `index.html`. If the new worker's install does
+  not finish (connection lost, app closed), an offline start would get that page without its scripts. The watchdog
+  then goes back once per session to the old start page if the legacy cache still has it (works offline, the takeover
+  moves it later), else it shows "Die neue Version ist noch nicht vollständig geladen …" with "Neu laden" on the table
+  colour (`de.staticPages.bootFailed`), never a white page. It also answers `SOLITAIRE_PING` at once, so a new-app page
+  that is still loading is not navigated by the takeover.
+- **Offline navigations** in the scope that are not precached (`klondike` without slash, which GitHub Pages only
+  redirects online; `next/`) are redirected by `src/sw.ts` to Klondike / the start page instead of the browser's
+  error page.
+- No data loss: the legacy Klondike saves on every move and on `pagehide`, the navigation fires `pagehide`, and the
+  new app's migration 001 imports `klondike.game` (board, undo history, seed, draw mode), `klondike.stats` (bucket
+  "inkl. frühere Spiele") and `klondike.pref` (draw 1/3). The legacy keys are never changed.
+- **Beta data** (migration 002, `src/persist/migrations/002-beta-import.ts`): what was played in the browser under
+  `/next/` (`solitaire-beta/`, same origin) is imported once: per game other than Klondike, stats + save + Golf
+  round, only if the real app has none of them; settings only while the real ones are untouched (the legacy draw
+  preference wins). With legacy Klondike data, the legacy game and its `legacy` stats bucket win; of the beta's
+  Klondike stats only the draw-mode buckets really played in the beta (and missing in the real app) come over, never
+  its copy of the legacy totals (at most one game can be counted twice: the running legacy game the beta's own
+  migration 001 moved into a draw-mode bucket). Beta keys stay as they are.
+- `tests/e2e/upgrade.spec.ts` (project `upgrade`) runs this whole path in Chromium against both real artifacts.
+
+**Rollback:** Actions → Deploy → "Run workflow" with `fassung` = `alt` deploys `../legacy/` (the old app, unchanged:
+`index.html`, `klondike/`, `sw.js`, `manifest.webmanifest`, `icons/`) to the root. Its `sw.js` differs from ours, so
+browsers install it on their next check and it takes over (it calls `skipWaiting` and `clients.claim` itself). There
+is **no** "Neue Version verfügbar" prompt: workbox never sees a waiting worker. An open new-app page notices the
+controller change it did not ask for, finds the legacy cache and reloads into the legacy app at a quiet moment (game
+saved first, `src/app/update-prompt.ts`); if that does not happen (old tab, page killed), closing and reopening the app
+once shows the legacy app. `/next/` stays retired. The legacy app continues from its own `klondike.*` data as of the
+switch (progress made in the new app is not visible to it; the new app's data stays under `solitaire/` for the way
+back). Back to the new app: the same with `fassung` = `neu`, or any push to `main`. **Caveat for the way back:** what
+was played in the legacy app during the rollback is NOT imported again (migration 001 ran once already, the schema is
+2); the new app continues from its own data as of the rollback. Never deploy the `next` channel to the
+root (the assemble script refuses it).
 
 ## Commands (run inside `app/`)
 
@@ -23,11 +95,11 @@ manifest name "Solitär Kollektion (Test)" (short "Solitär Test") with its own 
 | `npm run dev` | Vite dev server with `--host` (open it on the phone in the LAN) |
 | `npm run check` | `tsc --noEmit` three times: the whole app (DOM libs), `tsconfig.engine.json` (engine/games/persist/stats/settings **without** DOM libs, so they stay DOM-free) and `tsconfig.sw.json` (service worker, WebWorker libs) |
 | `npm test` | Vitest unit and property tests (`tests/unit`, `src/**/*.test.ts`) |
-| `npm run build` | Production build to `dist/`. `base: './'` makes it work under any sub-path (`/`, `/Solit-r-Collection/`, `/next/`) |
+| `npm run build` | Production build to `dist/` (channel `next`; `APP_CHANNEL=stable npm run build` for the real app). `base: './'` makes it work under any sub-path (`/`, `/solit-r-collection/`) |
 | `npm run preview` | Serves `dist/` |
-| `npm run e2e` | Playwright tests (`tests/e2e`) on Galaxy S9+ portrait, 740×360 landscape and a Galaxy Tab S4. It builds and starts `vite preview` itself (a server already on :4173 is reused, so stop stale ones). Locally it uses `/opt/pw-browsers/chromium`; in CI, run `npx playwright install chromium` first |
+| `npm run e2e` | Playwright tests (`tests/e2e`) on Galaxy S9+ portrait, 740×360 landscape and a Galaxy Tab S4, plus the project `upgrade` (`tests/e2e/upgrade.spec.ts`: legacy app → new app, builds both channels into a temp dir and serves its own sites). It builds and starts `vite preview` itself (a server already on :4173 is reused, so stop stale ones; `PW_PORT=4273` picks another port). Locally it uses `/opt/pw-browsers/chromium`; in CI, run `npx playwright install chromium` first |
 
-CI (`../.github/workflows/ci.yml`) runs: npm ci → check → test → build.
+CI (`../.github/workflows/ci.yml`) runs: npm ci → check → test → build → stable build → assemble the Pages artifact.
 
 ## Layout
 
@@ -77,7 +149,9 @@ src/games/
                 by simulating the talon), analysis.ts (`tapAction` incl. 'select', `partners`, `whyNot`
                 covered/noPair, DFS over visible cards), layout.ts (talon under the thumb, "Abgeräumt" in the free
                 corner), options.ts (Durchgänge 1/3/unbegrenzt), shelf.ts, index.ts
-src/persist/    kv.ts (namespaced, corruption-safe), savegame.ts, schema.ts (migrations), migrations/001-legacy-klondike.ts
+src/persist/    kv.ts (namespaced, corruption-safe), savegame.ts, schema.ts (migrations), migrations/001-legacy-klondike.ts,
+                migrations/002-beta-import.ts (once: the retired /next/ beta's data)
+src/pwa/        takeover.ts (one-time takeover of the legacy app's service worker, DOM-free)
 src/stats/      per game + variant statistics (incl. 'legacy' bucket, results of quick games); round.ts (Golf rounds,
                 `round/<game>` in the Kv, DOM-free)
 src/settings/   typed settings with defaults
@@ -106,8 +180,11 @@ src/styles/     tokens.css (token list + shared tokens), themes/kiefer.css (colo
 src/assets/fonts/  subset woff2 fonts + OFL license texts + README (sources, versions, pyftsubset commands)
 design/         icon sources (SVG), render-icons.mjs → public/icons/, quantize-icons.py (palette PNGs); courts/ = court figure sources
                 (figures.ts, sprite.ts), written into index.html at build time (vite.config.ts)
-src/sw.ts       injectManifest service worker (precache everything, prompt-to-update)
-tests/unit/     Vitest; fixtures in tests/fixtures (captured from the legacy app)
+src/sw.ts       injectManifest service worker (precache everything, prompt-to-update; one-time legacy takeover)
+public/klondike/  redirect stub for the legacy deep link (precached)
+deploy/next/    the retired /next/ beta (page + self-removing sw.js), copied into the artifact by scripts/assemble-site.mjs
+scripts/assemble-site.mjs  puts the Pages artifact together (deploy.yml, CI, tests/e2e/upgrade.spec.ts); --legacy = rollback
+tests/unit/     Vitest; fixtures in tests/fixtures (captured from the legacy app, first and last live version)
 ```
 
 ## Conventions
@@ -118,7 +195,7 @@ tests/unit/     Vitest; fixtures in tests/fixtures (captured from the legacy app
 - **Never change `mulberry32`/`shuffleV1`.** The golden tests compare against the legacy deal.
   A new shuffle needs `shuffleV2` and a `dealVersion` bump.
 - **Storage keys are always namespaced.** Use `Kv` with prefix `solitaire/`, or
-  `solitaire-beta/` for the `/next/` beta. The github.io origin is shared by all of the
+  `solitaire-beta/` for the `next` channel (the former `/next/` beta, now local only). The github.io origin is shared by all of the
   user's Pages repos. The legacy `klondike.*` keys are read-only.
 - **Saves:** `game/<id>` holds seed + options + move log + snapshot. Loading replays the
   log and falls back to the snapshot. Bump `rulesVersion` when the meaning of a stored

@@ -20,13 +20,13 @@ Die ausführlichen Analysen, auf denen dieser Plan beruht, liegen in [`docs/anal
 | Phase | Inhalt | Stand |
 |---|---|---|
 | 0 | Bestätigte Fehler in der jetzigen App beheben | fertig, live |
-| 1a | Neues Fundament: Spielkern, Klondike darauf, Tests, Testversion unter `/next/` | fertig, live unter `/next/` |
-| 1b | Neues Design und Animationen | fertig, live unter /next/ (mit Bildkarten Variante A) |
-| 2 | Komfort, Feinschliff von Bedienung und Optik, Umstieg auf die Hauptadresse | Teil 1 live unter /next/ (Töne, Vibration, neue Startseite, App-Symbol); Umstieg erst nach Test auf dem Handy |
+| 1a | Neues Fundament: Spielkern, Klondike darauf, Tests, Testversion unter `/next/` | fertig, live an der Hauptadresse (bis zum Umstieg unter `/next/`) |
+| 1b | Neues Design und Animationen | fertig, live an der Hauptadresse (mit Bildkarten Variante A) |
+| 2 | Komfort, Feinschliff von Bedienung und Optik, Umstieg auf die Hauptadresse | Umstieg fertig, live an der Hauptadresse: die installierte App wird beim nächsten Öffnen von selbst zur neuen Solitär Kollektion, mit laufender Klondike-Partie, Statistik und Karten-ziehen-Einstellung der alten App; `klondike/` leitet weiter, `/next/` ist abgemeldet, was in der Testversion gespielt wurde, wird einmalig übernommen; den Handy-Test machst du direkt in der installierten App. Töne, Vibration, neue Startseite, App-Symbol und Feinschliff ebenfalls live. Offen: Sicherung als Datei, Bildschirm bleibt an |
 | 3 | Lösbare Spiele, Tagesaufgabe, Punkte-Modi, Statistik, weitere Designs | offen |
-| 4 | FreeCell | live unter /next/ (klassische Spielnummern 1–1.000.000 mit "Spiel wählen", 4/3/2 freie Zellen, Mehrfachzüge, Tipps vom Löser im Hintergrund, "nicht lösbar"-Hinweis mit "Zurück bis lösbar", Tipps, die zuerst wie ein Mensch spielen statt die Zellen zu füllen); Test auf dem Handy steht aus |
-| 5 | Spider (1, 2 oder 4 Farben) | live unter /next/ (Spielnummern 1–1.000.000, 1/2/4 Farben, fertige Folgen wandern von selbst auf die Ablage, Austeilen Spalte für Spalte, Hinweise wenn Austeilen oder ein gemischter Lauf nicht geht, Tipps ohne Blick auf verdeckte Karten, große Kartenecken auf schmalen Handys, optional Punkte); Test auf dem Handy steht aus |
-| 6 | Schnelle Spiele: TriPeaks, Golf, Pyramide | live unter /next/ (Spielnummern 1–1.000.000, ein Tippen spielt die Karte, Ketten mit Anzeige "Kette n" und Punkten, Paare zu 13 in der Pyramide mit Auswahl bei zwei Partnern, Tipps ohne Blick auf verdeckte Karten, genaues Spielende mit "Keine Züge mehr", Ergebnisse und Bestwerte in der Statistik, Rundlauf König–Ass als Standard, klassische Regeln wählbar, Golf auf Wunsch als Runde über 9 Löcher mit Wertungskarte, Startseite mit den Bereichen "Klassiker" und "Schnelle Spiele"); Test auf dem Handy steht aus |
+| 4 | FreeCell | live an der Hauptadresse (klassische Spielnummern 1–1.000.000 mit "Spiel wählen", 4/3/2 freie Zellen, Mehrfachzüge, Tipps vom Löser im Hintergrund, "nicht lösbar"-Hinweis mit "Zurück bis lösbar", Tipps, die zuerst wie ein Mensch spielen statt die Zellen zu füllen); Test auf dem Handy steht aus |
+| 5 | Spider (1, 2 oder 4 Farben) | live an der Hauptadresse (Spielnummern 1–1.000.000, 1/2/4 Farben, fertige Folgen wandern von selbst auf die Ablage, Austeilen Spalte für Spalte, Hinweise wenn Austeilen oder ein gemischter Lauf nicht geht, Tipps ohne Blick auf verdeckte Karten, große Kartenecken auf schmalen Handys, optional Punkte); Test auf dem Handy steht aus |
+| 6 | Schnelle Spiele: TriPeaks, Golf, Pyramide | live an der Hauptadresse (Spielnummern 1–1.000.000, ein Tippen spielt die Karte, Ketten mit Anzeige "Kette n" und Punkten, Paare zu 13 in der Pyramide mit Auswahl bei zwei Partnern, Tipps ohne Blick auf verdeckte Karten, genaues Spielende mit "Keine Züge mehr", Ergebnisse und Bestwerte in der Statistik, Rundlauf König–Ass als Standard, klassische Regeln wählbar, Golf auf Wunsch als Runde über 9 Löcher mit Wertungskarte, Startseite mit den Bereichen "Klassiker" und "Schnelle Spiele"); Test auf dem Handy steht aus |
 | 7 | Weitere Spiele, Erfolge, Bedienung mit Screenreader und Tastatur | offen |
 
 ---
@@ -87,13 +87,13 @@ Die Klondike-Regeln selbst sind korrekt. Die Analyse hat aber echte Fehler gefun
 - **Töne** (selbst erzeugt, standardmäßig aus) und **Vibration** in mehreren Stufen.
 - **Bildschirm bleibt an**, abschaltbar.
 - **Sicherung als Datei** exportieren und importieren. Damit ziehst du beim Handywechsel ohne Konto um.
-- **Umstieg:**
-  - Die neue App ersetzt die alte unter der normalen Adresse. Deine Daten werden übernommen.
+- **Umstieg (erledigt, live an der Hauptadresse):**
+  - Die neue App ersetzt die alte unter der normalen Adresse. Deine Daten werden übernommen: die laufende Klondike-Partie (mit Rückgängig), die Statistik und „1 oder 3 Karten ziehen“.
+  - Die installierte App bleibt dieselbe (gleiche Adresse, gleiche App-Identität) und wechselt beim nächsten Öffnen von selbst, ohne Rückfrage. Danach kommt jede neue Version wie gewohnt mit „Neue Version verfügbar – Aktualisieren“.
   - `klondike/` leitet weiter, damit alte Lesezeichen funktionieren.
-  - Die Testversion unter `/next/` wird abgemeldet.
-- **Vorher:**
-  - Test auf deinem echten Samsung: Samsung Internet, installierte App, Zurück-Wischgeste, Dunkelmodus.
-  - Name und Logo der App festlegen, denn eine spätere Änderung benennt das installierte Symbol erneut um.
+  - Die Testversion unter `/next/` wird abgemeldet. Was du dort im Browser gespielt oder eingestellt hast, wird einmal übernommen, ohne etwas doppelt zu zählen.
+  - Rückfall jederzeit möglich: die alte App liegt unverändert in `legacy/` und lässt sich mit einem Klick wieder veröffentlichen.
+- **Entschieden:** Kein Umweg über die Testversion; der Test auf deinem Samsung (Samsung Internet, installierte App, Zurück-Wischgeste, Dunkelmodus) passiert direkt in der installierten App. Name „Solitär Kollektion“ und Kurzname „Solitär“ bleiben wie bisher.
 
 ### Feinschliff (nach dem Handy-Test von Klondike)
 Alle sechs Spiele sollen sich fertig und hochwertig anfühlen. Erledigt:
@@ -177,6 +177,6 @@ Diese Ideen sind kein Muss. Such dir aus, was dir gefällt.
 | Standard-Design | „Kiefer“ (dunkel) mit hellem „Salbei“, folgt dem Dunkelmodus des Handys |
 | Bildkarten | Variante A „Klassisch modern“ mit passender Rückseite (Rautengitter mit Rosette) |
 | App-Name | „Solitär Kollektion“ |
-| Veröffentlichung | Über GitHub Actions; neue Version unter `/next/`, bisherige App an der Hauptadresse |
+| Veröffentlichung | Über GitHub Actions; die neue App direkt an der Hauptadresse (seit dem Umstieg), jede Änderung auf `main` kommt per „Neue Version verfügbar“ in die installierte App. Keine Testversion unter `/next/` mehr. Rückfall auf die alte App: Deploy von Hand mit „alt“ starten |
 | Reihenfolge | Erst Funktion und Optik optimieren und Komfort (Phase 2), darauf aufbauend die weiteren Spiele: FreeCell, dann Spider |
 

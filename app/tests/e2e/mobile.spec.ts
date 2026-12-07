@@ -350,10 +350,29 @@ test.describe('service worker', () => {
     await page.reload(); // now controlled
     await expect(page.locator('[data-screen=launcher]')).toBeVisible();
     expect(await page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
-    for (const path of ['/klondike/', '/klondike/index.html', '/some/other.html']) {
-      const res = await page.goto(path);
-      expect(res?.fromServiceWorker(), path).toBe(false);
+    // Not from the precache: the worker passes these navigations to the network (its route only
+    // adds an offline fallback, see src/sw.ts), so the worker itself requests them from the server.
+    const fromWorker: string[] = [];
+    const onRequest = (r: { url(): string; serviceWorker(): unknown }): void => {
+      if (r.serviceWorker()) fromWorker.push(new URL(r.url()).pathname);
+    };
+    page.context().on('request', onRequest);
+    for (const path of ['/some/other.html', '/next/']) {
+      await page.goto(path);
+      await expect.poll(() => fromWorker, { message: path }).toContain(path);
     }
+    page.context().off('request', onRequest);
+    // the old deep link is a precached redirect stub (works offline) into Klondike
+    for (const path of ['/klondike/', '/klondike/index.html']) {
+      const res = await page.goto(path);
+      expect(res?.fromServiceWorker(), path).toBe(true);
+      await page.waitForURL(/\/#\/play\/klondike$/);
+      await expect(page.locator('[data-screen=game]')).toBeVisible();
+    }
+    // a query is kept (here: the test hooks), the stub then comes from the network
+    await page.goto('/klondike/?test=1');
+    await page.waitForURL(/\/\?test=1#\/play\/klondike$/);
+    await page.waitForFunction(() => !!(window as unknown as { __solitaire?: unknown }).__solitaire);
     const root = await page.goto('/index.html?x=1');
     expect(root?.fromServiceWorker()).toBe(true);
     await expect(page.locator('[data-screen=launcher]')).toBeVisible();

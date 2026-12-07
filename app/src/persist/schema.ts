@@ -12,9 +12,10 @@
 
 import type { KeyValueStorage, Kv } from './kv';
 import { migration001LegacyKlondike } from './migrations/001-legacy-klondike';
+import { migration002BetaImport } from './migrations/002-beta-import';
 
 export const META_KEY = 'meta';
-export const CURRENT_SCHEMA = 1;
+export const CURRENT_SCHEMA = 2;
 
 export interface Meta {
   schema: number;
@@ -39,7 +40,7 @@ export interface Migration {
   run(ctx: MigrationContext): void;
 }
 
-export const MIGRATIONS: readonly Migration[] = [migration001LegacyKlondike];
+export const MIGRATIONS: readonly Migration[] = [migration001LegacyKlondike, migration002BetaImport];
 
 export function validateMeta(raw: unknown): Meta | null {
   if (typeof raw !== 'object' || raw === null) return null;

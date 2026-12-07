@@ -30,6 +30,86 @@
         }
       })();
     </script>
+    <style>
+      /* Boot fallback (inline, so it works when the app's own CSS/JS did not load): never a white
+         page, and the message #boot-fail below. :where() keeps the specificity at 0 so the app's
+         own table colours (app.css) win as soon as they are there. */
+      :where(html) { background: #0b2a22; color: #e9f1ec; }
+      :where(html[data-scheme='light']) { background: #8db3a0; color: #14231d; }
+      #boot-fail { display: none; padding: 32px 20px; font: 16px/1.5 system-ui, sans-serif; }
+      .boot-failed #boot-fail { display: block; }
+      #app:not(:empty) ~ #boot-fail { display: none; }
+      #boot-fail button { font: inherit; font-weight: 600; padding: 12px 24px; margin-top: 8px; border: 0; border-radius: 12px; background: #e8b65a; color: #1e1606; }
+    </style>
+    <script>
+      // Boot watchdog (architektur.md §8). Mostly for the switch from the legacy app: its worker
+      // stays in control until the new one has installed, and it has already put THIS index.html
+      // into its cache (cache-first with background refresh). If the new worker's install did
+      // not finish (bad connection, app closed), the next offline start gets this page without
+      // its scripts. Then: back to the legacy start page if the legacy cache still has it (it
+      // works offline, and the takeover moves it into the new app later), else the message.
+      // Also answers the new worker's "are you the new app?" question (src/pwa/takeover.ts PING)
+      // right away, so a new-app page that is still loading is not navigated by the takeover.
+      (function () {
+        var failed = false;
+        var KEY = 'solitaire-boot-fallback';
+        function booted() {
+          var a = document.getElementById('app');
+          return !!(a && a.firstElementChild);
+        }
+        function fail(definite) {
+          if (failed || booted()) return;
+          failed = true;
+          document.documentElement.classList.add('boot-failed');
+          if (!definite && navigator.onLine !== false) return; // maybe only slow: the app may still come
+          try {
+            if (!window.caches || sessionStorage.getItem(KEY)) return;
+            var url = new URL('index.html', location.href).href;
+            caches
+              .keys()
+              .then(function (keys) {
+                // only the legacy worker's caches ('solitaer-*') and only an OLD page (not this one)
+                return keys
+                  .filter(function (k) { return k.indexOf('solitaer-') === 0; })
+                  .reduce(function (found, k) {
+                    return found.then(function (ok) {
+                      return ok || caches.open(k)
+                        .then(function (c) { return c.match(url); })
+                        .then(function (r) { return r ? r.text() : ''; })
+                        .then(function (t) { return !!t && t.indexOf('boot-fail') < 0; });
+                    });
+                  }, Promise.resolve(false));
+              })
+              .then(function (old) {
+                if (!old) return;
+                sessionStorage.setItem(KEY, '1'); // at most once per app session: never a loop
+                location.replace(url);
+              })
+              .catch(function () {});
+          } catch (e) {
+            /* the message stays */
+          }
+        }
+        // the app's module script (or one of its imports) could not be loaded
+        addEventListener('error', function (e) {
+          var s = e.target;
+          if (s && s.tagName === 'SCRIPT' && s.type === 'module') fail(true);
+        }, true);
+        setTimeout(function () { fail(false); }, 8000);
+        try {
+          var sw = navigator.serviceWorker;
+          if (sw) {
+            sw.addEventListener('message', function (e) {
+              var d = e.data;
+              if (!failed && d && d.type === 'SOLITAIRE_PING' && e.ports && e.ports[0]) e.ports[0].postMessage('SOLITAIRE_PONG');
+            });
+            sw.startMessages();
+          }
+        } catch (e) {
+          /* no service worker */
+        }
+      })();
+    </script>
     <link rel="preload" href="./src/assets/fonts/barlow-semi-condensed-700-ranks.woff2" as="font" type="font/woff2" crossorigin />
     <!-- the launcher title (Fraunces, font-display: swap) would otherwise swap in after the first paint of a cold start -->
     <link rel="preload" href="./src/assets/fonts/fraunces-600-latin.woff2" as="font" type="font/woff2" crossorigin />
@@ -48,6 +128,11 @@
       <!-- court-sprite -->
     </svg>
     <div id="app"></div>
+    <!-- shown by the boot watchdog above; text = de.staticPages.bootFailed / bootReload -->
+    <div id="boot-fail" role="alert">
+      <p>Die neue Version ist noch nicht vollständig geladen. Bitte die App einmal mit Internetverbindung öffnen.</p>
+      <button type="button" onclick="location.reload()">Neu laden</button>
+    </div>
     <noscript>Für dieses Spiel muss JavaScript aktiviert sein.</noscript>
     <script type="module" src="./src/main.ts"></script>
   </body>

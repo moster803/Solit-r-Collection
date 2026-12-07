@@ -5,8 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, runnerImport, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-// Release channel: 'next' = the beta deployed under /next/ (own storage prefix, own
-// manifest id and cache names); 'stable' = the real app at the site root (Phase 2).
+// Release channel: 'stable' = the real app, deployed at the site root since the Umstieg
+// (Phase 2; storage prefix solitaire/, caches solitaire-*, legacy identity). 'next' (default)
+// = the former /next/ beta identity (storage prefix solitaire-beta/, own manifest id, caches
+// solitaire-next-*): no longer deployed, used for local development and the E2E tests, so
+// they never touch the real app's data.
 const channel = process.env.APP_CHANNEL === 'stable' ? 'stable' : 'next';
 const isNext = channel === 'next';
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
@@ -54,8 +57,8 @@ const courtSprite = (): Plugin => ({
   },
 });
 
-// base './' keeps every asset URL relative, so the same build works at the site root,
-// under /Solit-r-Collection/ and under /Solit-r-Collection/next/.
+// base './' keeps every asset URL relative, so the same build works at any path
+// (/solit-r-collection/ on GitHub Pages, / locally).
 export default defineConfig({
   base: './',
   define: {
@@ -92,8 +95,12 @@ export default defineConfig({
           includeManifestIcons: false,
           devOptions: { enabled: false },
           manifest: {
-            // The beta gets its own name and id so installing it never replaces the real app.
-            id: isNext ? 'solitaire-next' : './',
+            // Stable: NO id, exactly like the legacy manifest. The installed app's identity is then
+            // start_url resolved against the manifest URL (…/solit-r-collection/), the same as
+            // before, so the installed icon updates instead of becoming a second app. (An explicit
+            // id is resolved against the ORIGIN: './' would mean https://moster803.github.io/ and
+            // change the identity.) The beta keeps its own id so it never replaced the real app.
+            ...(isNext ? { id: 'solitaire-next' } : {}),
             name: appTitle,
             short_name: isNext ? 'Solitär Test' : 'Solitär',
             description: 'Kartenspiele ohne Werbung, ohne Konto, offline spielbar.',

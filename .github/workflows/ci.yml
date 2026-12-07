@@ -28,3 +28,6 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
+      # was an die Hauptadresse geht (deploy.yml): stabiler Kanal + zusammengestellte Seite
+      - run: APP_CHANNEL=stable npm run build -- --outDir dist-stable
+      - run: node scripts/assemble-site.mjs ../_site --app dist-stable

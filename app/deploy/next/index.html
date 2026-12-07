@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e3328">
+<meta name="robots" content="noindex">
+<title>Solitär Kollektion</title>
+<!-- Die frühere Testversion unter next/ ist beendet. Diese Seite meldet ihren Service Worker
+     ab, löscht ihre Caches (solitaire-next-*) und schickt zur Hauptadresse. Die Daten der
+     Testversion (localStorage solitaire-beta/) bleiben liegen: die App an der Hauptadresse
+     übernimmt sie einmalig (Migration 002, app/src/persist/migrations/002-beta-import.ts).
+     Texte = de.staticPages in app/src/app/i18n/de.ts (tests/unit/static-pages.test.ts). -->
+<script>
+(function () {
+  var go = function () { location.replace('../' + location.search); };
+  var jobs = [];
+  try {
+    if ('serviceWorker' in navigator) {
+      // nur die Registrierung genau dieses Ordners: moster803.github.io teilen sich alle
+      // Pages-Projekte, getRegistrations() liefert auch deren Service Worker
+      var own = new URL('./', location.href).href;
+      jobs.push(navigator.serviceWorker.getRegistrations().then(function (regs) {
+        return Promise.all(regs.filter(function (r) { return r.scope === own; })
+          .map(function (r) { return r.unregister(); }));
+      }));
+    }
+    if (window.caches) {
+      jobs.push(caches.keys().then(function (keys) {
+        return Promise.all(keys.filter(function (k) { return k.indexOf('solitaire-next') === 0; })
+          .map(function (k) { return caches.delete(k); }));
+      }));
+    }
+  } catch (e) { /* weiter zur Hauptadresse */ }
+  Promise.all(jobs).then(go, go);
+  setTimeout(go, 3000);
+})();
+</script>
+<style>html{background:#0b2a22;color:#e8f2ec;font:16px/1.5 system-ui,sans-serif}body{margin:0;padding:32px 20px}a{color:#ffd36b}</style>
+</head>
+<body>
+<p>Die Testversion ist beendet. Die Solitär Kollektion läuft jetzt unter der Hauptadresse. <a href="../">Zur Solitär Kollektion</a></p>
+</body>
+</html>

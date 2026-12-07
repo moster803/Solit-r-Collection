@@ -94,11 +94,12 @@ test.describe('look and card options', () => {
     expect(await attr(page, 'data-print')).toBe('large');
   });
 
-  test('fonts are bundled, preloaded and used; no request leaves the origin', async ({ page }) => {
+  test('fonts are bundled, preloaded and used; no request leaves the origin', async ({ page, baseURL }) => {
+    const origin = `${baseURL ?? 'http://127.0.0.1:4173'}/`;
     const foreign: string[] = [];
     const fonts: string[] = [];
     page.on('request', (r) => {
-      if (!r.url().startsWith('http://127.0.0.1:4173/') && !r.url().startsWith('data:')) foreign.push(r.url());
+      if (!r.url().startsWith(origin) && !r.url().startsWith('data:')) foreign.push(r.url());
       if (r.url().endsWith('.woff2')) fonts.push(r.url());
     });
     await presetSettings(page, { autoPlay: 'off' });
@@ -115,7 +116,7 @@ test.describe('look and card options', () => {
     expect(await page.locator('link[rel=preload][as=font]').count()).toBe(2);
     await page.evaluate(() => document.fonts.load('600 20px Fraunces'));
     expect(await page.evaluate(() => document.fonts.check('600 20px Fraunces'))).toBe(true);
-    const abs = preloads.map((u) => new URL(u, 'http://127.0.0.1:4173/').href);
+    const abs = preloads.map((u) => new URL(u, origin).href);
     for (const u of abs) expect(fonts.filter((f) => f === u), u).toHaveLength(1);
     expect(new Set(fonts).size).toBe(fonts.length);
     const rankFont = await page.locator('.card .rk').first().evaluate((e) => getComputedStyle(e).fontFamily);

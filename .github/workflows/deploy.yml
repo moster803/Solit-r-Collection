@@ -1,10 +1,28 @@
-# Veröffentlicht die Seite über GitHub Actions statt "Deploy from a branch".
-# Wirkt erst, wenn diese Datei auf main liegt UND unter Settings → Pages
-# die Quelle auf "GitHub Actions" umgestellt ist.
+# Veröffentlicht die Seite über GitHub Actions (Settings → Pages → Quelle "GitHub Actions").
 #
-# Ergebnis:
-#   /          bisherige App (Startseite, klondike/, sw.js) – unverändert kopiert
-#   /next/     neue Version aus app/ ("Solitär (Test)")
+# Ergebnis seit dem Umstieg (Phase 2):
+#   /            die Solitär Kollektion aus app/ (APP_CHANNEL=stable): index.html, sw.js,
+#                manifest.webmanifest, icons/, assets/ – an derselben Adresse wie die alte App,
+#                mit demselben Service-Worker-Pfad (sw.js) und derselben App-Identität
+#                (Manifest ohne "id", start_url "./"). Installierte Apps werden dadurch beim
+#                nächsten Öffnen von selbst zur neuen App; Spielstand, Statistik und
+#                Karten-ziehen-Einstellung der alten App werden übernommen.
+#   /klondike/   Weiterleitung der alten Adresse zum Klondike der neuen App (auch offline).
+#   /next/       die beendete Testversion: meldet ihren Service Worker ab und schickt zur
+#                Hauptadresse (app/deploy/next).
+# Zusammengestellt von app/scripts/assemble-site.mjs (derselbe Aufbau wie im Test
+# app/tests/e2e/upgrade.spec.ts).
+#
+# Rückfall auf die alte App: Actions → Deploy → "Run workflow" mit fassung = alt. Dann liegt
+# wieder legacy/ an der Hauptadresse (deren Daten unter klondike.* sind nie verändert worden),
+# /next/ bleibt abgemeldet. Kein "Neue Version verfügbar": der alte Service Worker übernimmt
+# selbst; eine offene Seite der neuen App lädt sich in die alte App neu, sonst einmal die App
+# schließen und wieder öffnen.
+# Zurück zur neuen App: dasselbe mit fassung = neu, oder einfach der nächste Push auf main.
+# Was während des Rückfalls in der alten App gespielt wurde, übernimmt die neue App dann NICHT
+# noch einmal (die Übernahme der alten Daten läuft nur einmal); sie macht mit ihrem eigenen
+# Stand von vor dem Rückfall weiter.
+# Einzelheiten: app/README.md, Abschnitt "Veröffentlichung".
 
 name: Deploy
 
@@ -12,6 +30,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      fassung:
+        description: 'Was an die Hauptadresse kommt: neu = Solitär Kollektion aus app/, alt = Rückfall auf die alte App (legacy/)'
+        type: choice
+        options: [neu, alt]
+        default: neu
 
 permissions:
   contents: read
@@ -33,19 +57,21 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
       - name: Neue Version bauen und prüfen
+        if: inputs.fassung != 'alt'
         working-directory: app
         run: |
           npm ci
           npm run check
           npm test
-          npm run build
-      - name: Seite zusammenstellen
-        run: |
-          mkdir -p _site
-          cp -r index.html klondike sw.js manifest.webmanifest icons .nojekyll _site/
-          cp -r app/dist _site/next
-          find _site -name '*.map' -delete
-          ls -R _site | head -50
+          APP_CHANNEL=stable npm run build
+      - name: Seite zusammenstellen (neue App)
+        if: inputs.fassung != 'alt'
+        run: node app/scripts/assemble-site.mjs _site
+      - name: Seite zusammenstellen (Rückfall auf die alte App)
+        if: inputs.fassung == 'alt'
+        run: node app/scripts/assemble-site.mjs _site --legacy
+      - name: Inhalt anzeigen
+        run: find _site -maxdepth 2 | sort | head -60
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site

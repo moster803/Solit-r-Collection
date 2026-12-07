@@ -71,7 +71,7 @@ describe('migration 001 (legacy Klondike)', () => {
     const st = storageWith(sc);
     const kv = new Kv(st, DEFAULT_PREFIX);
     const report = runMigrations(kv, st, undefined, 1_000);
-    expect(report.ran).toEqual(['001-legacy-klondike']);
+    expect(report.ran).toEqual(['001-legacy-klondike', '002-beta-import']);
     expect(report.failed).toEqual([]);
     for (const [k, v] of Object.entries(sc)) expect(st.getItem(k)).toBe(v);
 

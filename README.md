@@ -1,44 +1,27 @@
 # Solitär Kollektion
 
-Kartenspiele fürs Handy – ohne Werbung, ohne Konto, ohne Internetzwang.
-Alles sind statische Dateien (HTML, CSS, JavaScript ohne Abhängigkeiten).
-Ein Service Worker legt sie beim ersten Aufruf im Cache ab, danach läuft die Sammlung komplett offline.
+Kartenspiele fürs Handy – ohne Werbung, ohne Konto, ohne Internetzwang. Sechs Spiele: Klondike, FreeCell, Spider,
+TriPeaks, Golf und Pyramide. Einmal geöffnet, läuft alles offline; als App installierbar.
 
-## Spiele
-
-| Spiel | Ordner | Stand |
-|---|---|---|
-| Klondike | `klondike/` | spielbar: 1 oder 3 Karten ziehen, Rückgängig, Tipp, automatisches Ablegen, Statistik, Spielstand wird gespeichert |
-
-## Auf dem Handy installieren
-
-1. Die GitHub-Pages-Adresse des Repos in Samsung Internet oder Chrome öffnen.
-2. Browser-Menü → „Zum Startbildschirm hinzufügen“ bzw. „App installieren“.
-3. Fertig – die App startet ab jetzt auch ohne Netz.
+Adresse: <https://moster803.github.io/solit-r-collection/>
 
 ## Aufbau
 
 ```
-index.html             Startseite der Sammlung
-klondike/index.html    Klondike (alles in einer Datei)
-manifest.webmanifest   App-Manifest (Name, Farben, Icons)
-sw.js                  Service Worker für den Offline-Betrieb
-icons/                 App-Icons
+app/        die App (TypeScript + Vite, ohne Framework): Quellcode, Tests, Bau- und Veröffentlichungsskript
+            → app/README.md
+docs/       Pläne und Analysen (docs/ROADMAP.md: Phasen und Stand)
+legacy/     die erste App (nur Klondike), unverändert aufbewahrt für einen Rückfall → legacy/README.md
+.github/    CI (Prüfen, Testen, Bauen) und Veröffentlichung auf GitHub Pages (deploy.yml)
 ```
 
-## Ein neues Spiel hinzufügen
+## Veröffentlichung
 
-1. Ordner anlegen, z. B. `spider/index.html`.
-2. Im Spiel `../manifest.webmanifest` verlinken und `../sw.js` registrieren (siehe `klondike/index.html`).
-3. Eine Kachel in `index.html` ergänzen.
-4. Die neuen Dateien in `FILES` in `sw.js` eintragen und `VERSION` erhöhen.
+Jeder Push auf `main` baut die App (`APP_CHANNEL=stable`) und veröffentlicht sie an der Hauptadresse
+(`.github/workflows/deploy.yml`). Eine installierte App bekommt neue Versionen über den Hinweis
+„Neue Version verfügbar – Aktualisieren“.
 
-Spielstände liegen im `localStorage` des Browsers, je Spiel mit eigenem Präfix (z. B. `klondike.game`).
-
-## Lokal testen
-
-```bash
-python3 -m http.server 8000
-```
-
-Dann <http://localhost:8000/> öffnen.
+Die frühere App (nur Klondike) lief bis zum Umstieg an derselben Adresse. Eine damals installierte App wird beim
+nächsten Öffnen von selbst zur neuen; laufende Partie, Statistik und Einstellung „1 oder 3 Karten“ werden
+übernommen. Rückfall auf die alte App: in GitHub unter Actions → Deploy → „Run workflow“ die Fassung `alt` wählen.
+Einzelheiten: `app/README.md`, Abschnitt „Channels, deploy and rollback“.

@@ -390,6 +390,20 @@ export const de = {
     none: '–',
     close: 'Schließen',
   },
+  /**
+   * Static pages outside the app bundle (they cannot import this file, so
+   * tests/unit/static-pages.test.ts checks that they contain exactly these texts):
+   * public/klondike/index.html (old deep link) and deploy/next/index.html (retired beta).
+   */
+  staticPages: {
+    klondikeMoved: 'Klondike ist umgezogen.',
+    klondikeLink: 'Weiter zu Klondike',
+    nextRetired: 'Die Testversion ist beendet. Die Solitär Kollektion läuft jetzt unter der Hauptadresse.',
+    nextLink: 'Zur Solitär Kollektion',
+    /** index.html boot watchdog: the app's scripts could not be loaded (offline in the middle of the switch). */
+    bootFailed: 'Die neue Version ist noch nicht vollständig geladen. Bitte die App einmal mit Internetverbindung öffnen.',
+    bootReload: 'Neu laden',
+  },
 };
 
 export type Strings = typeof de;
