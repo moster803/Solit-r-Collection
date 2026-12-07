@@ -53,4 +53,7 @@ export const ICONS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   back: '<path d="m14.5 5.5-6.5 6.5 6.5 6.5"/>',
   sound: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>',
+  /** Erfolge: a medal on two ribbons. */
+  medal: '<path d="M8.5 3.5 10.8 9M15.5 3.5 13.2 9"/><circle cx="12" cy="14.5" r="5.5"/><path d="m12 11.8.9 1.8 2 .3-1.4 1.4.3 2-1.8-1-1.8 1 .3-2-1.4-1.4 2-.3z"/>',
+  chevron: '<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>',
 } as const;

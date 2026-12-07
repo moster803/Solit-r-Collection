@@ -42,6 +42,11 @@ export const MOTION = {
   tiltBackMs: 160,
   /** Stack drag: per-frame lerp of child cards toward their place. */
   stackLerp: 0.6,
+  /**
+   * Stack drag: the trail deepens for the first cards above the grabbed one only; every card
+   * beyond this many follows like the last of them (a 20-card Yukon group stays together).
+   */
+  stackTrailCap: 4,
   /** Magnet radius in card widths. */
   magnet: 0.45,
   /** Valid drop travel. */
@@ -407,4 +412,12 @@ export function effectRandom(seed: number): () => number {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/**
+ * Per-frame lerp of the j-th card of a dragged stack (j ≥ 1; `k` = the frame's lerp of the grabbed
+ * card): k^(1 + min(j − 1, stackTrailCap) · 0.35). Cards beyond the cap move like the cap's card.
+ */
+export function stackTrailK(k: number, j: number): number {
+  return Math.pow(k, 1 + Math.min(Math.max(0, j - 1), MOTION.stackTrailCap) * 0.35);
 }

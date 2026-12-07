@@ -910,9 +910,16 @@ body:has(.board .auto:not([hidden])) .toasts {
 .seg[data-setting='stats-game'] {
   margin-bottom: 0.7rem;
 }
-/* three games per row (Klassiker over Schnelle Spiele); a label that does not fit still wraps */
+/* Klassiker over Schnelle Spiele: a break element ends the first group's row, so up to four games
+   share a row ("Klondike FreeCell Spider Yukon" / "TriPeaks Golf Pyramide"); a label that does
+   not fit still wraps */
 .panel .seg[data-setting='stats-game'] button {
-  flex-basis: 30%;
+  flex-basis: 22%;
+}
+.panel .seg .seg-break {
+  flex-basis: 100%;
+  height: 0;
+  margin-top: -0.3rem;
 }
 
 /* ---------------------------------------------------------------- over sheet, scorecard (quick games) */
@@ -973,4 +980,240 @@ body:has(.board .auto:not([hidden])) .toasts {
 }
 .round-done {
   font-weight: 600;
+}
+
+/* ---------------------------------------------------------------- Erfolge (src/app/achievements) */
+/* Badge: own medallion, ring in the accent, line glyph in the text colour, mark pill */
+.ach-badge {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.ach-badge .bg {
+  fill: color-mix(in srgb, var(--accent) 14%, var(--surface-2));
+}
+.ach-badge .ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.6;
+}
+.ach-badge .ring2 {
+  fill: none;
+  stroke: var(--accent);
+  stroke-opacity: 0.35;
+  stroke-width: 1;
+}
+.ach-badge .gl {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ach-badge .mk rect {
+  fill: var(--accent);
+  stroke: var(--surface);
+  stroke-width: 1.5;
+}
+.ach-badge .mk text {
+  fill: var(--on-accent);
+  font: 700 9.5px/1 var(--font-rank);
+  text-anchor: middle;
+}
+/* not reached yet: a faded badge with a dashed ring; the text keeps full contrast */
+.ach-item.locked .ach-badge {
+  opacity: 0.45;
+}
+.ach-item.locked .ach-badge .ring {
+  stroke-dasharray: 3.3 3.3;
+}
+@media (forced-colors: active) {
+  .ach-badge .bg {
+    fill: Canvas;
+  }
+  .ach-badge .ring,
+  .ach-badge .ring2,
+  .ach-badge .gl {
+    stroke: CanvasText;
+  }
+  .ach-badge .mk rect {
+    fill: CanvasText;
+    stroke: Canvas;
+  }
+  .ach-badge .mk text {
+    fill: Canvas;
+  }
+  .ach-meter::before {
+    background: CanvasText;
+  }
+}
+
+/* The unlock strip in the win / over sheet: one row, at most 48 px tall, above the buttons */
+.ach-strip {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-height: 3rem;
+  margin: 0.2rem 0 0.8rem;
+  padding: 0.2rem 0.3rem 0.2rem 0.55rem;
+  border-radius: var(--radius-ctl);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--surface-line));
+  text-align: start;
+}
+.ach-strip .ach-badges {
+  display: flex;
+  flex: none;
+}
+.ach-strip .ach-badge {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+.ach-strip .ach-badges .ach-badge + .ach-badge {
+  margin-left: -0.45rem;
+}
+.panel .ach-strip .ach-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.panel .ach-strip button.ach-show {
+  margin: 0;
+  min-height: 2.75rem;
+  padding: 0 0.5rem;
+}
+@keyframes ach-pop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+:root[data-motion='normal'] .ach-strip.pop .ach-badge {
+  animation: ach-pop 240ms var(--ease-spring) 200ms both;
+}
+:root[data-motion='normal'] .ach-strip.pop .ach-badge:nth-child(2) {
+  animation-delay: 260ms;
+}
+:root[data-motion='normal'] .ach-strip.pop .ach-badge:nth-child(3) {
+  animation-delay: 320ms;
+}
+
+/* The view */
+.ach-head {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin: -0.3rem 0 0.6rem;
+}
+.panel .ach-head .ach-count {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ach-meter {
+  position: relative;
+  flex: 1 1 auto;
+  max-width: 10rem;
+  height: 0.38rem;
+  border-radius: 99px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--surface-line);
+  overflow: hidden;
+}
+.ach-meter::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--p, 0%);
+  border-radius: inherit;
+  background: var(--accent);
+}
+.ach-view {
+  container: ach / inline-size;
+}
+.panel .ach-sec h3 {
+  margin-top: 1rem;
+  padding-top: 0.8rem;
+}
+.ach-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.15rem 1rem;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+@container ach (min-width: 34rem) {
+  .ach-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.ach-item {
+  display: grid;
+  grid-template-columns: 2.75rem minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: start;
+  padding: 0.45rem 0;
+}
+.ach-b {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+.ach-t {
+  display: grid;
+  gap: 0.1rem;
+  line-height: 1.3;
+}
+.ach-title {
+  font-weight: 600;
+}
+.ach-desc {
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+.ach-status {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.ach-item:not(.locked) .ach-status {
+  color: var(--accent);
+}
+.panel .ach-note {
+  margin: 1rem 0 1rem;
+}
+
+/* ---------------------------------------------------------------- Kurze Einführung (src/app/intro) */
+.panel .goal {
+  margin: -0.2rem 0 0.6rem;
+}
+.intro-list {
+  margin: 0 0 0.9rem;
+  padding-left: 1.2rem;
+  line-height: 1.4;
+}
+.intro-list li + li {
+  margin-top: 0.4rem;
+}
+.intro-list li::marker {
+  color: var(--accent);
+}
+.panel .variant-note {
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-ctl);
+  background: var(--surface-2);
+  border: 1px solid var(--surface-line);
+  font-size: 0.92rem;
+}
+.panel .intro-panel .note,
+.intro-panel .note {
+  margin: 0 0 1rem;
 }

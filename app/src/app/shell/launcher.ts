@@ -3,13 +3,16 @@
  *   header      name (+ Test badge on /next/), quick links Statistik · Einstellungen · Über
  *   hero        "Weiterspielen": mini picture of the saved board (one SVG, render/mini-board.ts),
  *               game, variant, time, moves, foundation progress; one tap continues
- *   ask         once: "Töne einschalten?" (design.md §3, sound is off by default)
+ *   ask         once: "Töne einschalten?" (design.md §3, sound is off by default); or once, for
+ *               existing players, "Neu: Erfolge" (what earlier games already reached); never both
+ *               on one visit (the sound question comes first, the card waits)
  *   Spiele      one tile per registry entry: real card art, description, win rate of the
  *               finished games, games played, best time, streak (result games: best result,
  *               best round). Two sections by `GameEntry.group` once there are quick games:
  *               "Klassiker" and "Schnelle Spiele". One clear action per state:
  *               nothing running → "Spielen"; running (shown in the hero) → only "Neues Spiel",
  *               a tap on the tile continues; running but not in the hero → "Weiterspielen" + "Neues Spiel"
+ *   Erfolge     one slim row "Erfolge · 9 von 24" (the achievements view, lazy chunk)
  *   footer      offline note, beta note, version
  *
  * Built synchronously from data that is already in memory or one localStorage read per game
@@ -24,8 +27,9 @@ import { cropMiniBoard, miniBoard, miniBoardSvg } from '../../render/mini-board'
 import { peekSavedGame } from '../../persist/savegame';
 import { ICONS, h, svg } from '../dom';
 import { t } from '../i18n';
-import { APP_VERSION, BUILD_ID, IS_BETA } from '../context';
-import { boardFits, heroProgress, isResumable, launcherSections, pickContinue, tileExtras, tileLead, tileStats, type ContinueInfo } from './launcher-model';
+import { APP_VERSION, BUILD_ID, IS_BETA, SHOW_ACHIEVEMENTS, gameRefs } from '../context';
+import { achievementCount } from '../../achievements';
+import { boardFits, heroProgress, isResumable, launcherSections, pickContinue, showAchievementsCard, tileExtras, tileLead, tileStats, type ContinueInfo } from './launcher-model';
 import { toast } from './toast';
 import type { App } from '../app';
 
@@ -293,6 +297,55 @@ function soundAsk(app: App): HTMLElement | null {
   return card;
 }
 
+/** "Erfolge · 9 von 24": one slim row under the games (fixed height; reads the store in memory). */
+function achievementsRow(app: App): HTMLElement {
+  const A = t.achievements;
+  const { have, total } = achievementCount(app.ctx.achievements, gameRefs());
+  return h(
+    'button',
+    { type: 'button', class: 'ach-row', 'data-action': 'achievements', 'aria-label': A.launcherAria(have, total), onclick: () => void app.openAchievements() },
+    svg(ICONS.medal),
+    h('span', { class: 'ach-row-label' }, A.launcherLabel),
+    h('span', { class: 'ach-row-count', 'data-count': `${have}/${total}` }, A.launcherCount(have, total)),
+    svg(ICONS.chevron, 'icon chev'),
+  );
+}
+
+/**
+ * Once, for existing players: "Neu: Erfolge – Mit deinen bisherigen Spielen hast du schon 9 von 24
+ * Erfolgen erreicht." [Ansehen] [Schließen]; either button clears it for good.
+ */
+function achievementsAsk(app: App): HTMLElement | null {
+  const A = t.achievements;
+  const ctx = app.ctx;
+  const { have, total } = achievementCount(ctx.achievements, gameRefs());
+  const answer = (show: boolean): void => {
+    ctx.clearAchievementsPending();
+    const hadFocus = card.contains(document.activeElement);
+    card.remove();
+    if (show) void app.openAchievements();
+    else if (hadFocus) document.querySelector<HTMLElement>('.launcher .hero, .launcher .tile button')?.focus({ preventScroll: true });
+  };
+  const card = h(
+    'section',
+    { class: 'ask', 'data-ask': 'achievements', 'aria-labelledby': 'ask-ach-h' },
+    h('span', { class: 'ask-icon', 'aria-hidden': 'true' }, svg(ICONS.medal)),
+    h(
+      'div',
+      { class: 'ask-body' },
+      h('h2', { id: 'ask-ach-h' }, A.summaryTitle),
+      h('p', {}, A.summaryText(have, total)),
+      h(
+        'div',
+        { class: 'ask-actions' },
+        h('button', { type: 'button', class: 'btn pri', 'data-action': 'achievements-show', onclick: () => answer(true) }, A.summaryShow),
+        h('button', { type: 'button', class: 'btn', 'data-action': 'achievements-close', onclick: () => answer(false) }, A.summaryClose),
+      ),
+    ),
+  );
+  return card;
+}
+
 export function renderLauncher(app: App): HTMLElement {
   const L = t.launcher;
   const labels = rankLabels(app.ctx.settings.global.cardLabels);
@@ -310,13 +363,17 @@ export function renderLauncher(app: App): HTMLElement {
     const note = grouped && sec.group === 'quick' ? h('p', { class: 'group-note' }, L.groupQuickNote) : null;
     return h('section', { class: 'games', 'aria-labelledby': hid, ...(grouped ? { 'data-group': sec.group } : {}) }, h('h2', { id: hid, class: 'eyebrow' }, title), note, tiles);
   });
+  // one question at a time: the sound question first, the achievements card waits for a later visit
+  const sound = soundAsk(app);
+  const ask = sound ?? (showAchievementsCard(app.ctx.achievements.pending, SHOW_ACHIEVEMENTS, app.ctx.achievementsLocked) ? achievementsAsk(app) : null);
   const inner = h(
     'div',
     { class: 'inner' + (cont ? ' has-hero' : '') },
     header(app, focusGame),
     cont ? hero(app, cont) : null,
-    soundAsk(app),
+    ask,
     ...games,
+    achievementsRow(app),
     h(
       'footer',
       {},

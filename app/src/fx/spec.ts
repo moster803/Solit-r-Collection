@@ -11,7 +11,7 @@
 import { rankOf, suitOf, type CardId } from '../engine/card';
 
 /** Same names as the feedback hook (src/app/feedback.ts). */
-export type FxName = 'pick' | 'place' | 'nope' | 'flip' | 'draw' | 'recycle' | 'foundation' | 'suitComplete' | 'chain' | 'deal' | 'win';
+export type FxName = 'pick' | 'place' | 'nope' | 'flip' | 'draw' | 'recycle' | 'foundation' | 'suitComplete' | 'chain' | 'deal' | 'win' | 'achievement';
 /** Who caused it: the player, the deal, auto-complete / autoplay, or undo. */
 export type FxCause = 'player' | 'deal' | 'auto' | 'undo';
 
@@ -22,7 +22,7 @@ export const VIBRATION_LEVELS: readonly VibrationLevel[] = ['off', 'light', 'nor
 
 export interface SoundCue {
   /** Recipe name (synth.ts). */
-  recipe: 'pick' | 'place' | 'nope' | 'flip' | 'draw' | 'recycle' | 'foundation' | 'suitComplete' | 'deal' | 'win';
+  recipe: 'pick' | 'place' | 'nope' | 'flip' | 'draw' | 'recycle' | 'foundation' | 'suitComplete' | 'deal' | 'win' | 'achievement';
   /** Extra gain on top of the recipe (undo plays a soft "place"). */
   gain: number;
 }
@@ -36,6 +36,8 @@ export function soundFor(e: FxName, cause: FxCause = 'player'): SoundCue | null 
   if (cause === 'deal') return e === 'deal' ? { recipe: 'deal', gain: 1 } : null;
   if (e === 'deal') return null; // only the deal itself riffles
   if (cause === 'undo') return e === 'place' || e === 'draw' || e === 'recycle' ? { recipe: 'place', gain: 0.6 } : null;
+  // a new Erfolg is the player's own: never from the deal, undo or an automatic run
+  if (e === 'achievement') return cause === 'player' ? { recipe: 'achievement', gain: 1 } : null;
   if (cause === 'auto') {
     if (e === 'pick' || e === 'nope') return null;
     // auto-complete plays up to 52 notes in a row: a little softer than a single landing
@@ -58,6 +60,8 @@ export const VIBRATION: Readonly<Partial<Record<FxName, readonly number[]>>> = {
   nope: [10, 40, 10],
   suitComplete: [15, 30, 15, 30, 25],
   win: [30, 60, 30, 60, 80],
+  /** A new Erfolg (in the win / over sheet): a light double buzz, well below the win. */
+  achievement: [12, 50, 18],
 };
 
 /** Factor on the vibration pulses per level (pauses stay as they are). */
@@ -104,6 +108,9 @@ export const WIN_STEP_S = 0.09;
 /** Suit complete: a 3-note pentatonic roll above the king's note. */
 export const SUIT_ROLL_NOTES: readonly number[] = [91, 96, 100];
 export const SUIT_ROLL_STEP_S = 0.065;
+/** A new Erfolg: two soft bell tones a fourth apart (A5 → D6), 90 ms apart. */
+export const ACHIEVEMENT_NOTES: readonly number[] = [81, 86];
+export const ACHIEVEMENT_STEP_S = 0.09;
 
 export function midiToHz(midi: number, cents = 0): number {
   return 440 * Math.pow(2, (midi - 69 + cents / 100) / 12);

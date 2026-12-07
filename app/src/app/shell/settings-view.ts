@@ -247,6 +247,8 @@ export function buildSettingsBody(o: SettingsViewOptions): HTMLElement[] {
   };
   onOff('autoComplete', S.autoComplete, g.autoComplete, (v) => (g.autoComplete = v));
   onOff('leftHanded', S.leftHanded, g.leftHanded, (v) => (g.leftHanded = v));
+  onOff('intros', S.intros, g.intros, (v) => (g.intros = v));
+  out.push(h('p', { class: 'note' }, S.introsNote));
 
   /* ---------------- Ton und Vibration (design.md §3): independent of the motion level */
   out.push(h('h3', {}, S.groupFeedback));

@@ -631,6 +631,50 @@
   flex: 1 1 auto;
 }
 
+/* ---------------------------------------------------------------- Erfolge row */
+/* One slim row under the games: fixed height (no layout shift), on the table like the tiles. */
+.ach-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.7rem;
+  width: 100%;
+  min-height: 3.25rem;
+  margin: 0;
+  padding: 0.35rem 0.7rem 0.35rem 0.85rem;
+  text-align: start;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--surface-line) 85%, transparent);
+  border-radius: 1rem;
+  box-shadow: 0 6px 18px rgba(var(--shadow-rgb), 0.18);
+  font: inherit;
+  cursor: pointer;
+  transition: transform var(--t-s) var(--ease-out);
+}
+.ach-row:active {
+  transform: scale(calc(1 - 0.012 * var(--motion-scale)));
+}
+.ach-row .icon {
+  width: 1.4rem;
+  height: 1.4rem;
+  color: var(--accent);
+}
+.ach-row .icon.chev {
+  width: 1.1rem;
+  height: 1.1rem;
+  color: var(--muted);
+}
+.ach-row-label {
+  font-weight: 600;
+}
+.ach-row-count {
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* ---------------------------------------------------------------- footer */
 .launcher footer {
   display: grid;

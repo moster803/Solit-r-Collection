@@ -53,7 +53,8 @@ export interface SavedGame {
   log: SavedEntry[];
   redo: SavedEntry[];
   snapshot: SerializedState;
-  flags: SessionFlags;
+  /** `assisted` is absent in saves of older builds (and the legacy migration): see decodeSession. */
+  flags: Omit<SessionFlags, 'assisted'> & { assisted?: boolean };
   savedAt: number;
 }
 
@@ -162,6 +163,9 @@ export function decodeSession<O extends object>(game: GameModule<O>, raw: unknow
   const flagsRaw = isObj(raw.flags) ? raw.flags : {};
   const flags: Partial<SessionFlags> = { restarted: flagsRaw.restarted === true };
   if (typeof flagsRaw.counted === 'boolean') flags.counted = flagsRaw.counted;
+  // `assisted` (undo or a shown hint) is newer than the format: a save without it that had
+  // started counts as assisted (an older build may have used undo); see withAssisted below.
+  const assistedRaw = flagsRaw.assisted;
 
   const snapshot = valid(raw.snapshot);
 
@@ -179,14 +183,19 @@ export function decodeSession<O extends object>(game: GameModule<O>, raw: unknow
   const meta = (from: GameState | null): Pick<GameState, 'timeMs' | 'started'> => (from ? { timeMs: from.timeMs, started: from.started } : { timeMs: 0, started: true });
 
   // `won` always follows the board: a stored flag on a board that is not won would freeze it
+  // assisted = raw.assisted === true || (raw.assisted === undefined && counted)
+  const withAssisted = (s: GameState): Partial<SessionFlags> => ({
+    ...flags,
+    assisted: assistedRaw === true || (assistedRaw === undefined && (flags.counted ?? s.started)),
+  });
   if (replayed && (!snapshot || statesEqual(replayed.state, snapshot))) {
     Object.assign(replayed.state, meta(snapshot));
     replayed.state.won = game.isWon(replayed.state);
-    return { session: new GameSession(game, opts, seed, replayed.state, replayed.history, flags), outcome: snapshot ? 'replayed' : 'replay-only' };
+    return { session: new GameSession(game, opts, seed, replayed.state, replayed.history, withAssisted(replayed.state)), outcome: snapshot ? 'replayed' : 'replay-only' };
   }
   if (snapshot) {
     snapshot.won = game.isWon(snapshot);
-    return { session: new GameSession(game, opts, seed, snapshot, new History(), flags), outcome: 'snapshot' };
+    return { session: new GameSession(game, opts, seed, snapshot, new History(), withAssisted(snapshot)), outcome: 'snapshot' };
   }
   return null;
 }

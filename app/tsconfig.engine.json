@@ -5,6 +5,6 @@
     "lib": ["es2022"],
     "types": []
   },
-  "include": ["src/engine", "src/games", "src/persist", "src/stats", "src/settings", "src/fx/spec.ts"],
+  "include": ["src/engine", "src/games", "src/persist", "src/stats", "src/settings", "src/achievements", "src/fx/spec.ts"],
   "exclude": ["src/**/*.test.ts"]
 }

@@ -8,7 +8,7 @@
  * above ≈ 5 kHz). Levels are measured, not guessed (offline renders, see app/design/README.md "Sounds").
  */
 
-import { SUIT_ROLL_NOTES, SUIT_ROLL_STEP_S, WIN_NOTES, WIN_STEP_S, dealTicks, midiToHz, pitchGain, type SoundCue } from './spec';
+import { ACHIEVEMENT_NOTES, ACHIEVEMENT_STEP_S, SUIT_ROLL_NOTES, SUIT_ROLL_STEP_S, WIN_NOTES, WIN_STEP_S, dealTicks, midiToHz, pitchGain, type SoundCue } from './spec';
 
 export interface Voice {
   /** The voice's own output (faded out when the voice limit drops it). */
@@ -150,6 +150,9 @@ export const LEVEL = {
   suitComplete: 0.045,
   win: 0.05,
   winPad: 0.016,
+  /** Two bell tones with a soft octave partial: about a foundation note each, well below 'win'. */
+  achievement: 0.055,
+  achievementPartial: 0.12,
 } as const;
 
 let seedCounter = 1;
@@ -219,6 +222,16 @@ export function playRecipe(ac: BaseAudioContext, dest: AudioNode, noise: AudioBu
         const o = b.osc('sine', hz, t, t + 0.3, g);
         o.frequency.exponentialRampToValueAtTime(hz * (180 / 220), t + 0.09);
       }
+      break;
+    }
+    case 'achievement': {
+      // two soft bells a fourth apart (A5 → D6), ≈ 0.5 s decay each, a quiet octave partial for the shimmer
+      ACHIEVEMENT_NOTES.forEach((n, i) => {
+        const at = t + i * ACHIEVEMENT_STEP_S;
+        const hz = midiToHz(n);
+        b.tone(at, hz, LEVEL.achievement, 0.06);
+        b.tone(at, hz * 2, LEVEL.achievement * LEVEL.achievementPartial, 0.04);
+      });
       break;
     }
     case 'win': {

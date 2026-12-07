@@ -17,11 +17,12 @@
  *   flip          a card turns over in place (a tableau card revealed, or turned back by undo)
  *   nope          invalid tap (shake) or a drag dropped away from its pile (board-input.ts)
  *   deal / win    game-screen.ts, when the deal starts / when the celebration starts
+ *   achievement   game-screen.ts, once when the win / "Keine Züge mehr" sheet opens with new Erfolge
  */
 
 import type { CardId } from '../engine/card';
 
-export type FeedbackEvent = 'pick' | 'place' | 'nope' | 'flip' | 'draw' | 'recycle' | 'foundation' | 'suitComplete' | 'chain' | 'deal' | 'win';
+export type FeedbackEvent = 'pick' | 'place' | 'nope' | 'flip' | 'draw' | 'recycle' | 'foundation' | 'suitComplete' | 'chain' | 'deal' | 'win' | 'achievement';
 export type FeedbackContext = 'player' | 'deal' | 'auto' | 'undo';
 
 export interface FeedbackDetail {
