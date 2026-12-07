@@ -33,6 +33,21 @@ export function hudTag(game: AnyGameModule, opts: object, seed: number, hole?: {
   return isDefaultVariant(game, opts) ? tag : `${tag} · ${label}`;
 }
 
+/**
+ * The HUD tag's parts as shown (split at " · "). The landscape rail (about 60 px wide) stacks them,
+ * one per line without the dot (`.hud .tag .sep`); within a part a number keeps its word
+ * ("3 Durchgänge", "Nr. 4.711": never "3" / "Durchgänge") and "Durchgänge", wider than the rail,
+ * may break with a hyphen ("Durch-gänge"). Portrait HUDs show one line: "3 Karten · 3 Durchgänge".
+ */
+export function tagParts(label: string): string[] {
+  return label.split(' · ').map((x) =>
+    x
+      .replace(/(\d) (?=\p{L})/gu, '$1\u00a0')
+      .replace(/^(Nr\.|Loch) /, '$1\u00a0')
+      .replace(/Durchg(?=äng|ang)/g, 'Durch\u00adg'),
+  );
+}
+
 /** True when `opts` give the game's default variant (the HUD tag and sheets then omit the variant). */
 export function isDefaultVariant(game: AnyGameModule, opts: object): boolean {
   return game.variantKey(opts) === game.variantKey(game.normalizeOptions(undefined));

@@ -25,7 +25,7 @@ import { peekSavedGame } from '../../persist/savegame';
 import { ICONS, h, svg } from '../dom';
 import { t } from '../i18n';
 import { APP_VERSION, BUILD_ID, IS_BETA } from '../context';
-import { boardFits, heroProgress, isResumable, launcherSections, pickContinue, tileExtras, tileStats, type ContinueInfo } from './launcher-model';
+import { boardFits, heroProgress, isResumable, launcherSections, pickContinue, tileExtras, tileLead, tileStats, type ContinueInfo } from './launcher-model';
 import { toast } from './toast';
 import type { App } from '../app';
 
@@ -199,6 +199,20 @@ function tileStatsEl(entry: GameEntry, st: ReturnType<typeof tileStats>, running
   const L = t.launcher;
   if (st.ratePct === null) {
     return h('div', { class: 'tile-stats empty', 'data-played': '0' }, h('span', { class: 'none' }, running ? L.firstRunning : L.notPlayed));
+  }
+  const lead = tileLead(st, entry.shelf.result);
+  if (lead) {
+    // no game won yet, but a result: the result first, games and the rate second (an empty
+    // "0 %" ring would only say nothing; it is left out). A narrow tile breaks only at the dot.
+    const nb = (x: string): string => x.replace(/ /g, '\u00a0');
+    return h(
+      'div',
+      { class: 'tile-stats lead', 'data-played': String(st.played), 'data-rate': String(st.ratePct), 'aria-label': L.statsLabelLead(entry.title, lead.join(''), st.ratePct, st.played), role: 'img' },
+      // the number keeps its unit ("1.150 Punkte": "Punkte" never stands alone); a break before
+      // the dot moves "· 0 % gewonnen" down whole
+      h('span', { class: 'lead-line' }, lead[0], h('b', {}, lead[1]), lead[2].replace(/^ /, '\u00a0')),
+      h('span', { class: 'played' }, `${nb(L.played(st.played))} ·\u00a0${nb(L.rateText(st.ratePct))}`),
+    );
   }
   const extra = tileExtras(st, entry.shelf.result);
   return h(

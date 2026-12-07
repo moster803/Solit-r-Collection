@@ -24,9 +24,9 @@ Die ausführlichen Analysen, auf denen dieser Plan beruht, liegen in [`docs/anal
 | 1b | Neues Design und Animationen | fertig, live unter /next/ (mit Bildkarten Variante A) |
 | 2 | Komfort, Feinschliff von Bedienung und Optik, Umstieg auf die Hauptadresse | Teil 1 live unter /next/ (Töne, Vibration, neue Startseite, App-Symbol); Umstieg erst nach Test auf dem Handy |
 | 3 | Lösbare Spiele, Tagesaufgabe, Punkte-Modi, Statistik, weitere Designs | offen |
-| 4 | FreeCell | live unter /next/ (klassische Spielnummern 1–1.000.000 mit "Spiel wählen", 4/3/2 freie Zellen, Mehrfachzüge, Tipps vom Löser im Hintergrund, "nicht lösbar"-Hinweis); Test auf dem Handy steht aus |
+| 4 | FreeCell | live unter /next/ (klassische Spielnummern 1–1.000.000 mit "Spiel wählen", 4/3/2 freie Zellen, Mehrfachzüge, Tipps vom Löser im Hintergrund, "nicht lösbar"-Hinweis mit "Zurück bis lösbar", Tipps, die zuerst wie ein Mensch spielen statt die Zellen zu füllen); Test auf dem Handy steht aus |
 | 5 | Spider (1, 2 oder 4 Farben) | live unter /next/ (Spielnummern 1–1.000.000, 1/2/4 Farben, fertige Folgen wandern von selbst auf die Ablage, Austeilen Spalte für Spalte, Hinweise wenn Austeilen oder ein gemischter Lauf nicht geht, Tipps ohne Blick auf verdeckte Karten, große Kartenecken auf schmalen Handys, optional Punkte); Test auf dem Handy steht aus |
-| 6 | Schnelle Spiele: TriPeaks, Golf, Pyramide | fertig auf dem Branch (Spielnummern 1–1.000.000, ein Tippen spielt die Karte, Ketten mit Anzeige "Kette n" und Punkten, Paare zu 13 in der Pyramide mit Auswahl bei zwei Partnern, Tipps ohne Blick auf verdeckte Karten, genaues Spielende mit "Keine Züge mehr", Ergebnisse und Bestwerte in der Statistik, Rundlauf König–Ass als Standard, klassische Regeln wählbar, Golf auf Wunsch als Runde über 9 Löcher mit Wertungskarte, Startseite mit den Bereichen "Klassiker" und "Schnelle Spiele"); Test auf dem Handy steht aus |
+| 6 | Schnelle Spiele: TriPeaks, Golf, Pyramide | live unter /next/ (Spielnummern 1–1.000.000, ein Tippen spielt die Karte, Ketten mit Anzeige "Kette n" und Punkten, Paare zu 13 in der Pyramide mit Auswahl bei zwei Partnern, Tipps ohne Blick auf verdeckte Karten, genaues Spielende mit "Keine Züge mehr", Ergebnisse und Bestwerte in der Statistik, Rundlauf König–Ass als Standard, klassische Regeln wählbar, Golf auf Wunsch als Runde über 9 Löcher mit Wertungskarte, Startseite mit den Bereichen "Klassiker" und "Schnelle Spiele"); Test auf dem Handy steht aus |
 | 7 | Weitere Spiele, Erfolge, Bedienung mit Screenreader und Tastatur | offen |
 
 ---
@@ -94,6 +94,23 @@ Die Klondike-Regeln selbst sind korrekt. Die Analyse hat aber echte Fehler gefun
 - **Vorher:**
   - Test auf deinem echten Samsung: Samsung Internet, installierte App, Zurück-Wischgeste, Dunkelmodus.
   - Name und Logo der App festlegen, denn eine spätere Änderung benennt das installierte Symbol erneut um.
+
+### Feinschliff (nach dem Handy-Test von Klondike)
+Alle sechs Spiele sollen sich fertig und hochwertig anfühlen. Erledigt:
+- **Meldungen:** Kurze Hinweise verschwinden mit dem nächsten Zug oder sobald sich ein Fenster öffnet und verdecken nie dessen Knöpfe. Hinweise mit Knopf („Zug zurücknehmen“, „Zurück bis lösbar“) bleiben stehen, bis du weiterspielst, statt nach ein paar Sekunden zu verschwinden. Die Warnung „Daten aus einer neueren Version“ geht nicht mehr unter.
+- **Tipps:** Was leuchtet, lässt sich antippen und spielt den Zug, auch eine Karte, die von der Ablage zurück in eine Spalte soll (Klondike). In der Pyramide leuchtet bei einem König nur der König. FreeCell: „Zurück bis lösbar“ und Tipps, die zuerst wie ein Mensch spielen. Spider: Tipps räumen öfter vor dem Austeilen auf, halten leere Spalten frei und sagen ehrlich, wenn es nicht mehr weitergeht.
+- **Rückmeldung:** Spider und FreeCell sagen schon beim Ziehen, warum sich Karten nicht zusammen bewegen lassen. Ein leicht verrutschtes Antippen zählt weiter als Antippen, auch im Modus „Auswählen, dann Ziel antippen“.
+- **Kopfzeile:** Spielnummer und Variante werden auf schmalen Handys nicht mehr abgeschnitten, auch in Klondike („3 Karten · 3 Durchgänge“). Negative Punkte mit echtem Minuszeichen. Im Querformat ein Pfeil zur Startseite und eine saubere, gestapelte Varianten-Anzeige.
+- **Startseite und Statistik:** Die Knöpfe einer Kachelreihe stehen auf einer Höhe und brechen nicht um, Ergebniszeilen trennen sauber, eine einzelne letzte Kachel ist kompakt, die Statistik-Kacheln füllen jede Reihe, leere Ablagen in der Vorschau zeigen ihre Farbe.
+- **Pyramide und Gewinn:** „Durchgang 1 von 3“ am Stapel. Während der Gewinn-Animation treten Beschriftungen, Zähler und leere Rahmen zurück.
+- **App-Symbol** kleiner gespeichert: Die Offline-Daten schrumpfen von 703 auf 546 KiB.
+
+Noch offen:
+- Querformat-Leiste: Die Knöpfe sind dort mindestens 40 statt 44 px hoch, damit der Pfeil zur Startseite Platz hat. Zu entscheiden: so lassen oder den Pfeil öfter weglassen.
+- Klondike-Sackgasse: Der Hauptknopf nimmt nur einen Zug zurück; besser wäre ein Rückweg bis zu einer Stellung, die noch weitergeht.
+- Großdruck: Zahlenkarten und Asse haben unten eine leere Mitte; ein großes Farbzeichen dort wäre schöner. Die Großdruck-10 zeigt die durchgestrichene Null der Schrift.
+- Die Geisterkarte des Tipps wirkt über Bildkarten unruhig; ein Umriss wäre klarer.
+- Spider-Tipps mit 2 oder 4 Farben teilen noch recht früh neue Reihen aus (nach etwa 35–60 Zügen); eine tiefere Suche vor dem Austeilen würde helfen.
 
 ## Phase 3: Fair spielen und Motivation (größere Phase)
 

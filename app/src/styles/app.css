@@ -157,8 +157,8 @@ dialog,
 .hud.tight .sp {
   display: none;
 }
-/* quick games (GameModule.result): moves mean little in chain games, so their counter goes first
-   (screen readers keep it) */
+/* a HUD with points (quick games, Spider with "Punkte"): the move counter goes before the
+   words do (screen readers keep it; game/hud-fit.ts) */
 .hud.lean > .mv {
   position: absolute;
   width: 1px;
@@ -167,10 +167,12 @@ dialog,
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
-/* still too narrow: the counters without their words (screen readers keep them) */
+/* still too narrow: "4:05" reads as a time without its word; then the counters lose their words
+   too (screen readers keep them) */
 .hud.bare {
   gap: 0.55rem;
 }
+.hud.clock > .tm .lbl,
 .hud.bare .lbl {
   position: absolute;
   width: 1px;
@@ -293,13 +295,25 @@ dialog,
   }
   .hud > span {
     white-space: normal;
+    line-height: 1.25;
   }
   .hud .sp {
     display: none;
   }
-  /* the side rail has no height to spare (its five buttons need it): home is in the menu
-     ("Alle Spiele") and on the Back gesture there */
+  /* back to the start page: the rail's first row, a full-width 40 px target that takes the rail's
+     top padding (so the counters move down by less than its height) */
   .hud .home {
+    width: auto;
+    height: 40px;
+    margin: -0.4rem -0.3rem 0;
+  }
+  .hud .home .icon,
+  .hud .home svg {
+    width: 1.3rem;
+    height: 1.3rem;
+  }
+  /* a rail too short for the home row and five buttons (GameScreen.fitRail) */
+  .hud.nohome .home {
     display: none;
   }
   /* The rail stays narrow: long variant labels wrap instead of widening it. */
@@ -316,6 +330,13 @@ dialog,
     background: var(--surface-2);
     border-color: var(--surface-line);
   }
+  /* its parts stacked, one per line, without the dot (deal-numbers.ts tagParts) */
+  .hud .tag > span {
+    display: block;
+  }
+  .hud .tag > .sep {
+    display: none;
+  }
   .bar {
     flex-direction: column;
     padding: 0.2rem 0.35rem 0.35rem;
@@ -324,8 +345,10 @@ dialog,
     overflow-y: auto;
     border-top: 0;
   }
+  /* 40 px at least (as in the short windows below), more where the rail has height: with the home
+     row and a tag of three lines (TriPeaks "Nr. 617 · Ohne Rundlauf") a 360 px phone has no 5 × 44 */
   .bar button {
-    min-height: var(--touch);
+    min-height: 40px;
     font-size: 0.66rem;
     gap: 0.05rem;
   }
@@ -346,7 +369,7 @@ dialog,
       display: none;
     }
     .bar button {
-      min-height: max(44px, 2.2rem);
+      min-height: max(44px, 2.1rem);
     }
   }
 }
@@ -357,6 +380,10 @@ dialog,
     font-size: 0.7rem;
   }
   .hud .tag {
+    display: none;
+  }
+  /* no height for a sixth row: home is in the menu ("Alle Spiele") and on the Back gesture here */
+  .hud .home {
     display: none;
   }
   .bar {
@@ -694,12 +721,28 @@ dialog.sheet:not(.center) .panel::before,
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
+/* Three tiles per row on a six-column track (each tile spans two), so the last row always fills:
+   8 or 11 tiles (3n + 2) end with two half-width tiles, 10 tiles (3n + 1) end with two rows of
+   two. The count differs per game (result games, rounds, a points best); no empty cell ever. */
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 0.5rem;
   margin: 0.8rem 0 0.8rem;
   text-align: center;
+}
+.stats-grid > div {
+  grid-column: span 2;
+}
+.stats-grid > div:nth-child(3n + 1):nth-last-child(2),
+.stats-grid > div:nth-child(3n + 1):nth-last-child(2) ~ div,
+.stats-grid > div:nth-child(3n + 1):nth-last-child(4),
+.stats-grid > div:nth-child(3n + 1):nth-last-child(4) ~ div {
+  grid-column: span 3;
+}
+/* one tile alone (never with today's sets, but safe): the full row */
+.stats-grid > div:only-child {
+  grid-column: 1 / -1;
 }
 .stats-grid div {
   background: var(--surface-2);
@@ -839,6 +882,16 @@ dialog.sheet:not(.center) .panel::before,
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
+}
+/* an action at work ("Zurück bis lösbar" while it searches): the hint button's slow pulse;
+   reduced motion / Animationen aus: static and dimmed */
+.toast button.busy {
+  cursor: progress;
+  animation: hint-busy 1.1s ease-in-out infinite;
+}
+:root:not([data-motion='normal']) .toast button.busy {
+  animation: none;
+  opacity: 0.6;
 }
 /* the "Automatisch ablegen" pill is showing: messages appear above it, not on it */
 body:has(.board .auto:not([hidden])) .toasts {

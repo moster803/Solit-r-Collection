@@ -32,8 +32,8 @@ export interface SessionFlags {
 /** Safety cap for autoplay chains after a single move. */
 const MAX_AUTO_CHAIN = 104;
 
-/** Board key for following a multi-move hint plan (time/score/move count ignored). */
-function planKey(s: GameState): string {
+/** Board key for following a multi-move hint plan (time/score/move count ignored); also the solver caches' key. */
+export function planKey(s: GameState): string {
   return JSON.stringify(s.piles) + String(s.faceUp.join(''));
 }
 
@@ -113,6 +113,20 @@ export class GameSession<O extends object> {
     return this.history.undo(this.state);
   }
 
+  /**
+   * Takes back the newest `n` entries as `n` ordinary undo steps (each one stays on the redo
+   * stack, so "Vor" replays them one by one). Returns the entries taken back, newest first.
+   */
+  undoMany(n: number): HistoryEntry[] {
+    const out: HistoryEntry[] = [];
+    for (let i = 0; i < n; i++) {
+      const e = this.undo();
+      if (!e) break;
+      out.push(e);
+    }
+    return out;
+  }
+
   redo(): HistoryEntry | null {
     if (this.state.won) return null;
     const e = this.history.redo(this.state);
@@ -149,6 +163,13 @@ export class GameSession<O extends object> {
     if (m && this.isLegal(m)) return m;
     this.plan = null;
     return null;
+  }
+
+  /** The active plan from this board on (its next move first), or [] when no plan passes through this board. */
+  planAhead(): readonly Move[] {
+    if (!this.plan) return [];
+    const i = this.plan.keys.indexOf(planKey(this.state));
+    return i >= 0 ? this.plan.moves.slice(i) : [];
   }
 
   /**

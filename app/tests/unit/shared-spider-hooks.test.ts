@@ -218,7 +218,7 @@ describe('refusal texts (MoveRefusal)', () => {
   });
 
   it('the other new strings', () => {
-    expect(t.hint.dealRow).toBe('Teile neue Karten aus – tippe auf den Stapel.');
+    expect(t.hint.dealRow).toBe('Teile neue Karten aus – tippe auf den Stapel');
     expect(t.launcher.progressRuns(1, 8)).toBe('1 von 8 Folgen fertig');
     expect(t.settings.autoPlayNote.endsWith(' In Spider kommen fertige Folgen immer von selbst auf die Ablage.')).toBe(true);
   });

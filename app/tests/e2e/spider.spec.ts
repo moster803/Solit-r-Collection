@@ -4,7 +4,7 @@ import { serializeState, type SerializedState } from '../../src/engine/state';
 import { deal } from '../../src/games/spider/deal';
 import { FOUNDATIONS, TABLEAU } from '../../src/games/spider/rules';
 import { opts, sc, sp, type SpBoardOpts } from '../unit/spider-helpers';
-import { DEAL4_FILL, DEAL8 } from '../unit/spider-positions';
+import { DEAL4_FILL, DEAL8, DEAL8_4SUITS } from '../unit/spider-positions';
 import { PREFIX, cardPoint, load, openGame, pile, presetSettings, settle, state, tapCard, tapPile, touchDrag } from './helpers';
 
 type FxLog = { e: string; cause: string; card: number | null; vibrate: number[] | null };
@@ -391,7 +391,7 @@ test.describe('Spider', () => {
 
     await load(page, NO_MOVES, opts(4));
     await page.locator('[data-action=hint]').click();
-    await expect(toastText(page)).toHaveText('Teile neue Karten aus – tippe auf den Stapel.', { timeout: 5000 });
+    await expect(toastText(page)).toHaveText('Teile neue Karten aus – tippe auf den Stapel', { timeout: 5000 });
     const top = pile(NO_MOVES, 'stock').at(-1) as number;
     await expect(page.locator(`.board [data-card="${top}"]`)).toHaveClass(/\bhint\b/);
     expect((await state(page)).moves).toBe(NO_MOVES.moves);
@@ -576,6 +576,120 @@ test.describe('Spider review fixes', () => {
     await expect(page.locator('.card.selected')).toHaveCount(0);
   });
 
+  test('Feinschliff: select mode: a slightly slipped tap on a mixed run of the target column still plays the selected run', async ({ page }) => {
+    await page.addInitScript((k) => {
+      const x = JSON.parse(localStorage.getItem(k) ?? '{}');
+      localStorage.setItem(k, JSON.stringify({ ...x, global: { ...x.global, tapToMove: false, autoPlay: 'off' } }));
+    }, PREFIX + 'settings');
+    await openGame(page, 1, 'spider');
+    const MIXED = spPos({ t0: ['9s', '8h', '7s'], t1: ['10d'], t2: ['Jc'], t3: ['4h'], t4: ['Kd'], t5: ['3c'], t6: ['2h'], t7: ['Qh'], t8: ['Qd'], t9: ['6c'] }, { stock: 10 });
+    await load(page, MIXED, opts(4));
+    // select ♣6, then the target: a press on ♠9 (part of the mixed run ♠9♥8♠7) that slips 10 px
+    await tapCard(page, sc('6c'));
+    await expect(page.locator('.card.selected')).toHaveCount(1);
+    const p = await cardPoint(page, sc('9s'), 0.1);
+    const cdp = await page.context().newCDPSession(page);
+    const pt = (x: number, y: number) => [{ x, y, id: 1, radiusX: 4, radiusY: 4, force: 1 }];
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(p.x, p.y) });
+    for (let i = 1; i <= 3; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(p.x + (10 * i) / 3, p.y) });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+    await settle(page);
+    const s = await state(page);
+    expect(pile(s, 't0').slice(-1)).toEqual([sc('6c')]);
+    expect(pile(s, 't9').length).toBe(pile(MIXED, 't9').length - 1);
+    await expect(toastText(page)).toHaveCount(0);
+    expect(await audit(page)).toEqual([]);
+  });
+
+  test('Feinschliff: a mixed run says why at the drag threshold, before the finger lifts; a natural run still lifts', async ({ page }) => {
+    await openGame(page, 1, 'spider');
+    const MIXED = spPos({ t0: ['9s', '8h', '7s'], t1: ['10d'], t2: ['Jc'], t3: ['4h'], t4: ['Kd'], t5: ['3c'], t6: ['2h'], t7: ['Qh'], t8: ['Qd'], t9: ['6c'] }, { stock: 10 });
+    await load(page, MIXED, opts(4));
+    await clearFx(page);
+    const nopes = async () => (await fxLog(page)).filter((x) => x.e === 'nope').length;
+    const cdp = await page.context().newCDPSession(page);
+    const pt = (x: number, y: number) => [{ x, y, id: 1, radiusX: 4, radiusY: 4, force: 1 }];
+    /** Presses at `p` and moves the finger 20 px down in 5 steps, without lifting it. */
+    const press20 = async (p: { x: number; y: number }) => {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(p.x, p.y) });
+      for (let i = 1; i <= 5; i++) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(p.x, p.y + 4 * i) });
+        await page.waitForTimeout(16);
+      }
+    };
+    const lift = async () => {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await settle(page);
+    };
+    // the mixed run ♠9♥8♠7: shake + toast while the finger is still down, nothing lifts
+    await press20(await cardPoint(page, sc('9s'), 0.1));
+    await expect(toastText(page)).toHaveText('Nur Karten einer Farbe lassen sich zusammen verschieben.');
+    expect(await nopes()).toBe(1);
+    await expect(page.locator('.card.dragging')).toHaveCount(0);
+    await page.waitForTimeout(300);
+    await lift();
+    // the release adds nothing: no second "nope", no move
+    expect(await nopes()).toBe(1);
+    let s = await state(page);
+    expect(s.piles).toEqual(MIXED.piles);
+    expect(s.moves).toBe(MIXED.moves);
+    // a natural run (♥4, no target anywhere) lifts and follows the finger as before: no toast, no "nope"
+    await clearToast(page);
+    await clearFx(page);
+    const four = await cardPoint(page, sc('4h'), 0.5);
+    await press20(four);
+    await expect(page.locator(`.card.dragging[data-card="${sc('4h')}"]`)).toHaveCount(1);
+    await expect(toastText(page)).toHaveCount(0);
+    // back over its own column, then lift: it settles home
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(four.x, four.y) });
+    await page.waitForTimeout(300);
+    await lift();
+    await cdp.detach();
+    expect(await nopes()).toBe(0);
+    s = await state(page);
+    expect(s.piles).toEqual(MIXED.piles);
+    expect(await audit(page)).toEqual([]);
+  });
+
+  test('Feinschliff: before a deal the hint tidies first (a swap through the empty column), without "fill first"', async ({ page }) => {
+    await openGame(page, 1, 'spider');
+    // ♠8 on ♥9 (t0), ♥8 on ♠9 (t1), t3 empty, no reveal in reach: swap the eights before dealing
+    const SWAP = spPos({ t0: ['Jd', '9h', '8s'], t1: ['Jc', '9s', '8h'], t2: ['Ad'], t4: ['Kc'], t5: ['Kd'], t6: ["Kh'"], t7: ["Kc'"], t8: ["Kd'"], t9: ["Ks'"] }, { stock: 10, fill: ['t0', 't1'] });
+    await load(page, SWAP, opts(4));
+    await page.locator('[data-action=hint]').click();
+    await expect(page.locator(`.board .card.hint[data-card="${sc('8s')}"]`)).toHaveCount(1, { timeout: 10_000 });
+    await expect(page.locator('.slot.hint[data-pile=t3]')).toHaveCount(1);
+    await expect(toastText(page)).toHaveCount(0);
+    // the hint's card plays the hint, then the next hint joins ♥8 onto ♥9
+    await tapCard(page, sc('8s'));
+    expect(pile(await state(page), 't3')).toEqual([sc('8s')]);
+    await page.locator('[data-action=hint]').click();
+    await expect(page.locator(`.board .card.hint[data-card="${sc('8h')}"]`)).toHaveCount(1, { timeout: 10_000 });
+    await tapCard(page, sc('8h'));
+    expect(pile(await state(page), 't0').slice(-2)).toEqual([sc('9h'), sc('8h')]);
+  });
+
+  test('Feinschliff: no hint with an empty stock and no proof: an honest toast with "Zug zurücknehmen" (4 suits, deal 8)', async ({ page }) => {
+    test.setTimeout(60_000);
+    await openGame(page, 8, 'spider');
+    await load(page, DEAL8_4SUITS, opts(4));
+    // ♥7 onto ♣8 (the only target): the board still has no hint, and now a move to take back
+    await tapCard(page, 71);
+    let s = await state(page);
+    expect(pile(s, 't8').at(-1)).toBe(71);
+    await page.locator('[data-action=hint]').click();
+    const msg = page.locator('[data-toast=msg]');
+    await expect(msg).toContainText('Kein Weg mehr gefunden – der Stapel ist leer.', { timeout: 15_000 });
+    await expect(msg).not.toContainText('Kein Tipp gefunden');
+    await expect(page.locator('dialog[data-dialog=stuck]')).toHaveCount(0);
+    await msg.getByRole('button', { name: 'Zug zurücknehmen' }).click();
+    await settle(page);
+    await expect(msg).toHaveCount(0);
+    s = await state(page);
+    expect(s.piles).toEqual(DEAL8_4SUITS.piles);
+  });
+
   test('stock badge: the number of deals left, gone with the last deal', async ({ page }) => {
     await openGame(page, 1, 'spider');
     const badge = page.locator('.count-badge[data-pile=stock]');
@@ -595,7 +709,7 @@ test.describe('Spider review fixes', () => {
     expect(await audit(page)).toEqual([]);
   });
 
-  test('D2: when a counter gains a digit the HUD fits again: the counters drop their words before the deal number is cut', async ({ page }, info) => {
+  test('D2: when a counter gains a digit the HUD fits again: the move counter goes (then words) before the deal number is cut', async ({ page }, info) => {
     test.skip(info.project.name !== 'galaxy-portrait', 'one phone is enough');
     await page.setViewportSize({ width: 412, height: 846 });
     await page.addInitScript((k) => {
@@ -608,18 +722,53 @@ test.describe('Spider review fixes', () => {
     await expect(tag).toHaveText('Nr. 4.711 · 4\u00a0Farben');
     // 99 moves at 9:59 still fit with the words
     await load(page, { ...serializeState(deal(4711, opts(4))), started: true, moves: 99, timeMs: 599_000 }, opts(4, 'standard'));
-    await expect(hud).not.toHaveClass(/\bbare\b/);
+    await expect(hud).not.toHaveClass(/\b(lean|bare)\b/);
     expect(await tag.evaluate((e) => e.scrollWidth <= e.clientWidth + 0.5)).toBe(true);
     // the 100th move: no new tag, no resize, one more digit
     await tapPile(page, 'stock');
     await expect(page.locator('[data-hud=moves]')).toHaveText('100');
     expect(await tag.evaluate((e) => e.scrollWidth <= e.clientWidth + 0.5)).toBe(true);
-    await expect(hud).toHaveClass(/\bbare\b/);
-    // the words are hidden only visually (screen readers keep them)
-    const words = await page.evaluate(() => [...document.querySelectorAll('.hud .lbl')].map((e) => ({ text: e.textContent, w: e.getBoundingClientRect().width })));
-    expect(words.map((x) => x.text?.trim())).toEqual(['Zeit', 'Züge', 'Punkte']);
-    for (const x of words) expect(x.w).toBeLessThanOrEqual(1);
+    // a HUD with points drops the move counter first (`.hud.lean`): "Zeit" and "Punkte" keep their words
+    await expect(hud).toHaveClass(/\blean\b/);
+    await expect(hud).not.toHaveClass(/\b(clock|bare)\b/);
+    // a word is seen when it and its counter have width (`.lean` clips the whole move counter)
+    const seen = await page.evaluate(() => [...document.querySelectorAll('.hud .lbl')].map((e) => ({ text: e.textContent?.trim(), w: Math.min(e.getBoundingClientRect().width, (e.parentElement as Element).getBoundingClientRect().width) })));
+    expect(seen.map((x) => x.text)).toEqual(['Zeit', 'Züge', 'Punkte']);
+    expect(seen.map((x) => x.w > 1)).toEqual([true, false, true]);
+    // the counter is hidden only visually (screen readers keep it)
+    await expect(page.locator('[data-hud=moves]')).toHaveText('100');
+    expect(await page.locator('.hud .mv').evaluate((e) => e.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
   });
+
+  for (const [w, expected] of [
+    [360, { rungs: ['tight', 'lean'], words: [true, false, true] }],
+    [320, { rungs: ['tight', 'lean', 'clock'], words: [false, false, true] }],
+  ] as const) {
+    test(`HUD at ${w} px, 4 Farben + Punkte, Nr. 987.654: the moves go first, then "Zeit"; "Punkte" stays, the tag is never cut`, async ({ page }, info) => {
+      test.skip(info.project.name !== 'galaxy-portrait', 'one phone is enough');
+      await page.setViewportSize({ width: w, height: 740 });
+      await page.addInitScript((k) => {
+        const x = JSON.parse(localStorage.getItem(k) ?? '{}');
+        localStorage.setItem(k, JSON.stringify({ ...x, games: { spider: { suits: 4, scoring: 'standard' } } }));
+      }, PREFIX + 'settings');
+      await openGame(page, 987654, 'spider');
+      await page.evaluate(() => document.fonts.ready);
+      const tag = page.locator('[data-hud=variant]');
+      await expect(tag).toHaveText('Nr. 987.654 · 4\u00a0Farben');
+      await expect(page.locator('[data-hud=score]')).toHaveText('500');
+      const r = await page.evaluate(() => {
+        const hud = document.querySelector('.hud') as HTMLElement;
+        const t = hud.querySelector('.tag') as HTMLElement;
+        return {
+          rungs: ['tight', 'lean', 'clock', 'bare'].filter((c) => hud.classList.contains(c)),
+          words: [...hud.querySelectorAll('.lbl')].map((e) => e.getBoundingClientRect().width > 1 && (e.parentElement as Element).getBoundingClientRect().width > 1),
+          cut: t.scrollWidth > t.clientWidth + 0.5,
+          oneLine: hud.scrollWidth <= hud.clientWidth + 0.5,
+        };
+      });
+      expect(r).toEqual({ rungs: [...expected.rungs], words: [...expected.words], cut: false, oneLine: true });
+    });
+  }
 
 
   test('D4: the "Weiterspielen" picture of a young Spider game is cut to its cards; Klondike keeps the full box', async ({ page }) => {

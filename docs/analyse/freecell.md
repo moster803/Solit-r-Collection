@@ -807,6 +807,72 @@ card after the fifth; left-hand mode keeps ♠ ♥ ♣ ♦; a centred dialog wit
 screen (the Android keyboard only overlays the page); tile art cell slot at y 1.5.
 
 Not done because it conflicts with the card art: a wider portrait fan (§11). Deferred: pre-solving "Neues Spiel" deals with 3 / 2 cells to skip unsolvable ones (proofs take up to ~85k nodes, so it
-needs an async deal path; the option note now says "mit 2 Zellen nur etwa 4 von 5"); action buttons on the
-"unsolvable" / capacity toasts ("Zurück bis lösbar"); preferring a "human" first hint move; suit ghosts in the launcher
-preview's empty foundations.
+needs an async deal path; the option note now says "mit 2 Zellen nur etwa 4 von 5"); an action button on the capacity
+toast; suit ghosts in the launcher preview's empty foundations. Done later ("Feinschliff", below): "Zurück bis lösbar"
+and the natural first hints.
+
+### 20.1 "Zurück bis lösbar" (Feinschliff)
+
+Microsoft's collection only says a game cannot be won. Here, when a hint PROVES the board lost and the deal is not
+(not `knownUnsolvable`, the dealt board not proved lost in the cache, something to undo), the toast "Von hier aus ist
+die Partie nicht mehr lösbar – nimm ein paar Züge zurück." has the button **"Zurück bis lösbar"**. A tap keeps the
+toast (`ToastAction.keep`) and turns the button into "Suche …" (`aria-busy`, the hint button's pulse). The search
+walks the undo history newest first; each earlier board is solved in the worker with the pre-solve budget (50k nodes /
+1 s, cached per board like every solve), the whole search at most 4 s (`GameScreen.backMaxMs`). The first board that
+can still be won ends it: the moves are undone as ordinary undo entries (`GameSession.undoMany`, so "Vor" replays
+them one by one and the move counter follows), the toast says "2 Züge zurückgenommen – von hier aus ist die Partie
+lösbar." and that board's hint (its solution is cached) shows once the cards are back. An `unknown` board (budget out)
+is skipped, so the target is the newest board PROVED solvable. Nothing in time → "Auf die Schnelle keine lösbare
+Stellung gefunden – nimm selbst ein paar Züge zurück.", nothing undone; the walk reaches the dealt board and proves it
+lost → "Diese Verteilung ist nicht lösbar – starte ein neues Spiel.". Every board change, a new hint, a sheet (it
+closes the toast) and leaving the game end the search (`stopSolver` cancels the worker); every await checks the board
+version, so nothing is undone late. The flow is generic (any game whose `solve` can prove "unsolvable").
+
+E2E (`freecell.spec.ts` "Zurück bis lösbar", portrait): deal #1 after eight moves that lose it at move 7 (but leave
+it not stuck) → the button undoes exactly to move 6 (piles, HUD, undo 6 / redo 2), its hint shows, "Vor" twice gives
+the lost board back; the toast goes with the next undo; a move in the same moment as the tap, and leaving the game
+during the search, undo nothing (the save keeps its 8 moves); a cap of 0 says "nichts gefunden"; #11982 and a 2-cell
+deal whose start board is proved lost (#57) get no button, and on #57 the walk ends with "Diese Verteilung …".
+
+### 20.2 Natural first hints (Feinschliff)
+
+The best-first solver happily parks four cards in the free cells first (deal 4: 8♠, 7♥, 8♦, 4♥ into all four cells
+after A♦). People play a card home, build on the columns, and use a cell last. The module's `solve` is now
+`solveNatural` (solver.ts): it solves as before, then walks the first `NATURAL_STEPS` = 10 moves of the plan. Where
+the plan's move is less natural than another legal move (`moveNature`: 0 home, 1 cell → column, 2 a whole run onto a
+column, 3 into an empty column, 4 part of a run, 5 into a cell), the more natural moves are tried, best first (nature,
+then the heuristic): a move the plan makes later anyway is simply played first when the reordered plan still wins (no
+search); otherwise up to 3 candidates get a bounded search (≥ 1 000 nodes, 2 × the first solve) and the first one
+proved solvable is taken, its search's plan continuing. All of it costs at most `NATURAL_NODES` = 12 000 nodes in all
+(a hard deal whose plain solve needs more keeps its own plan) and stays inside the request's budget and time. The
+result is always a complete, loop-free plan (a board met twice is cut out, so `planHint` never cycles); `unsolvable`
+and `unknown` are exactly those of `solve`.
+
+Measured (scratch, hint-follower as `freecell-hints.test.ts`, autoplay "safe" unless named, average number of
+occupied free cells after each of the first 10 hinted moves):
+
+| Set | Before (plain plan) | After (natural) | First hint into a cell (before → after) |
+|---|---|---|---|
+| deals 1…30, 4 cells | 2.71 | 1.24 | 11 → 4 |
+| deals 1…100, 4 cells | 2.83 | 1.11 | 45 → 10 |
+| deals 1…30, 4 cells, autoplay off / "Immer" | 2.32 / 2.71 | 1.04 / 1.24 | 11 → 4 |
+| deals 1…30, 3 cells | 2.12 | 1.16 | 11 → 5 |
+| deals 1…30, 2 cells | 1.44 | 0.92 | 6 → 2 |
+
+The follower wins every deal it won before (4 cells: all 100; 3 cells: all but #12, `unknown` at 200k for both; 2
+cells: all but #1, #9 (`unknown`) and #6, #21, #25 (unsolvable)). Plans get slightly longer (deals 1…30: 2 884 instead
+of 2 783 moves in all). Cost: 4 cells, deals 1…100, 981 → 4 500 nodes on average (3 → 15 ms in node), worst 12 000.
+Hint latency at 4× CPU throttling in Chromium (deals 1…12, a fresh page, no pre-solve yet): 50 → 75 ms on average,
+worst 110 → 120 ms; after an own move that leaves the plan 20 → 35 ms (worst 60 → 65 ms). The busy state (150 ms) did
+not show in any measured hint (two runs of 24 per build); most hints come from the pre-solve cache anyway. Tests:
+`tests/unit/freecell-natural.test.ts` (deals 4, 5, 9, 13 start with a cell in the plain plan and not in the natural
+one; the chosen move keeps the board solvable; fewer cells over deals 1…8; proofs and unknowns unchanged).
+
+### 20.3 Fix round after the reviews (Feinschliff)
+
+- **Not one run:** a tap on, or a drag of, two or more column cards that are not one descending run in alternating
+  colours shakes and says "Nur absteigende Folgen in wechselnden Farben lassen sich zusammen verschieben." (`whyNot`
+  code `notRun`, only with `to = null`; a drop never gets it). The drag says it once the press is no longer a possible
+  slipped tap, before the finger lifts, like Spider's mixed suits.
+- **No time-out on "Zurück bis lösbar":** a hint answer with a button stays until the next board change, hint, sheet or
+  leaving the game (it used to go after 6 s): no decision against the clock (freecell.spec "no time-out").

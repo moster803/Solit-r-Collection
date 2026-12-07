@@ -423,3 +423,202 @@ test.describe('launcher performance', () => {
     expect(await page.evaluate(() => (window as unknown as { __cls: number }).__cls)).toBeLessThan(0.01);
   });
 });
+
+/** Statistics of every game (all variants as the stats sheet shows them), for the tile and sheet tests. */
+const v = (o: Record<string, number | null>) => ({ played: 0, won: 0, streak: 0, bestStreak: 0, bestTimeMs: null, fewestMoves: null, bestScore: null, totalWinTimeMs: 0, timedWins: 0, lastPlayedAt: 1, results: 0, resultSum: 0, bestResult: null, rounds: 0, bestRound: null, ...o });
+const ALL_STATS = {
+  v: 1,
+  games: {
+    klondike: { draw1: v({ played: 25, won: 11, streak: 1, bestStreak: 3, bestTimeMs: 200_000, fewestMoves: 90, totalWinTimeMs: 2_200_000, timedWins: 11 }), draw3: v({ played: 2, won: 1, bestScore: 640, bestTimeMs: 300_000, fewestMoves: 99, totalWinTimeMs: 300_000, timedWins: 1 }) },
+    freecell: { cells4: v({ played: 8, won: 6, streak: 3, bestStreak: 4, bestTimeMs: 250_000, fewestMoves: 95, totalWinTimeMs: 1_600_000, timedWins: 6 }) },
+    spider: { suits1: v({ played: 4, won: 2, bestStreak: 1, bestTimeMs: 600_000, fewestMoves: 140, totalWinTimeMs: 1_300_000, timedWins: 2, bestScore: 1200 }) },
+    tripeaks: { wrap: v({ played: 6, won: 3, streak: 2, bestStreak: 2, results: 6, resultSum: 4000, bestResult: 1470, bestScore: 1470 }) },
+    golf: { wrap: v({ played: 5, won: 0, results: 5, resultSum: 35, bestResult: 7, rounds: 1, bestRound: 40 }) },
+    pyramid: { p3: v({ played: 4, won: 0, results: 4, resultSum: 2000, bestResult: 810 }) },
+  },
+};
+
+test.describe('launcher: compact full-width tile, result-led quick tiles', () => {
+  // eslint-disable-next-line no-empty-pattern
+  test.beforeEach(async ({}, info) => {
+    test.skip(info.project.name !== 'galaxy-portrait', 'phone widths are set per test');
+  });
+
+  for (const stats of [false, true]) {
+    test(`a lone last tile in a two-column row goes horizontal and stays ≤ 210 px tall (was 350) at 360 and 412 px${stats ? ', with statistics' : ''}`, async ({ page }) => {
+      await presetSettings(page, { autoPlay: 'off', soundAsked: true });
+      if (stats) await page.addInitScript(([key, s]) => localStorage.setItem(key as string, JSON.stringify(s)), [PREFIX + 'stats', ALL_STATS] as const);
+      for (const width of [360, 412]) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto('/?test=1#/');
+        await expect(page.locator('[data-screen=launcher]')).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        for (const id of ['spider', 'pyramid']) {
+          const tile = page.locator(`.tile[data-game=${id}]`);
+          await tile.scrollIntoViewIfNeeded();
+          const r = await tile.evaluate((el) => {
+            const b = (s: string) => (el.querySelector(s) as HTMLElement).getBoundingClientRect();
+            const t = el.getBoundingClientRect();
+            const grid = (el.parentElement as HTMLElement).getBoundingClientRect();
+            return { h: t.height, w: t.width, gridW: grid.width, art: b('.tile-art'), body: b('.tile-body'), btn: b('.tile-actions .btn'), fan: b('.fan') };
+          });
+          expect(r.w, `${id} at ${width}`).toBeCloseTo(r.gridW, 0); // the full row
+          expect(r.h, `${id} at ${width}`).toBeLessThanOrEqual(210);
+          // art on the left (about 40 %), the text beside it
+          expect(r.art.right).toBeLessThanOrEqual(r.body.left + 0.5);
+          expect(r.art.width / r.w).toBeGreaterThan(0.33);
+          expect(r.art.width / r.w).toBeLessThan(0.42);
+          expect(r.art.height).toBeCloseTo(r.h - 2, 0); // the strip runs the tile's height (inside the border)
+          // the cards fit the strip; the button keeps its 48 px
+          expect(r.fan.left).toBeGreaterThanOrEqual(r.art.left);
+          expect(r.fan.right).toBeLessThanOrEqual(r.art.right);
+          expect(r.fan.top).toBeGreaterThanOrEqual(r.art.top);
+          expect(r.fan.bottom).toBeLessThanOrEqual(r.art.bottom);
+          expect(r.btn.height).toBeGreaterThanOrEqual(47.5);
+        }
+        // tiles in a two-column row are unchanged: half the row, the art above the text
+        for (const id of ['klondike', 'freecell', 'tripeaks', 'golf']) {
+          const r = await page.locator(`.tile[data-game=${id}]`).evaluate((el) => ({
+            w: el.getBoundingClientRect().width,
+            gridW: (el.parentElement as HTMLElement).getBoundingClientRect().width,
+            art: (el.querySelector('.tile-art') as HTMLElement).getBoundingClientRect(),
+            body: (el.querySelector('.tile-body') as HTMLElement).getBoundingClientRect(),
+          }));
+          expect(r.w).toBeLessThan(r.gridW * 0.55);
+          expect(r.art.bottom).toBeLessThanOrEqual(r.body.top + 0.5);
+          expect(r.art.height).toBeCloseTo(8.2 * 16, 0);
+        }
+      }
+    });
+  }
+
+  test('320 px (one column): every tile stays stacked, nothing overflows', async ({ page }) => {
+    await presetSettings(page, { autoPlay: 'off', soundAsked: true });
+    await page.addInitScript(([key, s]) => localStorage.setItem(key as string, JSON.stringify(s)), [PREFIX + 'stats', ALL_STATS] as const);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto('/?test=1#/');
+    const r = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('.tile')].map((t) => {
+        const a = (t.querySelector('.tile-art') as HTMLElement).getBoundingClientRect();
+        const b = (t.querySelector('.tile-body') as HTMLElement).getBoundingClientRect();
+        return { stacked: a.bottom <= b.top + 0.5, right: t.getBoundingClientRect().right };
+      }),
+    );
+    for (const x of r) expect(x).toMatchObject({ stacked: true });
+    for (const x of r) expect(x.right).toBeLessThanOrEqual(320);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  });
+
+  test('360 px: "+ Neues Spiel" in a half-width tile keeps an even inner margin (it touched the right edge)', async ({ page }) => {
+    await presetSettings(page, { autoPlay: 'off', soundAsked: true });
+    await page.setViewportSize({ width: 360, height: 740 });
+    await runningGame(page); // the running game's tile offers "Neues Spiel" (the card above continues it)
+    const btn = page.locator('.tile[data-game=klondike] [data-action=new]');
+    await expect(btn).toHaveText('Neues Spiel');
+    await page.evaluate(() => document.fonts.ready);
+    const r = await btn.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const c = range.getBoundingClientRect();
+      const b = el.getBoundingClientRect();
+      return { left: c.left - b.left, right: b.right - c.right, tile: (el.closest('.tile') as HTMLElement).getBoundingClientRect().width, overflow: el.scrollWidth > el.clientWidth };
+    });
+    expect(r.tile).toBeLessThan(11 * 16); // the narrow tile rule applies
+    expect(r.overflow).toBe(false);
+    expect(r.left).toBeGreaterThanOrEqual(7);
+    expect(r.right).toBeGreaterThanOrEqual(7);
+    expect(Math.abs(r.left - r.right)).toBeLessThan(2);
+  });
+
+  test('a quick game with results but no win yet leads with its result; the win rate comes second (no empty ring)', async ({ page }) => {
+    await presetSettings(page, { autoPlay: 'off', soundAsked: true });
+    await page.addInitScript(([key, s]) => localStorage.setItem(key as string, JSON.stringify(s)), [PREFIX + 'stats', ALL_STATS] as const);
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.goto('/?test=1#/');
+    const py = page.locator('.tile[data-game=pyramid] .tile-stats');
+    await expect(py).toHaveClass(/\blead\b/);
+    await expect(py.locator('.lead-line')).toHaveText('Rekord 810 Punkte');
+    await expect(py.locator('.lead-line b')).toHaveText('810');
+    await expect(py.locator('.played')).toHaveText('4\u00a0Spiele · 0\u00a0%\u00a0gewonnen');
+    await expect(py.locator('.ring')).toHaveCount(0);
+    await expect(py).toHaveAttribute('aria-label', 'Pyramide: Rekord 810 Punkte, 4 Spiele, 0 % gewonnen');
+    await expect(py).toHaveAttribute('data-rate', '0');
+    const gf = page.locator('.tile[data-game=golf] .tile-stats');
+    await expect(gf.locator('.lead-line')).toHaveText('Bestes Ergebnis 7');
+    // lead first in the reading order and on screen
+    const order = await gf.evaluate((el) => {
+      const l = (el.querySelector('.lead-line') as HTMLElement).getBoundingClientRect();
+      const p = (el.querySelector('.played') as HTMLElement).getBoundingClientRect();
+      return l.bottom <= p.top + 0.5;
+    });
+    expect(order).toBe(true);
+    // a game with a win: unchanged (ring and rate first, the record as the one extra)
+    const tp = page.locator('.tile[data-game=tripeaks] .tile-stats');
+    await expect(tp).not.toHaveClass(/\blead\b/);
+    await expect(tp.locator('.ring')).toHaveCount(1);
+    await expect(tp).toContainText('50 % gewonnen');
+    await expect(tp).toContainText('6 Spiele · Rekord 1.470 Punkte');
+  });
+});
+
+test.describe('Statistik: the number grid has no empty cell', () => {
+  const SIZES = [
+    { project: 'galaxy-portrait', width: 320, height: 640 },
+    { project: 'galaxy-portrait', width: 360, height: 740 },
+    { project: 'galaxy-portrait', width: 412, height: 915 },
+    { project: 'phone-landscape', width: 740, height: 360 },
+    { project: 'phone-landscape', width: 915, height: 412 },
+  ];
+  for (const size of SIZES) {
+    test(`${size.width}×${size.height}: every game and variant fills its last row; numbers and labels unchanged`, async ({ page }, info) => {
+      test.skip(info.project.name !== size.project, 'one project per size');
+      await presetSettings(page, { autoPlay: 'off', soundAsked: true });
+      await page.addInitScript(([key, s]) => localStorage.setItem(key as string, JSON.stringify(s)), [PREFIX + 'stats', ALL_STATS] as const);
+      await page.setViewportSize({ width: size.width, height: size.height });
+      await page.goto('/?test=1#/');
+      await page.locator('.lhead [data-action=stats]').click();
+      const dlg = page.locator('dialog[data-dialog=stats]');
+      await expect(dlg).toBeVisible();
+      const games = await dlg.locator('[data-setting=stats-game] button').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.value as string));
+      expect(games.length).toBe(6);
+      const counts = new Set<number>();
+      for (const game of games) {
+        await dlg.locator(`[data-setting=stats-game] [data-value=${game}]`).click();
+        await expect(dlg.locator('h2')).toContainText(game === 'pyramid' ? 'Pyramide' : game === 'klondike' ? 'Klondike' : game === 'freecell' ? 'FreeCell' : game === 'spider' ? 'Spider' : game === 'tripeaks' ? 'TriPeaks' : 'Golf');
+        const variants = await dlg.locator('[data-setting=variant] button').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.value as string));
+        for (const variant of variants) {
+          await dlg.locator(`[data-setting=variant] [data-value="${variant}"]`).click();
+          const grids = await dlg.locator('.stats-grid').evaluateAll((els) =>
+            els.map((g) => {
+              const gr = g.getBoundingClientRect();
+              const rows = new Map<number, DOMRect[]>();
+              for (const c of [...g.children].map((x) => x.getBoundingClientRect())) {
+                const k = Math.round(c.top);
+                rows.set(k, [...(rows.get(k) ?? []), c]);
+              }
+              // every row starts at the grid's left edge and ends at its right edge
+              const gaps = [...rows.values()].map((r) => ({ left: Math.min(...r.map((c) => c.left)) - gr.left, right: gr.right - Math.max(...r.map((c) => c.right)) }));
+              const labels = [...g.children].map((c) => (c.querySelector('span') as HTMLElement).textContent);
+              return { n: g.children.length, gaps, labels };
+            }),
+          );
+          for (const g of grids) {
+            counts.add(g.n);
+            for (const gap of g.gaps) {
+              expect(gap.left, `${game} ${variant}: ${g.labels.join(', ')}`).toBeLessThan(1);
+              expect(gap.right, `${game} ${variant}: ${g.labels.join(', ')}`).toBeLessThan(1);
+            }
+          }
+        }
+      }
+      // the counts that used to leave holes are covered: 8 (classic), 10 (result games), and 9, 12
+      for (const n of [8, 9, 10, 12]) expect([...counts]).toContain(n);
+      // numbers and labels as before
+      await dlg.locator('[data-setting=stats-game] [data-value=klondike]').click();
+      await dlg.locator('[data-setting=variant] [data-value="*"]').click();
+      await expect(dlg.locator('[data-stat=played] b')).toHaveText('27');
+      await expect(dlg.locator('[data-stat=played] span')).toHaveText('Gespielt');
+      await expect(dlg.locator('[data-stat=rate] b')).toHaveText('44 %');
+    });
+  }
+});

@@ -10,7 +10,7 @@
  * picture follows Kiefer / Salbei and the 4-colour presets without being rebuilt.
  */
 
-import { faceOf, rankOf, suitOf, type CardId, type FaceTable } from '../engine/card';
+import { faceOf, rankOf, suitOf, type CardId, type FaceTable, type Suit } from '../engine/card';
 import type { LayoutSpec, PileKind } from '../engine/pile';
 import type { GameState, PileId } from '../engine/state';
 import { computeLayout, coveredCards, type LayoutTuning } from './layout-engine';
@@ -37,6 +37,11 @@ export interface MiniSlot {
   kind: PileKind;
   x: number;
   y: number;
+  /**
+   * Empty fixed-suit foundation (`emptyHint: 'suit'` + `PileSpec.suit`, FreeCell): the faint suit
+   * symbol it shows, as on the real board. Absent when the pile holds cards (they cover it).
+   */
+  suit?: Suit;
 }
 
 export interface MiniBoard {
@@ -82,8 +87,12 @@ export function miniBoard(spec: LayoutSpec, board: SavedBoard, width: number, he
   for (const [id, g] of L.piles) {
     // pyramid and peak positions (PileSpec.noSlot) draw no outline; covered cards are drawn first
     // (pile order), the covering ones on top
-    if (!g.spec.noSlot) slots.push({ pile: id, kind: g.spec.kind, x: g.slot.x, y: g.slot.y });
     const ids = piles[id] ?? [];
+    if (!g.spec.noSlot) {
+      const sl: MiniSlot = { pile: id, kind: g.spec.kind, x: g.slot.x, y: g.slot.y };
+      if (g.spec.emptyHint === 'suit' && g.spec.suit !== undefined && !ids.length) sl.suit = g.spec.suit;
+      slots.push(sl);
+    }
     totalCards += ids.length;
     if (g.spec.kind === 'foundation') foundationCards += ids.length;
     else if (g.spec.kind === 'tableau') tableauCards += ids.length;
@@ -146,7 +155,13 @@ export function miniBoardSvg(m: MiniBoard, labels: readonly string[], id = 'mb')
 
   let out = '';
   // slot class by pile kind (ms-cell: the darker free-cell well, launcher.css)
-  for (const s of m.slots) out += `<rect class="ms ms-${s.kind}" x="${f(s.x)}" y="${f(s.y)}" width="${f(cw)}" height="${f(ch)}" rx="${f(r)}"/>`;
+  // an empty fixed-suit foundation: its faint suit symbol (46 % of the card width, centred, like
+  // `.slot svg.suit-ghost` on the board); colour and opacity from the class (.mini .mg)
+  const ghost = cw * 0.46;
+  for (const s of m.slots) {
+    out += `<rect class="ms ms-${s.kind}" x="${f(s.x)}" y="${f(s.y)}" width="${f(cw)}" height="${f(ch)}" rx="${f(r)}"/>`;
+    if (s.suit !== undefined) out += `<use class="mg" href="#s${s.suit}" x="${f(s.x + (cw - ghost) / 2)}" y="${f(s.y + (ch - ghost) / 2)}" width="${f(ghost)}" height="${f(ghost)}"/>`;
+  }
 
   const rk = cw * 0.38;
   const pip = cw * 0.26;

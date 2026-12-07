@@ -15,6 +15,7 @@
  * `polarTransform`), so the spiral and the slow spin need no per-frame JS. Only the
  * particles use requestAnimationFrame, and they stop when the page is hidden.
  * Reduced motion / off, or a hidden page: nothing runs, `done` resolves at once.
+ * The board's count badges, slot outlines and captions and the chain pill fade out meanwhile (`.celebrating`).
  * `stop()` removes every trace (animations, timers, rAF, canvas, listeners, classes).
  */
 
@@ -88,6 +89,9 @@ export function celebrate(board: BoardView, opts: CelebrateOptions = {}): Celebr
   let stopped = false;
   let canvas: HTMLCanvasElement | null = null;
   const { cx, cy, R, scale } = rosette({ width: L.width, height: L.height, cw: L.cw, ch: L.ch });
+  // the board's small labels (count badges, slot outlines and captions, the chain pill) step aside while the
+  // rosette turns: they belong to piles that are gone now (styles/board.css `.celebrating`)
+  board.el.classList.add('celebrating');
   const t0 = MOTION.winGather;
 
   // 1. gather: the foundations' top cards pulse one after another
@@ -232,6 +236,7 @@ export function celebrate(board: BoardView, opts: CelebrateOptions = {}): Celebr
       document.removeEventListener('visibilitychange', onVisibility);
       for (const a of [...anims, ...spins]) a.cancel();
       for (const el of board.cardElements) el.classList.remove('win');
+      board.el.classList.remove('celebrating');
       board.invalidate();
       resolveDone();
       if (active === c) active = null;
@@ -250,5 +255,6 @@ export function clearCelebration(board: BoardView): void {
     el.classList.remove('win', 'win-out', 'win-gone');
   }
   for (const cv of board.el.querySelectorAll('canvas.celebrate')) cv.remove();
+  board.el.classList.remove('celebrating');
   board.invalidate();
 }

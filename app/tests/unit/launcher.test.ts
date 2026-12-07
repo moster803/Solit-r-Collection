@@ -3,11 +3,13 @@ import { RANK_LABELS_DE, RANK_LABELS_INTL } from '../../src/engine/card';
 import { GameSession } from '../../src/engine/session';
 import { serializeState } from '../../src/engine/state';
 import { klondike, type KlondikeOptions } from '../../src/games/klondike';
+import { freecell } from '../../src/games/freecell';
+import { spider } from '../../src/games/spider';
 import { GAMES, type GameEntry } from '../../src/games/registry';
 import { Kv, MemoryStorage } from '../../src/persist/kv';
 import { gameKey, peekSavedGame, saveGame, type SaveSummary } from '../../src/persist/savegame';
 import { miniBoard, miniBoardSvg } from '../../src/render/mini-board';
-import { boardFits, isResumable, pickContinue, tileStats } from '../../src/app/shell/launcher-model';
+import { boardFits, isResumable, pickContinue, tileExtras, tileLead, tileStats, type TileStats } from '../../src/app/shell/launcher-model';
 import { LEGACY_VARIANT, emptyStats, recordStarted, recordWin } from '../../src/stats/stats';
 
 const o1: KlondikeOptions = { draw: 1, passes: 'unlimited', scoring: 'none' };
@@ -210,5 +212,58 @@ describe('mini board', () => {
     expect(m.slots).toHaveLength(13);
     expect(m.cards).toHaveLength(1);
     expect(m.totalCards).toBe(1);
+  });
+
+  it('empty fixed-suit foundations (FreeCell) show their faint suit symbol, as on the board; other games unchanged', () => {
+    const fo = freecell.normalizeOptions(undefined);
+    const fc = serializeState(freecell.deal(1234, fo));
+    const spec = freecell.layout(fo, 'portrait');
+    const m = miniBoard(spec, { piles: fc.piles, faceUp: fc.faceUp }, W, H);
+    const ghosts = m.slots.filter((s) => s.suit !== undefined);
+    expect(ghosts.map((s) => s.kind)).toEqual(['foundation', 'foundation', 'foundation', 'foundation']);
+    // each the suit of its pile spec (♠ ♥ ♣ ♦ fixed places)
+    for (const g of ghosts) expect(g.suit).toBe(spec.piles.find((p) => p.id === g.pile)?.suit);
+    expect(new Set(ghosts.map((s) => s.suit)).size).toBe(4);
+    const svg = miniBoardSvg(m, RANK_LABELS_DE, 'pv');
+    const uses = svg.match(/<use class="mg" href="#s[0-3]"[^>]*>/g) ?? [];
+    expect(uses).toHaveLength(4);
+    // centred in the slot, 46 % of the card width (like .slot svg.suit-ghost)
+    const g0 = ghosts[0]!;
+    const re = new RegExp(`<use class="mg" href="#s${g0.suit}" x="([\\d.]+)" y="([\\d.]+)" width="([\\d.]+)"`);
+    const [, x, y, w] = re.exec(svg)!.map(Number);
+    expect(w).toBeCloseTo(m.cw * 0.46, 0);
+    expect(x! + w! / 2).toBeCloseTo(g0.x + m.cw / 2, 0);
+    expect(y! + w! / 2).toBeCloseTo(g0.y + m.ch / 2, 0);
+    // a foundation with cards: no ghost (the card covers it)
+    const f0 = spec.piles.find((p) => p.kind === 'foundation')!.id;
+    const ace = (fc.piles[spec.piles.find((p) => p.kind === 'tableau')!.id] ?? []).slice(-1);
+    const moved = { ...fc.piles };
+    for (const id of Object.keys(moved)) moved[id] = (moved[id] ?? []).filter((c) => !ace.includes(c));
+    moved[f0] = ace;
+    const m2 = miniBoard(spec, { piles: moved, faceUp: fc.faceUp }, W, H);
+    expect(m2.slots.filter((s) => s.suit !== undefined)).toHaveLength(3);
+    // Klondike and Spider: no ghosts (their foundations have no fixed suit)
+    expect(miniBoardSvg(miniBoard(klondike.layout(o1, 'portrait'), board, W, H), RANK_LABELS_DE)).not.toContain('class="mg"');
+    const so = spider.normalizeOptions(undefined);
+    const sp = serializeState(spider.deal(4711, so));
+    expect(miniBoardSvg(miniBoard(spider.layout(so, 'portrait'), { piles: sp.piles, faceUp: sp.faceUp }, W, H), RANK_LABELS_DE)).not.toContain('class="mg"');
+  });
+});
+
+describe('quick-game tile: the result leads before the first win', () => {
+  const base: TileStats = { played: 4, won: 0, ratePct: 0, bestTimeMs: null, streak: 0, bestResult: 810, bestRound: null };
+  it('0 wins and a result: the result leads, as [before, number, after]', () => {
+    expect(tileLead(base, 'points')).toEqual(['Rekord ', '810', ' Punkte']);
+    expect(tileLead({ ...base, bestResult: 7 }, 'left')).toEqual(['Bestes Ergebnis ', '7', '']);
+    expect(tileLead({ ...base, bestResult: -2 }, 'left')).toEqual(['Bestes Ergebnis ', '\u22122', '']);
+    expect(tileLead({ ...base, bestResult: null, bestRound: 21 }, 'left')).toEqual(['Beste Runde ', '21', '']);
+    // the same text as the one extra of a normal tile
+    expect(tileLead(base, 'points')!.join('')).toBe(tileExtras(base, 'points')[0]);
+  });
+  it('a win, no result, no games or a classic game: the win rate leads (null)', () => {
+    expect(tileLead({ ...base, won: 1, ratePct: 25 }, 'points')).toBeNull();
+    expect(tileLead({ ...base, bestResult: null }, 'points')).toBeNull();
+    expect(tileLead({ ...base, played: 0, ratePct: null }, 'points')).toBeNull();
+    expect(tileLead(base)).toBeNull();
   });
 });

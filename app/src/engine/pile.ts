@@ -77,6 +77,22 @@ export interface PileSpec {
   spent?: true;
   /** A small word under the pile's slot that stays visible over its cards ("Abgeräumt"). */
   caption?: string;
+  /**
+   * A caption that follows the passes through the stock: "Durchgang n von N" (Pyramide with 1 or 3
+   * passes, review P8), n = `state.counters[counter]` (1 when absent), N = `of`. The renderer asks
+   * `BoardView.captionText` for the words (i18n) and updates them on every render (recycle, undo).
+   */
+  passCaption?: { counter: string; of: number };
+  /**
+   * Where the caption sits: under the slot (default) or beside it, vertically centred ('left' /
+   * 'right', swapped by the left-hand mirror).
+   */
+  captionSide?: 'below' | 'left' | 'right';
+  /**
+   * A caption below the slot: centred (default) or flush with the slot's left / right edge (a
+   * slot at the board's edge, whose caption is wider than the card; swapped by the mirror).
+   */
+  captionAlign?: 'center' | 'left' | 'right';
 }
 
 export interface LayoutSpec {
@@ -134,13 +150,15 @@ export function pileSpec(layout: LayoutSpec, id: PileId): PileSpec | undefined {
 
 /**
  * Mirrors a layout horizontally (left-hand mode): stock goes to the other side.
- * Fan directions 'left'/'right' are swapped; `chainAt` (a centre) goes to cols − col.
+ * Fan directions, caption sides and alignments 'left'/'right' are swapped; `chainAt` (a centre) goes to cols − col.
  */
 export function mirrorLayout(layout: LayoutSpec): LayoutSpec {
   const piles: PileSpec[] = layout.piles.map((p) => ({
     ...p,
     at: { col: layout.cols - 1 - p.at.col, row: p.at.row },
     fan: p.fan === 'right' ? 'left' : p.fan === 'left' ? 'right' : p.fan,
+    ...(p.captionSide === 'left' || p.captionSide === 'right' ? { captionSide: p.captionSide === 'left' ? ('right' as const) : ('left' as const) } : {}),
+    ...(p.captionAlign === 'left' || p.captionAlign === 'right' ? { captionAlign: p.captionAlign === 'left' ? ('right' as const) : ('left' as const) } : {}),
   }));
   const byPos = (a: { at: { col: number; row: number } }, b: { at: { col: number; row: number } }): number => a.at.row - b.at.row || a.at.col - b.at.col;
   for (const group of layout.keepOrder ?? []) {

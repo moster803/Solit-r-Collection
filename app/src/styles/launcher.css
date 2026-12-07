@@ -240,6 +240,11 @@
 .mini .ms-cell {
   fill: rgba(var(--shadow-rgb), 0.24);
 }
+/* empty fixed-suit foundation: the faint suit symbol, monochrome as on the board (.slot svg.suit-ghost) */
+.mini .mg {
+  fill: var(--table-line);
+  opacity: 0.5;
+}
 .mini .mc {
   fill: var(--face);
   stroke: var(--face-edge);
@@ -291,6 +296,51 @@
 @container tiles (19.8rem <= width < 30.1rem) {
   .tile:last-child:nth-child(odd) {
     grid-column: 1 / -1;
+    /* the compact tile below is about 13rem tall (estimate for content-visibility only) */
+    contain-intrinsic-size: auto 13rem;
+  }
+  /* That full-width tile goes horizontal and compact: the art as a fixed 37 % strip on the left,
+     title, description, numbers and the button beside it. Stacked, it showed a tall empty band of
+     table above the text (about 350 px for one game). Fixed sizes only: no shift after the paint. */
+  .tile:last-child:nth-child(odd) .tile-in {
+    grid-template-columns: 37% minmax(0, 1fr);
+    grid-template-rows: none;
+    height: 100%;
+  }
+  .tile:last-child:nth-child(odd) .tile-art {
+    --cw: 2.1rem;
+    height: auto;
+    min-height: 0;
+  }
+  .tile:last-child:nth-child(odd) .tile-body {
+    justify-content: center;
+    gap: 0.35rem;
+    padding: 0.65rem 0.8rem 0.75rem;
+  }
+  .tile:last-child:nth-child(odd) h3 {
+    font-size: 1.25rem;
+    line-height: 1.05;
+  }
+  .tile:last-child:nth-child(odd) .desc {
+    font-size: 0.82rem;
+    line-height: 1.28;
+  }
+  /* the numbers in two lines: a small ring beside the rate, the games below over the full width */
+  .tile:last-child:nth-child(odd) .tile-stats {
+    column-gap: 0.45rem;
+    row-gap: 0.1rem;
+    font-size: 0.82rem;
+  }
+  .tile:last-child:nth-child(odd) .tile-stats .ring {
+    grid-row: auto;
+    width: 1.3rem;
+    height: 1.3rem;
+  }
+  .tile:last-child:nth-child(odd) .tile-stats:not(.lead) .played {
+    grid-column: 1 / -1;
+  }
+  .tile:last-child:nth-child(odd) .tile-actions {
+    margin-top: 0.15rem;
   }
 }
 .tile {
@@ -311,6 +361,10 @@
 .tile-in {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  /* the tile's full height (tiles in a row are as tall as the tallest): the body takes the rest,
+     so the buttons of a row line up at the bottom whatever the descriptions' lengths */
+  grid-template-rows: auto 1fr;
+  height: 100%;
 }
 .tile-art {
   --cw: 2.45rem;
@@ -375,8 +429,8 @@
   opacity: 0.35;
 }
 .tile-body {
-  display: grid;
-  align-content: start;
+  display: flex;
+  flex-direction: column;
   gap: 0.6rem;
   padding: 0.85rem 0.9rem 0.95rem;
 }
@@ -428,6 +482,13 @@
     margin-bottom: 0.15rem;
   }
 }
+/* A result game without a win yet (launcher-model `tileLead`): "Rekord 810 Punkte" first, then
+   "4 Spiele · 0 % gewonnen" (no ring). One column at every tile width. */
+.tile-stats.lead {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: none;
+  row-gap: 0.15rem;
+}
 
 .ring {
   fill: none;
@@ -443,7 +504,8 @@
 .tile-actions {
   display: flex;
   gap: 0.5rem;
-  margin-top: 0.15rem;
+  /* at the bottom of the tile (see .tile-in) */
+  margin-top: auto;
 }
 .tile-actions {
   flex-wrap: wrap;
@@ -455,6 +517,8 @@
   gap: 0.4rem;
   min-height: 3rem;
   padding: 0 0.9rem;
+  /* "Neues Spiel" never breaks inside its button */
+  white-space: nowrap;
 }
 .tile .new.wide {
   flex: 1 1 auto;
@@ -467,6 +531,23 @@
 .tile .new .icon {
   width: 1.15rem;
   height: 1.15rem;
+}
+/* The narrowest tiles (two per row on a 360 px phone): "+ Neues Spiel" fits on one line. */
+@container tile (width < 11rem) {
+  .tile-actions .btn {
+    gap: 0.3rem;
+    padding: 0 0.5rem;
+  }
+  .tile .new .icon {
+    width: 1rem;
+    height: 1rem;
+  }
+  /* at 16 px "+ Neues Spiel" (113 px) was wider than the button's inside (111 px) and touched its
+     right edge; a touch smaller, it keeps an even margin of about 10 px on both sides */
+  .tile .new {
+    font-size: 0.94em;
+    padding: 0 0.45rem;
+  }
 }
 /* the play button covers the whole tile, so a tap on the art plays too */
 .tile .play::after {
@@ -491,6 +572,7 @@
 @container tile (min-width: 25rem) {
   .tile-in {
     grid-template-columns: 13rem minmax(0, 1fr);
+    grid-template-rows: none;
   }
   .tile-art {
     --cw: 2.85rem;

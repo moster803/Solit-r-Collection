@@ -12,6 +12,8 @@ export function refusalText(why: MoveRefusal): string {
       return t.toast.tooMany(why.max, why.toEmpty);
     case 'mixedRun':
       return t.toast.mixedRun;
+    case 'notRun':
+      return t.toast.notRun;
     case 'dealBlocked':
       return t.toast.dealBlocked;
     case 'covered':

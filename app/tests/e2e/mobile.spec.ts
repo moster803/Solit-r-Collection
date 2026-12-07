@@ -1,6 +1,6 @@
 /** Regressions from the Phase 1a mobile/PWA review (layout at small sizes, toasts, motion, SW). */
 import { expect, test, type Page } from '@playwright/test';
-import { openGame, position, load, presetSettings, settle } from './helpers';
+import { PREFIX, openGame, position, load, presetSettings, settle, state, tapPile } from './helpers';
 
 /** Elements whose text is cut off (scrollWidth > clientWidth). */
 async function clipped(page: Page, selector: string): Promise<string[]> {
@@ -110,6 +110,104 @@ test.describe('small screens', () => {
       await expect(page.locator('.bar button[data-action=menu]')).toHaveAttribute('aria-label', /.+/);
     });
   }
+});
+
+test.describe('landscape rail: the way home', () => {
+  test.beforeEach(async ({ page }, info) => {
+    test.skip(info.project.name !== 'galaxy-portrait', 'viewport is set per test');
+    await presetSettings(page, { autoPlay: 'off' });
+  });
+
+  /** Boxes of everything in the rail: home, the HUD lines (and tag), the five buttons. */
+  async function rail(page: Page) {
+    return page.evaluate(() => {
+      const box = (e: Element) => {
+        const r = e.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: r.width, h: r.height };
+      };
+      const shown = (e: Element) => e.getBoundingClientRect().height > 1 && !(e as HTMLElement).hidden;
+      const items: { name: string; b: ReturnType<typeof box> }[] = [];
+      const home = document.querySelector('.hud .home');
+      if (home && shown(home)) items.push({ name: 'home', b: box(home) });
+      for (const s of document.querySelectorAll('.hud > span:not(.sp)')) if (shown(s)) items.push({ name: s.className || (s.textContent ?? '').trim(), b: box(s) });
+      for (const b of document.querySelectorAll('.bar button')) items.push({ name: (b as HTMLElement).dataset.action ?? '', b: box(b) });
+      const overlaps: string[] = [];
+      for (let i = 0; i < items.length; i++)
+        for (let j = i + 1; j < items.length; j++) {
+          const [a, b] = [items[i]!.b, items[j]!.b];
+          if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) overlaps.push(`${items[i]!.name} / ${items[j]!.name}`);
+        }
+      const offscreen = items.filter((x) => x.b.top < -0.5 || x.b.bottom > innerHeight + 0.5 || x.b.right > innerWidth + 0.5).map((x) => x.name);
+      const bar = document.querySelector('.bar') as HTMLElement;
+      return { items, overlaps, offscreen, scrolls: bar.scrollHeight > bar.clientHeight + 0.5, home: items.find((x) => x.name === 'home')?.b ?? null, hud: box(document.querySelector('.hud') as Element) };
+    });
+  }
+
+  const cases = [
+    ['klondike', 1234, { klondike: { draw: 3, passes: 3, scoring: 'cash' } }, '3 Karten · 3 Durch\u00adgänge'],
+    // four HUD lines and a tag of three lines: the tallest rails
+    ['golf', 987654, { golf: { kings: 'queen', round: true } }, 'Loch 1/9 · Ohne Rundlauf'],
+    ['tripeaks', 987654, { tripeaks: { wrap: false } }, 'Nr. 987.654 · Ohne Rundlauf'],
+    ['spider', 987654, { spider: { suits: 4, scoring: 'standard' } }, 'Nr. 987.654 · 4\u00a0Farben'],
+  ] as const;
+  for (const [w, h] of [
+    [740, 360],
+    [640, 360],
+  ] as const) {
+    for (const [game, deal, games, tag] of cases) {
+      test(`${w}×${h} ${game}: a back chevron heads the rail; HUD, home and five buttons fit without overlap; it leads home, the game saved`, async ({ page }) => {
+        await page.setViewportSize({ width: w, height: h });
+        await page.addInitScript(([k, g]) => {
+          const x = JSON.parse(localStorage.getItem(k as string) ?? '{}');
+          localStorage.setItem(k as string, JSON.stringify({ ...x, games: g }));
+        }, [PREFIX + 'settings', games] as const);
+        await openGame(page, deal, game);
+        await page.evaluate(() => document.fonts.ready);
+        await expect(page.locator('[data-hud=variant]')).toHaveText(tag);
+        const r = await rail(page);
+        expect(r.overlaps).toEqual([]);
+        expect(r.offscreen).toEqual([]);
+        expect(r.scrolls).toBe(false);
+        expect(r.hud.w).toBeLessThan(90);
+        // the chevron: the rail's first row, a 40 × 40 px target at least
+        expect(r.home).not.toBeNull();
+        expect(r.home!.w).toBeGreaterThanOrEqual(40);
+        expect(r.home!.h).toBeGreaterThanOrEqual(40);
+        expect(Math.min(...r.items.map((x) => x.b.top))).toBe(r.home!.top);
+        const buttons = r.items.filter((i) => ['new', 'undo', 'redo', 'hint', 'menu'].includes(i.name));
+        expect(buttons).toHaveLength(5);
+        for (const x of buttons) expect(x.b.h, x.name).toBeGreaterThanOrEqual(40);
+        // a move, then home: the start page offers this game to resume
+        await tapPile(page, 'stock');
+        const moves = (await state(page)).moves;
+        await page.locator('.hud .home').click();
+        await expect(page.locator('[data-screen=launcher]')).toBeVisible();
+        await expect(page.locator('[data-action=resume]')).toHaveAttribute('data-game', game);
+        const saved = await page.evaluate((k) => localStorage.getItem(k), `${PREFIX}game/${game}`);
+        expect(saved).not.toBeNull();
+        expect(moves).toBeGreaterThan(0);
+      });
+    }
+  }
+
+  test('a rail too short for the home row (700×330, three-line tag) keeps its five buttons and drops the chevron; the menu still leads home', async ({ page }) => {
+    await page.setViewportSize({ width: 700, height: 330 });
+    await page.addInitScript((k) => {
+      const x = JSON.parse(localStorage.getItem(k) ?? '{}');
+      localStorage.setItem(k, JSON.stringify({ ...x, games: { tripeaks: { wrap: false } } }));
+    }, PREFIX + 'settings');
+    await openGame(page, 987654, 'tripeaks');
+    await page.evaluate(() => document.fonts.ready);
+    const r = await rail(page);
+    expect(r.home).toBeNull();
+    expect(r.overlaps).toEqual([]);
+    expect(r.offscreen).toEqual([]);
+    expect(r.scrolls).toBe(false);
+    // taller again (the browser bar hides): the chevron comes back
+    await page.setViewportSize({ width: 700, height: 380 });
+    await expect(page.locator('.hud .home')).toBeVisible();
+    expect((await rail(page)).overlaps).toEqual([]);
+  });
 });
 
 test.describe('toasts and dialogs', () => {

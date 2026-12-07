@@ -17,9 +17,14 @@
  *   a 53-bit collision and would only skip a state.
  * - A child is terminal when its move reveals a face-down card or completes a run. The first depth
  *   that has terminals returns its best one by
- *   150·run + 100·reveal + 20·emptyColumns − 5·faceDownLeftInSource + 2·naturals
- *   (computed before the revealed card is known; ties go to the earlier candidate).
+ *   150·run + 100·reveal + 20·emptyColumns − 5·faceDownLeftInSource + w·naturals,
+ *   w = 2 with 1 suit, 40 with 2 or 4 suits (§20; a finished run keeps its 12 links in the count;
+ *   computed before the revealed card is known; ties go to the earlier candidate).
  * - Never proves anything: Spider's `solve` returns `solved` (a plan to progress) or `unknown`.
+ *
+ * The hint (`solve`, `hintPlan`) uses two variants of the same search (§20): `hintLookahead`
+ * (2 and 4 suits: first a plan that keeps the empty columns) and `tidy` (before a deal: a gain in
+ * natural links is a terminal too). `isStuck` uses the plain `lookahead`.
  */
 
 import type { CardId } from '../../engine/card';
@@ -48,6 +53,8 @@ interface Node {
   /** Sums of the columns' hashes (order-free board key). */
   ha: number;
   hb: number;
+  /** Natural links gained since the root (counted for `tidy`). */
+  gain: number;
   parent: Node | null;
   move: Move | null;
 }
@@ -112,6 +119,23 @@ function naturals(cols: readonly Col[]): number {
   return n;
 }
 
+/**
+ * The board after moving `from`'s run from `st` onto `to` has an empty column, and every other
+ * column with ≥ 2 cards is one natural run: only a split of a natural run could fill the empty
+ * column for the next deal (`fillMove`'s last resort, `fillSplits` in analysis.ts), and that
+ * split would take back a natural link.
+ */
+function fillSplitsAfter(cols: readonly Col[], from: number, to: number, st: number): boolean {
+  let empty = false;
+  for (let i = 0; i < N; i++) {
+    const c = cols[i] as Col;
+    const up = i === from ? c.up.slice(0, st) : i === to ? c.up.concat((cols[from] as Col).up.slice(st)) : c.up;
+    if (c.down + up.length === 0) empty = true;
+    else if (c.down + up.length >= 2 && (c.down > 0 || natStart(up) > 0)) return false;
+  }
+  return empty;
+}
+
 /** The visible board of `s`: face-down counts and face-up faces (face-down ids are never read). */
 function visibleColumns(s: GameState, o: SpiderOptions): Col[] {
   const f = faces(o);
@@ -137,7 +161,57 @@ function plan(node: Node, last: Move): Move[] {
  * listed), 'none' = no progress is reachable by the pruned moves, 'budget' = gave up.
  */
 export function lookahead(s: GameState, o: SpiderOptions, maxNodes: number, maxMs?: number): LookaheadResult {
+  return search(s, o, maxNodes, maxMs, false, false);
+}
+
+/**
+ * The hint's lookahead (§9.1, §20 "keep the empty columns"): first a plan that never moves a run
+ * into an empty column (an empty column is the strongest tool of the endgame; spending it on the
+ * nearest reveal makes most 2-suit games stall), with half the budget; else the plain lookahead
+ * with what is left. Never more than `maxNodes` states in all.
+ */
+export function hintLookahead(s: GameState, o: SpiderOptions, maxNodes: number, maxMs?: number): LookaheadResult {
+  if (o.suits === 1) return search(s, o, maxNodes, maxMs, false, false);
+  const t0 = Date.now();
+  const first = search(s, o, Math.floor(maxNodes / 2), maxMs !== undefined ? maxMs / 2 : undefined, false, true);
+  if (first.status === 'found') return first;
+  const rest = search(s, o, maxNodes - first.nodes, maxMs !== undefined ? Math.max(1, maxMs - (Date.now() - t0)) : undefined, false, false);
+  return { ...rest, nodes: rest.nodes + first.nodes };
+}
+
+/**
+ * "Tidy before dealing" (§9.4, §20): the same breadth-first search with one more kind of terminal, a
+ * board with more natural links (same face suit, rank − 1, both face up) than the root: a run
+ * joined onto a same-suit parent, maybe after moves that make room (through an empty column, or
+ * a swap that frees a same-suit build). Reveals and finished runs stay terminal and beat any
+ * tidy gain. The first depth with terminals returns the best one (ties: the earlier candidate).
+ * A tidy gain that leaves an empty column which only a split of a natural run could refill for
+ * the next deal does not count (the refill would take the gain back: ping-pong).
+ *
+ * Each tidy plan strictly raises the natural links, and no other hint lowers them without
+ * irreversible progress (a reveal, a finished run, a deal), so following hints never loops.
+ * Blind like `lookahead` (face-down ids are never read).
+ */
+export function tidy(s: GameState, o: SpiderOptions, maxNodes: number, maxMs?: number): LookaheadResult {
+  return search(s, o, maxNodes, maxMs, true, false);
+}
+
+/** Tidy search: a reveal or finished run outranks any gain in natural links. */
+const PROGRESS = 1_000_000;
+/**
+ * Weight of a natural link in the terminal value with 2 or 4 suits (1 suit: 2). Among plans of
+ * the same length, the one that keeps more same-suit links wins, even over a second reveal
+ * (measured with a hint follower, §20: more 2-suit wins; with 1 suit it cost wins).
+ */
+const NATURAL_2_4 = 40;
+
+/**
+ * The breadth-first search behind `lookahead`, `hintLookahead` and `tidy`. `tidyMode`: a gain in
+ * natural links is terminal too. `keepEmpty`: no move into an empty column.
+ */
+function search(s: GameState, o: SpiderOptions, maxNodes: number, maxMs: number | undefined, tidyMode: boolean, keepEmpty: boolean): LookaheadResult {
   const t0 = maxMs !== undefined ? Date.now() : 0;
+  const natW = o.suits === 1 ? 2 : NATURAL_2_4;
   const rootCols = visibleColumns(s, o);
   let ha0 = 0;
   let hb0 = 0;
@@ -145,7 +219,7 @@ export function lookahead(s: GameState, o: SpiderOptions, maxNodes: number, maxM
     ha0 = (ha0 + c.ha) | 0;
     hb0 = (hb0 + c.hb) | 0;
   }
-  const root: Node = { cols: rootCols, ha: ha0, hb: hb0, parent: null, move: null };
+  const root: Node = { cols: rootCols, ha: ha0, hb: hb0, gain: 0, parent: null, move: null };
   const seen = new Set<number>([keyOf(root.ha, root.hb)]);
   let frontier: Node[] = [root];
   let nodes = 0;
@@ -182,7 +256,7 @@ export function lookahead(s: GameState, o: SpiderOptions, maxNodes: number, maxM
           // st > k: a split onto the run's own natural parent (lateral; it may complete a run)
           let st: number;
           if (dstTop === undefined) {
-            if (dst.down > 0 || to !== firstEmpty || (src.down === 0 && k === 0)) continue;
+            if (keepEmpty || dst.down > 0 || to !== firstEmpty || (src.down === 0 && k === 0)) continue;
             st = k;
           } else if (rankOfFace(dstTop) === rankOfFace(sup[k] as number) + 1) st = k;
           else {
@@ -194,8 +268,9 @@ export function lookahead(s: GameState, o: SpiderOptions, maxNodes: number, maxM
           const reveal = st === 0 && src.down > 0;
           const move: Move = { t: 'move', from: TABLEAU[from] as string, index: src.down + st, to: TABLEAU[to] as string };
           // natural run at the target's top after the move
+          const joins = dstTop !== undefined && nat(dstTop, bottom);
           let natLen = runLen;
-          if (dstTop !== undefined && nat(dstTop, bottom)) natLen += dup.length - natStart(dup);
+          if (joins) natLen += dup.length - natStart(dup);
           const complete = complete0 && natLen >= RUN;
           // a split only when it builds a natural run longer than the whole source run was
           if (st > k && !complete && natLen <= sup.length - k) continue;
@@ -209,8 +284,16 @@ export function lookahead(s: GameState, o: SpiderOptions, maxNodes: number, maxM
             after[to] = makeCol(dst.down, dstUp);
             let empties = 0;
             for (const c of after) if (c.down === 0 && c.up.length === 0) empties++;
-            const value = 150 * (complete ? 1 : 0) + 100 * reveals + 20 * empties - 5 * newSrc.down + 2 * naturals(after);
+            const value = (tidyMode ? PROGRESS : 0) + 150 * (complete ? 1 : 0) + 100 * reveals + 20 * empties - 5 * newSrc.down + natW * (naturals(after) + (complete ? RUN - 1 : 0));
             if (!best || value > best.value) best = { node, move, value };
+            continue;
+          }
+          // natural links gained: a join adds one, a split takes one off its parent
+          const gain = node.gain + (joins ? 1 : 0) - (st > k ? 1 : 0);
+          if (tidyMode && gain > 0) {
+            // a gain that leaves an empty column only a split could refill is no gain (not expanded either)
+            if (fillSplitsAfter(cols, from, to, st)) continue;
+            if (!best || gain > best.value) best = { node, move, value: gain };
             continue;
           }
           hashCol(src.down, sup, st, sup, 0, 0);
@@ -225,7 +308,7 @@ export function lookahead(s: GameState, o: SpiderOptions, maxNodes: number, maxM
           const child = cols.slice();
           child[from] = { down: src.down, up: sup.slice(0, st), ha: sa, hb: sb };
           child[to] = { down: dst.down, up: dup.concat(sup.slice(st)), ha: HA, hb: HB };
-          next.push({ cols: child, ha, hb, parent: node, move });
+          next.push({ cols: child, ha, hb, gain, parent: node, move });
         }
       }
     }
@@ -241,6 +324,6 @@ export function lookahead(s: GameState, o: SpiderOptions, maxNodes: number, maxM
  */
 export function solve(s: GameState, o: SpiderOptions, budget: SolveBudget): SolveResult {
   if (s.won) return { status: 'unknown', nodes: 0 };
-  const r = lookahead(s, o, Math.min(budget.maxNodes, SOLVE_MAX_NODES), budget.maxMs);
+  const r = hintLookahead(s, o, Math.min(budget.maxNodes, SOLVE_MAX_NODES), budget.maxMs);
   return r.status === 'found' ? { status: 'solved', moves: r.moves, nodes: r.nodes } : { status: 'unknown', nodes: r.nodes };
 }

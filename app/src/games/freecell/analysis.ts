@@ -146,10 +146,16 @@ export function tapAction(s: GameState, pile: PileId, index: number, o: FreeCell
 /**
  * Why a drop on `to` (or a tap, `to = null`) is refused, when the reason is worth telling:
  * the run is valid and fits by rank/colour (or the target is an empty column), but it is
- * longer than the supermove capacity. Null for anything else.
+ * longer than the supermove capacity (`capacity`); or a tap/drag (`to = null`) of two or more
+ * column cards that are not one run (`notRun`). Null for anything else.
  */
 export function whyNot(s: GameState, from: PileId, index: number, to: PileId | null, o: FreeCellOptions): MoveRefusal | null {
-  if (s.won || !isTableau(from) || !canPickUp(s, from, index, o)) return null;
+  if (s.won || !isTableau(from) || !hasPile(s, from, o)) return null;
+  if (!canPickUp(s, from, index, o)) {
+    // a tap on (or a drag of) cards that are not one run: say so, like Spider's mixed suits
+    const n = piles(s, from).length;
+    return to === null && index >= 0 && index < n - 1 ? { code: 'notRun' } : null;
+  }
   const p = piles(s, from);
   const k = p.length - index;
   const c = p[index] as CardId;

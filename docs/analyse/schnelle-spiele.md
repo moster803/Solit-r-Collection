@@ -889,11 +889,23 @@ Not done:
 - the compact one-row over sheet (D9): "Partie neu starten" does not fit a third of a 360 px row without breaking;
   "Ansehen" already shows the board;
 - "Nächstes Spiel (Nr. N+1)" on the over sheet: one more full-width row would cover even more of the talon (D9);
-- P8 the pass indicator "1/3" for Pyramide: no free room next to the stock in landscape (0.15 ch to the open card);
-  the empty stock already dims its recycle icon when no pass is left;
+- ~~P8 the pass indicator~~ done later (Feinschliff): "Durchgang 1 von 3" (1 pass: "1 von 1"; unlimited: none) under
+  the stock in portrait (`rows` 5.7), and in landscape BESIDE the stock towards the pyramid, vertically centred (below
+  it there are only 0.15 ch to the open card; beside it rows 0–1 end at col 4.85 and rows 2+ start lower); see
+  `PileSpec.passCaption`, `captionSide` in app/README.md;
 - the slightly rotated "Abgeräumt" stack: resting transforms belong to the layout engine (`audit()` checks them);
 - Golf "Neues Spiel" mid-hole re-deals the hole with a new random deal (unlimited mulligans, as §8.4 intends);
 - a rules/help sentence that a Pyramide card never pairs with the card lying on it (design note, rules as §5.1).
+
+Feinschliff (fix round after the regression and UX reviews):
+- the hint for a King alone lights only the King: "Abgeräumt" (`PileSpec.spent`) is never lit as a partner (its top
+  card read as "pair K♣ with 4♠"); the ghost still flies there (`GameScreen.showHint`, polish.spec "what glows");
+- while the rosette turns, the empty slot outlines fade too (`.board.celebrating .slot`): the empty "Abgeräumt" frame
+  no longer stays half off-screen behind the win sheet (pyramid.spec "win");
+- launcher tiles: the buttons of a row line up at the bottom, "+ Neues Spiel" never wraps, and the result line keeps
+  its unit ("1.150 Punkte") and breaks before the dot ("· 0 % gewonnen");
+- landscape rail: the HUD tag's parts are stacked one per line without the dot ("Nr. 7" / "Unbegrenzt", "Loch 1/9" /
+  "Ohne Rundlauf").
 
 ---
 

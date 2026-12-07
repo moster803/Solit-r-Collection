@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { mirrorLayout, type LayoutSpec, type PileSpec } from '../../src/engine/pile';
 import { chooseOrientation, computeLayout } from '../../src/render/layout-engine';
 import { pyramid } from '../../src/games/pyramid';
-import { positionAt, positionLabel } from '../../src/games/pyramid/layout';
+import { PASS_CAP_ROWS, positionAt, positionLabel } from '../../src/games/pyramid/layout';
 import { COVERED_BY, N_POS, deal, pileIds } from '../../src/games/pyramid/rules';
 
 const O = { passes: 3 } as const;
@@ -55,7 +55,9 @@ describe('Pyramide layout spec', () => {
   it('portrait (§10.4): pyramid, talon at the bottom (stock under the thumb), "Abgeräumt" top-right, slack, no pill', () => {
     const l = pyramid.layout(O, 'portrait') as LExtra;
     expect(l.cols).toBeCloseTo(7.6);
-    expect(l.rows).toBeCloseTo(5.4);
+    // 5.4 + room for the pass caption under the talon (3 passes)
+    expect(l.rows).toBeCloseTo(5.7);
+    expect((pyramid.layout({ passes: 0 }, 'portrait') as LExtra).rows).toBeCloseTo(5.4);
     expect(l.bigIndex).toEqual({ below: 44 });
     expect(l.overlapping).toBe(true);
     expect(l.slack).toEqual({ bottom: ['stock', 'open', 'waste'], share: 0.5, maxGap: 1.5 });
@@ -87,6 +89,26 @@ describe('Pyramide layout spec', () => {
     for (const or of ['portrait', 'landscape'] as const) {
       expect(at(pyramid.layout({ passes: 1 }, or), 'stock').emptyHint).toBe('none');
       expect(at(pyramid.layout({ passes: 0 }, or), 'stock').emptyHint).toBe('recycle');
+    }
+  });
+
+  it('pass caption (review P8): "Durchgang n von N" at the stock with 1 or 3 passes, never unlimited; under it in portrait, beside it in landscape (mirrored)', () => {
+    for (const passes of [1, 3] as const) {
+      const p = at(pyramid.layout({ passes }, 'portrait'), 'stock');
+      expect(p.passCaption).toEqual({ counter: 'pass', of: passes });
+      expect(p.captionSide).toBe('below');
+      const l = at(pyramid.layout({ passes }, 'landscape'), 'stock');
+      expect(l.passCaption).toEqual({ counter: 'pass', of: passes });
+      expect(l.captionSide).toBe('left');
+      expect(at(mirrorLayout(pyramid.layout({ passes }, 'landscape')), 'stock').captionSide).toBe('right');
+      expect(at(mirrorLayout(pyramid.layout({ passes }, 'portrait')), 'stock').captionSide).toBe('below');
+    }
+    for (const or of ['portrait', 'landscape'] as const) {
+      expect(at(pyramid.layout({ passes: 0 }, or), 'stock').passCaption).toBeUndefined();
+      // "Abgeräumt" ends with its slot at the board's edge (the word is wider than the card)
+      const out = at(pyramid.layout(O, or), 'out');
+      expect(out.captionAlign).toBe(or === 'portrait' ? 'right' : 'left');
+      expect(at(mirrorLayout(pyramid.layout(O, or)), 'out').captionAlign).toBe(or === 'portrait' ? 'left' : 'right');
     }
   });
 });
@@ -129,5 +151,61 @@ describe('Pyramide layout with the layout engine', () => {
         }
       }
     });
+  }
+});
+
+describe('Pyramide pass caption: inside the board, over no card or slot', () => {
+  // Estimated like styles/board.css .slot-cap: font max(10 px, 0.2 cw), line 1.2, gap 0.06 cw below /
+  // 0.1 cw beside; width of "Durchgang 3 von 3" ≤ 17 characters × 0.62 em (Inter 600 averages 0.56).
+  function capRect(L: ReturnType<typeof computeLayout>, side: string) {
+    const g = L.piles.get('stock')!;
+    const font = Math.max(10, 0.2 * L.cw);
+    const w = 17 * 0.62 * font;
+    const hh = 1.2 * font;
+    if (side === 'below') {
+      const y = g.slot.y + L.ch + 0.06 * L.cw;
+      return { x0: g.slot.x + L.cw / 2 - w / 2, x1: g.slot.x + L.cw / 2 + w / 2, y0: y, y1: y + hh };
+    }
+    const cy = g.slot.y + L.ch / 2;
+    const x = side === 'left' ? g.slot.x - 0.1 * L.cw - w : g.slot.x + L.cw + 0.1 * L.cw;
+    return { x0: x, x1: x + w, y0: cy - hh / 2, y1: cy + hh / 2 };
+  }
+  // board sizes of 320×568, 360×740, 412×915 (portrait, minus HUD and bar) and phones held sideways
+  const sizes: [number, number][] = [
+    [320, 450],
+    [360, 620],
+    [412, 795],
+    [660, 352],
+    [488, 312],
+    [835, 404],
+  ];
+  for (const [w, h] of sizes) {
+    for (const left of [false, true]) {
+      it(`${w}×${h}${left ? ', left hand' : ''}`, () => {
+        const v = vp(w, h);
+        const orientation = chooseOrientation(w, h);
+        const spec = pyramid.layout(O, orientation);
+        const s = deal(1);
+        const L = computeLayout(spec, s, v, { leftHanded: left });
+        const side = L.piles.get('stock')!.spec.captionSide ?? 'below';
+        const r = capRect(L, side);
+        expect(r.x0).toBeGreaterThanOrEqual(0);
+        expect(r.x1).toBeLessThanOrEqual(w);
+        expect(r.y0).toBeGreaterThanOrEqual(0);
+        expect(r.y1).toBeLessThanOrEqual(h);
+        // every pile's place (cards and empty slots) and every card at the deal
+        const rects = [...L.piles.values()].map((g) => ({ id: g.spec.id, x0: g.slot.x, y0: g.slot.y, x1: g.slot.x + L.cw, y1: g.slot.y + L.ch }));
+        for (let c = 0; c < 52; c++) {
+          const p = L.cards[c]!;
+          rects.push({ id: `card ${c}`, x0: p.x, y0: p.y, x1: p.x + L.cw, y1: p.y + L.ch });
+        }
+        for (const b of rects) {
+          const overlap = r.x0 < b.x1 && b.x0 < r.x1 && r.y0 < b.y1 && b.y0 < r.y1;
+          expect(overlap, `caption over ${b.id}`).toBe(false);
+        }
+        // portrait: the talon kept its place under the pyramid (room for the caption is extra)
+        if (orientation === 'portrait') expect(L.piles.get('stock')!.slot.y + L.ch + PASS_CAP_ROWS * L.ch).toBeLessThanOrEqual(h - v.padBottom + 0.5);
+      });
+    }
   }
 });

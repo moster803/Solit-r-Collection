@@ -1,7 +1,9 @@
 /** Phase 4: FreeCell in the app (docs/analyse/freecell.md §18 "Integration"). */
 import { expect, test, type Page } from '@playwright/test';
+import { applyMove } from '../../src/engine/moves';
 import { serializeState, type SerializedState } from '../../src/engine/state';
-import { msDeal } from '../../src/games/freecell/deal';
+import { freecell } from '../../src/games/freecell';
+import { deal as fcDeal, msDeal } from '../../src/games/freecell/deal';
 import { TABLEAU } from '../../src/games/freecell/rules';
 import { c } from '../unit/helpers';
 import { fc, type FcBoardOpts } from '../unit/freecell-helpers';
@@ -221,6 +223,25 @@ test.describe('FreeCell', () => {
     await settle(page);
     s = await state(page);
     expect(s.piles).toEqual(before.piles);
+    expect(await audit(page)).toEqual([]);
+  });
+
+  test('Feinschliff: cards that are not one run say why, on a drag (before the finger lifts) and on a tap', async ({ page }) => {
+    await openGame(page, 1, 'freecell');
+    await load(page, runPos());
+    const before = await state(page);
+    const NOT_RUN = 'Nur absteigende Folgen in wechselnden Farben lassen sich zusammen verschieben.';
+    // ♦K under the run ♠9♥8♣7♦6: not one run
+    await touchDrag(page, await cardPoint(page, c('Kd'), 0.12), await cardPoint(page, c('10h'), 0.6));
+    await expect(toastText(page)).toHaveText(NOT_RUN);
+    await settle(page);
+    expect((await state(page)).piles).toEqual(before.piles);
+    await page.evaluate(() => document.querySelector('[data-toast=msg]')?.remove());
+    const p = await cardPoint(page, c('Kd'), 0.12);
+    await page.touchscreen.tap(p.x, p.y);
+    await expect(toastText(page)).toHaveText(NOT_RUN);
+    await settle(page);
+    expect((await state(page)).piles).toEqual(before.piles);
     expect(await audit(page)).toEqual([]);
   });
 
@@ -645,6 +666,8 @@ test.describe('FreeCell review fixes', () => {
     expect((await state(page)).moves).toBe(1);
     await page.locator('[data-action=hint]').click();
     await expect(toastText(page)).toHaveText('Diese Verteilung ist nicht lösbar – starte ein neues Spiel.', { timeout: 10_000 });
+    // a lost deal has no way back: no "Zurück bis lösbar"
+    await expect(page.locator('#hint-back')).toHaveCount(0);
   });
 
   test('"Immer" autoplay: following the hints still wins (FreeCell plays only safe cards home)', async ({ page }) => {
@@ -692,5 +715,182 @@ test.describe('FreeCell review fixes', () => {
     const s = await state(page);
     expect(Object.keys(s.piles).filter((p) => p.startsWith('c'))).toHaveLength(3);
     expect(pile(s, 't0')).toEqual(msDeal(312)[0]);
+  });
+});
+
+/**
+ * "Zurück bis lösbar" (docs/analyse/freecell.md §20): deal #1 (4 cells, autoplay off) after
+ * these eight moves. The board stays solvable through move 6; moves 7 and 8 lose it.
+ */
+test.describe('FreeCell: Zurück bis lösbar', () => {
+  test.beforeEach(async ({ page }, info) => {
+    test.skip(info.project.name !== 'galaxy-portrait', 'one device is enough');
+    await presetSettings(page, { autoPlay: 'off' });
+  });
+
+  const LOSE: [string, number, string][] = [
+    ['t3', 6, 'c0'],
+    ['t6', 5, 'c1'],
+    ['t4', 5, 'c2'],
+    ['t7', 5, 'c3'],
+    ['c2', 0, 't7'],
+    ['t6', 4, 't3'],
+    ['t0', 6, 'c2'], // lost from here on (but not stuck: cards can still go home)
+    ['t4', 4, 't1'],
+  ];
+  /** The board of deal #1 after the first `n` moves of LOSE. */
+  const after = (n: number) => {
+    const o = { cells: 4 as const };
+    const s = fcDeal(1, o);
+    for (const [from, index, to] of LOSE.slice(0, n)) applyMove(freecell, s, { t: 'move', from, index, to }, o);
+    return s;
+  };
+  type G = {
+    __solitaire: {
+      app: {
+        game: {
+          backMaxMs: number;
+          play(m: unknown): boolean;
+          session: { history: { undoCount: number; redoCount: number }; legalMoves(): unknown[]; planHint(): unknown };
+        };
+      };
+    };
+  };
+  const counts = (page: Page) =>
+    page.evaluate(() => {
+      const h = (window as unknown as G).__solitaire.app.game.session.history;
+      return { undo: h.undoCount, redo: h.redoCount };
+    });
+  async function playLose(page: Page): Promise<void> {
+    await openGame(page, 1, 'freecell');
+    const ok = await page.evaluate((ms) => ms.map(([from, index, to]) => (window as unknown as G).__solitaire.app.game.play({ t: 'move', from, index, to })), LOSE);
+    expect(ok).toEqual(LOSE.map(() => true));
+    await settle(page);
+    expect((await state(page)).moves).toBe(8);
+  }
+  async function askHint(page: Page): Promise<void> {
+    await page.locator('[data-action=hint]').click();
+    await expect(toastText(page)).toContainText('Von hier aus ist die Partie nicht mehr lösbar', { timeout: 10_000 });
+    await expect(page.locator('#hint-back')).toHaveText('Zurück bis lösbar');
+  }
+
+  test('Feinschliff: the toast with "Zurück bis lösbar" has no time-out; it goes with the next move', async ({ page }) => {
+    // the page's clock runs on as usual; fastForward() then jumps it ahead, firing every timer due
+    await page.clock.install();
+    await playLose(page);
+    await askHint(page);
+    await page.clock.fastForward(20_000);
+    await expect(page.locator('#hint-back')).toBeVisible();
+    await page.locator('[data-action=undo]').click();
+    await expect(page.locator('#hint-back')).toHaveCount(0);
+    await expect(toastText(page)).toHaveCount(0);
+  });
+
+  test('undoes exactly to the last solvable board, shows its hint; "Vor" replays; the toast goes with a move', async ({ page }) => {
+    await playLose(page);
+    await askHint(page);
+    await page.locator('#hint-back').click();
+    await expect(toastText(page)).toHaveText('2 Züge zurückgenommen – von hier aus ist die Partie lösbar.', { timeout: 10_000 });
+    // then the hint of the solvable board (outlined for 1.4 s)
+    await expect(page.locator('.card.hint').first()).toBeAttached({ timeout: 5000 });
+    expect(await page.evaluate(() => (window as unknown as G).__solitaire.app.game.session.planHint())).not.toBeNull();
+    await settle(page);
+    let s = await state(page);
+    expect(s.moves).toBe(6);
+    expect(s.piles).toEqual(serializeState(after(6)).piles);
+    expect(await counts(page)).toEqual({ undo: 6, redo: 2 });
+    await expect(page.locator('[data-hud=moves]')).toHaveText('6');
+    expect(await audit(page)).toEqual([]);
+
+    // "Vor" twice: back on the lost board, every move intact
+    await page.locator('[data-action=redo]').click();
+    await settle(page);
+    await page.locator('[data-action=redo]').click();
+    await settle(page);
+    s = await state(page);
+    expect(s.moves).toBe(8);
+    expect(s.piles).toEqual(serializeState(after(8)).piles);
+    expect(await counts(page)).toEqual({ undo: 8, redo: 0 });
+
+    // the toast with the button goes with the next board change (an undo here)
+    await askHint(page);
+    await page.locator('[data-action=undo]').click();
+    await expect(toastText(page)).toHaveCount(0);
+    await expect(page.locator('#hint-back')).toHaveCount(0);
+  });
+
+  test('a move or leaving the game while it searches: nothing is taken back late', async ({ page }) => {
+    await playLose(page);
+    await askHint(page);
+    // the tap starts the search; a move in the same moment must win
+    const played = await page.evaluate(() => {
+      const g = (window as unknown as G).__solitaire.app.game;
+      document.querySelector<HTMLButtonElement>('#hint-back')?.click();
+      const busy = document.querySelector('#hint-back')?.getAttribute('aria-busy');
+      return { busy, ok: g.play(g.session.legalMoves()[0]) };
+    });
+    expect(played).toEqual({ busy: 'true', ok: true });
+    await page.waitForTimeout(1500);
+    await settle(page);
+    expect((await state(page)).moves).toBe(9);
+    expect(await counts(page)).toEqual({ undo: 9, redo: 0 });
+    await expect(page.locator('#hint-back')).toHaveCount(0);
+
+    // leaving: the search stops with the screen; the saved game keeps all its moves
+    await page.locator('[data-action=undo]').click();
+    await settle(page);
+    await askHint(page);
+    await page.evaluate(() => {
+      document.querySelector<HTMLButtonElement>('#hint-back')?.click();
+      location.hash = '#/';
+    });
+    await expect(page.locator('[data-screen=launcher]')).toBeVisible();
+    await page.waitForTimeout(1500);
+    const saved = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null') as { log: unknown[]; redo: unknown[]; snapshot: { moves: number } }, PREFIX + 'game/freecell');
+    expect(saved.snapshot.moves).toBe(8);
+    expect(saved.log).toHaveLength(8);
+  });
+
+  test('nothing found in time: says so and takes nothing back', async ({ page }) => {
+    await playLose(page);
+    await askHint(page);
+    await page.evaluate(() => void ((window as unknown as G).__solitaire.app.game.backMaxMs = 0));
+    await page.locator('#hint-back').click();
+    await expect(toastText(page)).toHaveText('Auf die Schnelle keine lösbare Stellung gefunden – nimm selbst ein paar Züge zurück.');
+    expect((await state(page)).moves).toBe(8);
+    expect(await counts(page)).toEqual({ undo: 8, redo: 0 });
+  });
+
+  test('2 cells, deal 57 (lost from the start): no button once the start board is proved; the search ends there too', async ({ page }) => {
+    await page.addInitScript((k) => {
+      const raw = localStorage.getItem(k);
+      const s = raw ? JSON.parse(raw) : { v: 1, global: { autoPlay: 'off' }, games: {} };
+      s.games = { ...s.games, freecell: { cells: 2 } };
+      localStorage.setItem(k, JSON.stringify(s));
+    }, PREFIX + 'settings');
+    const move = { t: 'move', from: 't2', index: 6, to: 't3' };
+    // the start board not proved yet (the move comes before the background solve could run):
+    // the hint after it offers the way back, and the search ends at the start
+    await page.goto('/?test=1#/play/freecell?deal=57');
+    await page.waitForFunction(() => !!(window as unknown as { __solitaire?: unknown }).__solitaire);
+    await page.evaluate(() => (window as unknown as Hook).__solitaire.ready());
+    expect(await page.evaluate((m) => (window as unknown as G).__solitaire.app.game.play(m), move)).toBe(true);
+    await settle(page);
+    await expect(page.locator('[data-hud=variant]')).toHaveText('Nr. 57 · 2 Zellen');
+    await askHint(page);
+    await page.locator('#hint-back').click();
+    await expect(toastText(page)).toHaveText('Diese Verteilung ist nicht lösbar – starte ein neues Spiel.', { timeout: 10_000 });
+    expect((await state(page)).moves).toBe(1);
+
+    // a hint at move 0 proves the start board: after a move there is no button
+    await page.locator('[data-action=undo]').click();
+    await settle(page);
+    await page.locator('[data-action=hint]').click();
+    await expect(toastText(page)).toHaveText('Diese Verteilung ist nicht lösbar – starte ein neues Spiel.', { timeout: 10_000 });
+    expect(await page.evaluate((m) => (window as unknown as G).__solitaire.app.game.play(m), move)).toBe(true);
+    await settle(page);
+    await page.locator('[data-action=hint]').click();
+    await expect(toastText(page)).toHaveText('Diese Verteilung ist nicht lösbar – starte ein neues Spiel.', { timeout: 10_000 });
+    await expect(page.locator('#hint-back')).toHaveCount(0);
   });
 });

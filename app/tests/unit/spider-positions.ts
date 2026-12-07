@@ -125,3 +125,39 @@ export const DEAL4_FILL: SerializedState = {
   started: true,
   won: false,
 };
+
+/**
+ * Feinschliff item 2: 4 suits, deal 8, following the hints of the build before the "tidy" change
+ * (move 85, empty stock): no hint, and the thorough check runs out of budget. Not dead: a 13-move
+ * plan to a reveal exists (≈ 400 000 visible states), so the honest answer is the "no way forward"
+ * toast with "Zug zurücknehmen", never "Kein Tipp gefunden" and never the stuck sheet.
+ */
+export const DEAL8_4SUITS: SerializedState = {
+  piles: {
+    stock: [],
+    f0: [],
+    f1: [],
+    f2: [],
+    f3: [],
+    f4: [],
+    f5: [],
+    f6: [],
+    f7: [],
+    t0: [40, 100, 68, 32, 39, 77, 89, 23, 22, 73, 95, 94, 93, 14, 13, 46, 9, 17],
+    t1: [47, 63, 69, 41, 0, 79, 65, 64, 6, 57, 4, 55, 28, 1, 52, 36, 87, 97, 96, 92],
+    t2: [103, 37, 10, 61, 8, 59, 58, 70, 82, 3, 19],
+    t3: [5, 56, 29, 80, 27, 91, 60],
+    t4: [86, 33, 45, 44, 43, 16, 15, 66, 26, 88, 35, 72, 34],
+    t5: [51, 102, 101, 78, 71],
+    t6: [12, 11, 62, 83, 2],
+    t7: [49, 48, 99, 7, 84, 31, 30, 81, 67, 53, 38, 76, 75, 74, 21, 20, 50, 25],
+    t8: [85, 24, 42, 98],
+    t9: [18, 90, 54],
+  },
+  faceUp: '01111111111111111111111111111111011111100011111011111111111111101111001111111111111111111111111111110111',
+  counters: {},
+  moves: 85,
+  timeMs: 0,
+  started: true,
+  won: false,
+};

@@ -18,9 +18,13 @@ The "A" is the outline of the glyph "A" from Barlow Semi Condensed Bold
 needs no font. The spade is the app's own suit symbol. Maskable: everything (both cards) stays within 0.8 × 256 =
 204.8 px of the centre (checked by computing the card corners).
 
-Optional size optimisation after rendering (done for the committed PNGs, Pillow): the two opaque
-icons (`icon-maskable-512.png`, `apple-touch-icon.png`) were reduced to a 256-colour palette with
-Floyd–Steinberg dithering; the two icons with transparent corners were saved with `optimize=True`.
+- `quantize-icons.py`: the one-time size step after rendering (done for the committed PNGs). Run from `app/`:
+  `node design/render-icons.mjs && python3 design/quantize-icons.py` (Pillow + NumPy). Every icon becomes a
+  256-colour palette PNG of the same size: median-cut colours with a light ordered dither (no bands in the
+  background gradient; Floyd–Steinberg noise compresses badly), up to 32 colours with alpha for the anti-aliased
+  rounded corners, one transparent entry. All four: about 113 KB instead of about 290 KB, mean difference to the
+  rendered PNG under 2 of 255 per channel. `tests/unit/polish.test.ts` keeps them under 140 KB, at their sizes and
+  with transparent corners.
 
 ## Court figures (`courts/`)
 

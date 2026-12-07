@@ -398,6 +398,51 @@ export class BoardView {
     }
   }
 
+  /**
+   * Words for a `PileSpec.passCaption` ("Durchgang 2 von 3"), set by the game screen (i18n lives
+   * outside the renderer). Without it such a pile shows no caption.
+   */
+  captionText: ((pass: number, of: number) => string) | null = null;
+
+  /** Slot captions by pile (PileSpec.caption / passCaption). */
+  private caps = new Map<PileId, HTMLElement>();
+
+  /**
+   * The small words at a slot: a fixed `caption` ("Abgeräumt") or the pass caption, whose number
+   * follows `state.counters` (recycle, undo, a new deal). Side per orientation and hand.
+   */
+  private syncCaptions(L: BoardLayout, state: GameState): void {
+    for (const [id, g] of L.piles) {
+      const slot = this.slots.get(id);
+      if (!slot) continue;
+      const pc = g.spec.passCaption;
+      const text = pc ? (this.captionText?.(Math.max(1, state.counters[pc.counter] ?? 1), pc.of) ?? '') : (g.spec.caption ?? '');
+      let cap = this.caps.get(id);
+      if (cap && cap.parentElement !== slot) {
+        this.caps.delete(id);
+        cap = undefined;
+      }
+      if (!text) {
+        cap?.remove();
+        this.caps.delete(id);
+        continue;
+      }
+      if (!cap) {
+        cap = document.createElement('span');
+        cap.className = 'slot-cap';
+        slot.append(cap);
+        this.caps.set(id, cap);
+      }
+      if (cap.textContent !== text) cap.textContent = text;
+      if (pc) cap.dataset.pass = '';
+      else delete cap.dataset.pass;
+      const side = g.spec.captionSide ?? 'below';
+      if (cap.dataset.side !== side) cap.dataset.side = side;
+      const align = g.spec.captionAlign ?? 'center';
+      if (cap.dataset.align !== align) cap.dataset.align = align;
+    }
+  }
+
   /** True while any flight, flip, board effect or effect timer (the "nope" flash) is running (not the win celebration). */
   get animating(): boolean {
     return this.running.size > 0 || this.timers.size > 0;
@@ -421,12 +466,6 @@ export class BoardView {
         if (hint === 'recycle') s.innerHTML = RECYCLE_SVG;
         else if (hint === 'A' || hint === 'K') s.textContent = hint;
         else if (hint === 'cell' || hint === 'suit') s.innerHTML = slotGlyph(hint, g.spec.suit);
-        if (g.spec.caption) {
-          const cap = document.createElement('span');
-          cap.className = 'slot-cap';
-          cap.textContent = g.spec.caption;
-          s.append(cap);
-        }
         this.el.prepend(s);
         this.slots.set(id, s);
       }
@@ -492,6 +531,7 @@ export class BoardView {
     this.el.classList.toggle('bigix', L.bigIndex);
     this.el.classList.toggle('land', L.orientation === 'landscape');
     this.ensureSlots(L);
+    this.syncCaptions(L, state);
     this.syncBadges(L, state);
     const level = this.motion;
     const animate = (o.animate ?? true) && level !== 'off';

@@ -117,7 +117,7 @@ test.describe('Klondike board', () => {
     await tapPile(page, 'stock');
     let s = await state(page);
     expect(pile(s, 'waste').length).toBe(1);
-    expect(await page.locator('[data-hud=variant]').textContent()).toBe('1 Karte');
+    await expect(page.locator('[data-hud=variant]')).toHaveText('1 Karte');
 
     // switch to 3 cards via menu → settings; the running game is counted, so start a new one
     await page.locator('[data-action=menu]').click();
@@ -128,7 +128,7 @@ test.describe('Klondike board', () => {
     await page.locator('[data-action=new]').click();
     await page.locator('#confirm-yes').click();
     await settle(page);
-    expect(await page.locator('[data-hud=variant]').textContent()).toBe('3 Karten');
+    await expect(page.locator('[data-hud=variant]')).toHaveText('3 Karten');
     await tapPile(page, 'stock');
     s = await state(page);
     expect(pile(s, 'waste').length).toBe(3);

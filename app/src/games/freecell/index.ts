@@ -30,13 +30,13 @@ import { DEAL_MAX, DEAL_MIN, UNSOLVABLE_4, deal, randomDeal } from './deal';
 import { freecellLayout } from './layout';
 import { DEFAULT_OPTIONS, OPTIONS, normalizeOptions, variantKey, variantLabel } from './options';
 import { pileIds, type FreeCellOptions } from './rules';
-import { solve } from './solver';
+import { solveNatural } from './solver';
 
 export type { FreeCellOptions } from './rules';
 export type { DealRange, MoveRefusal, SolveBudget, SolveResult } from '../types';
 export { DEFAULT_OPTIONS, normalizeOptions, variantKey, variantLabel };
 export { UNSOLVABLE_4, deal, msDeal, randomDeal } from './deal';
-export { solve } from './solver';
+export { solve, solveNatural } from './solver';
 export {
   apply,
   autoCompleteStep,
@@ -94,7 +94,8 @@ export const freecell: GameModule<FreeCellOptions> = {
   isWon,
   isStuck: (s, o) => isStuck(s, o),
   validateState,
-  solve,
+  // hints: a complete solution whose first moves read like a person's (§20)
+  solve: solveNatural,
 };
 
 export default freecell;

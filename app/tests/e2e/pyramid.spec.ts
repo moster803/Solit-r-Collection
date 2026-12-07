@@ -195,4 +195,113 @@ test.describe('Pyramide', () => {
     expect(after.counters).toEqual(before.counters);
     expect(await sheetText(page.locator('.hud'))).toContain('15');
   });
+
+  test('pass caption (review P8): "Durchgang 1 von 3", a recycle makes it 2, undo takes it back; 1 pass "1 von 1"; unlimited: none', async ({ page }) => {
+    await openGame(page, 1, 'pyramid');
+    const cap = page.locator('.slot[data-pile=stock] .slot-cap[data-pass]');
+    await expect(cap).toHaveText('Durchgang 1 von 3');
+    await expect(cap).toBeVisible();
+    // the talon run through: stock empty, the last pair still in it → the stock turns over
+    await load(page, LAST_PAIR);
+    await expect(cap).toHaveText('Durchgang 1 von 3');
+    await tapSlot(page, 'stock');
+    let s = await state(page);
+    expect(s.counters.pass).toBe(2);
+    expect(pile(s, 'waste')).toEqual([]);
+    await expect(cap).toHaveText('Durchgang 2 von 3');
+    await page.locator('[data-action=undo]').click();
+    await settle(page);
+    s = await state(page);
+    expect(s.counters.pass).toBe(1);
+    await expect(cap).toHaveText('Durchgang 1 von 3');
+    expect(await audit(page)).toEqual([]);
+    // one pass: "Durchgang 1 von 1"; unlimited: no caption at all
+    await load(page, LAST_PAIR, { passes: 1 });
+    await expect(cap).toHaveText('Durchgang 1 von 1');
+    await load(page, LAST_PAIR, { passes: 0 });
+    await expect(page.locator('.slot-cap[data-pass]')).toHaveCount(0);
+    // "Abgeräumt" keeps its caption throughout
+    await expect(page.locator('.slot[data-pile=out] .slot-cap')).toHaveText('Abgeräumt');
+  });
+
+  test('pass caption layout: inside the board, over no card or slot (320×568, 360×740, 412×915; landscape)', async ({ page }, info) => {
+    test.skip(info.project.name === 'tablet', 'phones');
+    const sizes = info.project.name === 'phone-landscape' ? [{ width: 740, height: 360 }, { width: 568, height: 320 }, { width: 915, height: 412 }] : [{ width: 320, height: 568 }, { width: 360, height: 740 }, { width: 412, height: 915 }];
+    await openGame(page, 1, 'pyramid');
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      await page.waitForTimeout(150);
+      await settle(page);
+      for (const left of [false, true]) {
+        const r = await page.evaluate(() => {
+          const cap = document.querySelector<HTMLElement>('.slot[data-pile=stock] .slot-cap[data-pass]');
+          const board = document.querySelector<HTMLElement>('.board');
+          if (!cap || !board) return { err: 'missing' };
+          const c = cap.getBoundingClientRect();
+          const b = board.getBoundingClientRect();
+          const hits: string[] = [];
+          for (const el of document.querySelectorAll<HTMLElement>('.board .card, .board .slot')) {
+            const e = el.getBoundingClientRect();
+            if (c.left < e.right - 0.5 && e.left < c.right - 0.5 && c.top < e.bottom - 0.5 && e.top < c.bottom - 0.5) hits.push(el.dataset.card ?? `slot ${el.dataset.pile}`);
+          }
+          const inside = c.left >= b.left - 0.5 && c.right <= b.right + 0.5 && c.top >= b.top - 0.5 && c.bottom <= b.bottom + 0.5;
+          return { err: '', inside, hits, vis: getComputedStyle(cap).visibility, text: cap.textContent };
+        });
+        expect(r, `${size.width}×${size.height}${left ? ' left hand' : ''}`).toMatchObject({ err: '', inside: true, hits: [], vis: 'visible', text: 'Durchgang 1 von 3' });
+        // next round: the other hand (the mirrored layout), then back for the next size
+        await page.evaluate((lh) => {
+          const k = 'solitaire-beta/settings';
+          const st = JSON.parse(localStorage.getItem(k) ?? '{"v":1,"global":{},"games":{}}');
+          st.global.leftHanded = lh;
+          localStorage.setItem(k, JSON.stringify(st));
+        }, !left);
+        await page.reload();
+        await page.evaluate(() => (window as unknown as { __solitaire: { ready(): Promise<void> } }).__solitaire.ready());
+        await settle(page);
+      }
+    }
+  });
+
+  test('win: the "Abgeräumt" count badge and the captions step aside while the rosette turns; back with the next deal, audit clean', async ({ page }) => {
+    await openGame(page, 1, 'pyramid');
+    await load(page, TWO_PARTNERS);
+    const badge = page.locator('.count-badge[data-pile=out]');
+    await expect(badge).toBeVisible();
+    await expect(page.locator('.slot[data-pile=out] .slot-cap')).toBeVisible();
+    await tapAt(page, g('6S'), 0.5);
+    await tapAt(page, g('7H'), 0.5);
+    expect((await state(page)).won).toBe(true);
+    // the rosette is up (cards carry .win) and the labels are not visible
+    await expect(page.locator('.card.win').first()).toBeAttached();
+    await expect(badge).toBeHidden();
+    await expect(page.locator('.board .slot-cap').first()).toBeHidden();
+    for (const el of await page.locator('.board .count-badge, .board .slot-cap').all()) await expect(el).toBeHidden();
+    // the empty slots' outlines too ("Abgeräumt" would stay as an empty frame behind the rosette)
+    for (const el of await page.locator('.board .slot').all()) await expect(el).toBeHidden();
+    const d = await winSheet(page);
+    await d.locator('#win-new').click();
+    await settle(page);
+    await expect(page.locator('.board.celebrating')).toHaveCount(0);
+    await expect(badge).toBeHidden(); // nothing cleared yet in the new deal
+    await expect(page.locator('.slot[data-pile=out] .slot-cap')).toBeVisible();
+    await expect(page.locator('.slot[data-pile=stock] .slot-cap[data-pass]')).toHaveText('Durchgang 1 von 3');
+    expect(await audit(page)).toEqual([]);
+  });
+
+  test('win: a resize mid-celebration ends the rosette and brings the labels back (undo is closed after a win)', async ({ page }) => {
+    await openGame(page, 1, 'pyramid');
+    await load(page, TWO_PARTNERS);
+    await tapAt(page, g('6S'), 0.5);
+    await tapAt(page, g('7H'), 0.5);
+    const badge = page.locator('.count-badge[data-pile=out]');
+    await expect(badge).toBeHidden();
+    await expect(page.locator('[data-action=undo]')).toBeDisabled();
+    const vs = page.viewportSize()!;
+    await page.setViewportSize({ width: vs.width - 24, height: vs.height });
+    await expect(page.locator('.board.celebrating')).toHaveCount(0);
+    await expect(page.locator('.card.win')).toHaveCount(0);
+    await expect(badge).toBeVisible();
+    await expect(page.locator('.slot[data-pile=out] .slot-cap')).toBeVisible();
+  });
+
 });

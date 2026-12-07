@@ -101,7 +101,8 @@ describe('Spider hintScore', () => {
         const s = deal(seed * 7919, o);
         const seen = new Set<string>();
         for (let k = 0; k < 200; k++) {
-          const key = JSON.stringify(s.piles);
+          // the face-up flags belong to the key: a run moved back onto its revealed parent is progress
+          const key = JSON.stringify(s.piles) + s.faceUp.join('');
           expect(seen.has(key)).toBe(false);
           seen.add(key);
           // a positive hint if there is one, else a deal (keeps the game going)
@@ -128,8 +129,8 @@ describe('Spider hintPlan', () => {
   });
 
   it('3. else fill the empty column and deal: a King-headed run first, then longer runs, then the leftmost', () => {
-    // t3 is empty; 11 cards; the deal is blocked
-    const s = sp({ t0: ['5h', '9c', '8c'], t1: ['Ah', 'Ks', 'Qs'], t2: ['Ad', '7c', '6c', '5c'], ...FILL, t3: [], stock: stock10 });
+    // t3 is empty; 11 cards; the deal is blocked; no run can join a same-suit parent (no tidy plan)
+    const s = sp({ t0: ['5h', '9c', '8d'], t1: ['Ah', 'Ks', 'Qs'], t2: ['Ad', '7c', '6c', '5c'], ...FILL, t3: [], stock: stock10 });
     expect(hintPlan(s, O4)).toEqual([mv('t1', 1, 't3'), { t: 'dealRow' }]);
     expect(fillMove(s, O4)).toEqual(mv('t1', 1, 't3'));
     // without the King run: the longer run (♣7♣6♣5), then the leftmost
@@ -140,7 +141,7 @@ describe('Spider hintPlan', () => {
   });
 
   it('3. several empty columns: one fill per empty column, then the deal (the plan replays)', () => {
-    const s = sp({ t0: ['5h', '9c', '8c'], t1: ['Ah', 'Ks', 'Qs'], t2: ['Ad', '7c', '6c', '5c', '3h'], t4: ['Kc'], t5: ['Kd'], t6: ["Kh'"], stock: stock10 });
+    const s = sp({ t0: ['5h', '9c', '8d'], t1: ['Ah', 'Ks', 'Qs'], t2: ['Ad', '7c', '6c', '5c', '3h'], t4: ['Kc'], t5: ['Kd'], t6: ["Kh'"], stock: stock10 });
     const p = hintPlan(s, O4);
     expect(p).not.toBeNull();
     expect(p?.at(-1)).toEqual({ t: 'dealRow' });

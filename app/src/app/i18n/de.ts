@@ -21,6 +21,12 @@ const fmtInt = (n: number): string => n.toLocaleString('de-DE');
 /** A result that may be negative (Golf): a real minus sign (U+2212), never "-0". */
 const fmtSigned = (n: number): string => (n < 0 ? `\u2212${fmtInt(-n)}` : fmtInt(Math.abs(n)));
 
+/** Best results on a game tile, as [text before, number, text after] ("Rekord ", "810", " Punkte"). */
+type Parts = readonly [string, string, string];
+const bestPointsParts = (n: number): Parts => ['Rekord ', fmtInt(n), ' Punkte'];
+const bestLeftParts = (n: number): Parts => ['Bestes Ergebnis ', fmtSigned(n), ''];
+const bestRoundParts = (n: number): Parts => ['Beste Runde ', fmtSigned(n), ''];
+
 export const de = {
   lang: 'de',
   appName: 'Solitär Kollektion',
@@ -66,11 +72,19 @@ export const de = {
     bestTime: (ms: number): string => `Bestzeit ${fmtTime(ms)}`,
     streak: (n: number): string => `Serie ${n}`,
     /** Tile extras of result games (GameShelf.result). */
-    bestPoints: (n: number): string => `Rekord ${fmtInt(n)} Punkte`,
-    bestLeft: (n: number): string => `Bestes Ergebnis ${fmtSigned(n)}`,
-    bestRound: (n: number): string => `Beste Runde ${fmtSigned(n)}`,
+    bestPoints: (n: number): string => bestPointsParts(n).join(''),
+    bestLeft: (n: number): string => bestLeftParts(n).join(''),
+    bestRound: (n: number): string => bestRoundParts(n).join(''),
+    /** The same as [text before, number, text after], for a tile that leads with its result (number in bold). */
+    bestPointsParts,
+    bestLeftParts,
+    bestRoundParts,
+    /** "0 % gewonnen" as plain text (a result-led tile: second place, after the games played). */
+    rateText: (pct: number): string => `${pct} % gewonnen`,
     /** Screen reader text of a tile's numbers; `extra` = best time, streak. */
     statsLabel: (game: string, pct: number, n: number, extra: readonly string[] = []): string => [`${game}: ${pct} % gewonnen`, played(n), ...extra].join(', '),
+    /** Screen reader text of a result-led tile (no game won yet): the result first. */
+    statsLabelLead: (game: string, lead: string, pct: number, n: number): string => `${game}: ${lead}, ${played(n)}, ${pct} % gewonnen`,
     // one-time question (design.md §3: sound is off by default and asked once)
     askTitle: 'Töne einschalten?',
     askText: 'Leise Klänge zu jedem Zug und eine kleine Melodie zum Gewinn. Jederzeit änderbar in den Einstellungen.',
@@ -117,6 +131,8 @@ export const de = {
     autoComplete: 'Automatisch ablegen',
     /** Chain pill next to the waste (TriPeaks, Golf), from 2 on. */
     chain: (n: number): string => `Kette ${n}`,
+    /** Caption at the stock with limited passes (Pyramide 1 or 3): pass n of N, n counts from 1. */
+    passCaption: (n: number, of: number): string => `Durchgang ${n} von ${of}`,
   },
 
   menu: {
@@ -215,14 +231,29 @@ export const de = {
     draw: 'Karte vom Stapel ziehen',
     recycle: 'Stapel umdrehen – tippe auf den leeren Stapel',
     /** Spider: the hint is "deal a row". */
-    dealRow: 'Teile neue Karten aus – tippe auf den Stapel.',
+    dealRow: 'Teile neue Karten aus – tippe auf den Stapel',
     /** Spider: the hint fills an empty column because the deal is blocked until none is empty. */
     fillFirst: 'Erst die leeren Spalten füllen – dann austeilen.',
     noPasses: 'Keine Durchgänge mehr – der Stapel kann nicht mehr umgedreht werden.',
     none: 'Kein Tipp gefunden – probier es selbst weiter.',
+    /**
+     * No hint, the stock is used up and the search ran out of time without a proof either way
+     * (Spider): nothing new comes from the stock, so going back is the honest advice.
+     */
+    noWayForward: 'Kein Weg mehr gefunden – der Stapel ist leer.',
+    /** The button of `noWayForward`. */
+    undoMove: 'Zug zurücknehmen',
     /** Only when the solver PROVED it (never said unasked). */
     unsolvable: 'Von hier aus ist die Partie nicht mehr lösbar – nimm ein paar Züge zurück.',
     unsolvableDeal: 'Diese Verteilung ist nicht lösbar – starte ein neues Spiel.',
+    /** The button of `unsolvable`: undo to the newest position the solver can still win (freecell.md §20). */
+    backToSolvable: 'Zurück bis lösbar',
+    /** That button while the search runs. */
+    backSearching: 'Suche …',
+    /** The search found a solvable position and took `n` moves back (its hint shows next). */
+    backDone: (n: number): string => `${n === 1 ? 'Einen Zug' : `${n} Züge`} zurückgenommen – von hier aus ist die Partie lösbar.`,
+    /** The search found nothing in time; nothing was taken back. */
+    backNotFound: 'Auf die Schnelle keine lösbare Stellung gefunden – nimm selbst ein paar Züge zurück.',
   },
 
   toast: {
@@ -239,6 +270,8 @@ export const de = {
         : `Nur ${n} ${n === 1 ? 'Karte' : 'Karten'} auf einmal – mach Zellen oder Spalten frei.`,
     /** Only runs of one suit move as a unit (Spider). */
     mixedRun: 'Nur Karten einer Farbe lassen sich zusammen verschieben.',
+    /** Only a descending run in alternating colours moves as a unit (FreeCell). */
+    notRun: 'Nur absteigende Folgen in wechselnden Farben lassen sich zusammen verschieben.',
     /** No row is dealt while a column is empty (Spider). */
     dealBlocked: 'Erst alle leeren Spalten füllen – dann kannst du austeilen.',
     /** A card still covered by other cards (Pyramide, Golf). */

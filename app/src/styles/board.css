@@ -246,8 +246,12 @@
 .card .rk.ten {
   letter-spacing: -0.07em;
 }
+/* Großdruck (Atkinson 800, a wide face): narrower glyphs instead of a tighter pair, so the "1" and the
+   "0" keep a visible gap (0.1em, was 0.06em) and the pair still ends where it did (0.905em, was
+   0.914em: clear of the pip, look.spec.ts) */
 :root[data-print='large'] .card .rk.ten {
-  transform: scaleX(0.9);
+  letter-spacing: -0.02em;
+  transform: scaleX(0.85);
   transform-origin: 0 0;
 }
 .card .ip {
@@ -421,6 +425,35 @@
   letter-spacing: 0.02em;
   color: var(--table-muted);
   white-space: nowrap;
+  transition: opacity var(--t-s) var(--ease-out);
+}
+/* the pass caption (PileSpec.passCaption, "Durchgang 2 von 3"): the number reads at a glance */
+.slot .slot-cap[data-pass] {
+  font-variant-numeric: tabular-nums;
+}
+/* flush with one edge of the slot (PileSpec.captionAlign: a slot at the board's edge) */
+.slot .slot-cap[data-side='below'][data-align='right'] {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+.slot .slot-cap[data-side='below'][data-align='left'] {
+  left: 0;
+  transform: none;
+}
+/* beside the slot, vertically centred (PileSpec.captionSide; Pyramide landscape: towards the pyramid) */
+.slot .slot-cap[data-side='left'] {
+  left: auto;
+  right: 100%;
+  top: 50%;
+  margin: 0 calc(var(--cw) * 0.1) 0 0;
+  transform: translateY(-50%);
+}
+.slot .slot-cap[data-side='right'] {
+  left: 100%;
+  top: 50%;
+  margin: 0 0 0 calc(var(--cw) * 0.1);
+  transform: translateY(-50%);
 }
 /* the selected run also looks lifted (its own hue + the lifted shadow), targets do not */
 .card.selected::after {
@@ -527,6 +560,19 @@
   inset: 0;
   z-index: 9100;
   pointer-events: none;
+}
+/* During the win rosette (effects/win.ts) the labels of the piles step aside: a count badge
+   ("Abgeräumt" 42), the slot captions and the chain pill would float over or under the turning
+   rings. They fade, then stop being visible; undo / a new deal ends the class. */
+.board.celebrating .count-badge,
+.board.celebrating .slot,
+.board.celebrating .slot-cap,
+.board.celebrating .chain-pill {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--t-s) var(--ease-out),
+    visibility 0s linear var(--t-s);
 }
 
 /* Static card rows outside the board (launcher, settings preview). */

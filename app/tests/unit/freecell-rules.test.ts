@@ -295,6 +295,14 @@ describe('whyNot (§7.3)', () => {
     expect(whyNot(reach, 't0', 3, null, O4)).toBeNull(); // 7s-6d fits on 8d within capacity: nothing to explain
     expect(whyNot(s, 't0', 4, null, O4)).toBeNull(); // single cards never exceed the capacity
   });
+
+  it('tap or drag of column cards that are not one run → notRun (not for a drop, a cell or a single card)', () => {
+    expect(whyNot(s, 't0', 0, null, O4)).toEqual({ code: 'notRun' }); // 3h under 9c-8h-7s-6d
+    expect(whyNot(s, 't0', 0, 't1', O4)).toBeNull();
+    expect(whyNot(s, 'c0', 0, null, O4)).toBeNull();
+    expect(whyNot(s, 't1', 0, null, O4)).toBeNull();
+    expect(whyNot({ ...s, won: true }, 't0', 0, null, O4)).toBeNull();
+  });
 });
 
 /* ------------------------------------------------------------------ autoplay */

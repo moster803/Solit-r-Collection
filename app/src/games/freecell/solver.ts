@@ -620,21 +620,21 @@ function buildPlan(s: GameState, o: FreeCellOptions, codes: readonly number[]): 
   return moves;
 }
 
-/**
- * Solves the position. `solved`: `moves` lead from `s` to the win (autoplay moves
- * explicit, replay with autoplay off). `unsolvable`: the search space is exhausted (proof).
- * `unknown`: budget ran out (`maxNodes` expansions, `maxMs`, or 4 · maxNodes stored states).
- */
-export function solve(s: GameState, o: FreeCellOptions, budget: SolveBudget): SolveResult {
-  const deadline = budget.maxMs === undefined ? Infinity : Date.now() + budget.maxMs;
-  const maxNodes = Math.max(0, Math.floor(budget.maxNodes));
-  const maxStored = 4 * maxNodes + 1;
-  const p = Pos.from(s, o);
-  p.autoplay(null);
-  if (p.home === 52) return { status: 'solved', moves: buildPlan(s, o, []), nodes: 0 };
+/** Result of a search from a compact position: `codes` are the move codes (autoplay moves implicit). */
+interface SearchOut {
+  status: SolveResult['status'];
+  nodes: number;
+  codes: number[];
+}
 
+/**
+ * Best-first search from `start` (safe cards already played home; `start` is not changed).
+ * Stops after `maxNodes` expansions, at `deadline` or at 4 · maxNodes stored states (`unknown`).
+ */
+function search(start: Pos, maxNodes: number, deadline: number): SearchOut {
+  const maxStored = 4 * maxNodes + 1;
+  const p = new Pos(start.n);
   const seen = new StateSet();
-  seen.add(p.hashA(), p.hashB());
   let parent = new Int32Array(4096);
   let move = new Int32Array(4096);
   parent[0] = -1;
@@ -646,15 +646,17 @@ export function solve(s: GameState, o: FreeCellOptions, budget: SolveBudget): So
   const buf = new Int32Array(MAX_MOVES);
 
   const root = arena.alloc();
-  p.encode(arena.bytes, root * SLOT);
+  start.encode(arena.bytes, root * SLOT);
+  p.decode(arena.bytes, root * SLOT);
+  seen.add(p.hashA(), p.hashB());
   slotNode[root] = 0;
   slotG[root] = 0;
   heap.push(p.h2(), root);
 
   let nodes = 0;
   while (heap.size) {
-    if (nodes >= maxNodes) return { status: 'unknown', nodes };
-    if ((nodes & 1023) === 1023 && Date.now() > deadline) return { status: 'unknown', nodes };
+    if (nodes >= maxNodes) return { status: 'unknown', nodes, codes: [] };
+    if ((nodes & 1023) === 1023 && Date.now() > deadline) return { status: 'unknown', nodes, codes: [] };
     const slot = heap.pop();
     const node = slotNode[slot] as number;
     const g = (slotG[slot] as number) + 1;
@@ -670,10 +672,10 @@ export function solve(s: GameState, o: FreeCellOptions, budget: SolveBudget): So
         const codes = [code];
         for (let k = node; k > 0; k = parent[k] as number) codes.push(move[k] as number);
         codes.reverse();
-        return { status: 'solved', moves: buildPlan(s, o, codes), nodes };
+        return { status: 'solved', nodes, codes };
       }
       if (seen.add(p.hashA(), p.hashB())) {
-        if (stored >= maxStored) return { status: 'unknown', nodes };
+        if (stored >= maxStored) return { status: 'unknown', nodes, codes: [] };
         const id = stored++;
         parent = growI32(parent, stored);
         move = growI32(move, stored);
@@ -690,7 +692,192 @@ export function solve(s: GameState, o: FreeCellOptions, budget: SolveBudget): So
       p.undoTo(0);
     }
   }
-  return { status: 'unsolvable', nodes };
+  return { status: 'unsolvable', nodes, codes: [] };
+}
+
+/**
+ * Solves the position. `solved`: `moves` lead from `s` to the win (autoplay moves
+ * explicit, replay with autoplay off). `unsolvable`: the search space is exhausted (proof).
+ * `unknown`: budget ran out (`maxNodes` expansions, `maxMs`, or 4 · maxNodes stored states).
+ */
+export function solve(s: GameState, o: FreeCellOptions, budget: SolveBudget): SolveResult {
+  const deadline = budget.maxMs === undefined ? Infinity : Date.now() + budget.maxMs;
+  const maxNodes = Math.max(0, Math.floor(budget.maxNodes));
+  const p = Pos.from(s, o);
+  p.autoplay(null);
+  if (p.home === 52) return { status: 'solved', moves: buildPlan(s, o, []), nodes: 0 };
+  const r = search(p, maxNodes, deadline);
+  return r.status === 'solved' ? { status: 'solved', moves: buildPlan(s, o, r.codes), nodes: r.nodes } : { status: r.status, nodes: r.nodes };
+}
+
+/* ------------------------------------------------------------------ natural hints */
+
+/** How many plan moves `solveNatural` re-chooses (the hints a player follows first). */
+export const NATURAL_STEPS = 10;
+/**
+ * Nodes `solveNatural` may spend in all (plain solve + checks, within the budget): a hard deal
+ * keeps more of its own plan, and a hint never takes much longer than the plain solve would.
+ */
+export const NATURAL_NODES = 12_000;
+/** At most this many better candidates are checked per move. */
+const NATURAL_TRIES = 3;
+/** Node cap of one candidate check: a little more than the first solve needed (at least this). */
+const NATURAL_CHECK_MIN = 1_000;
+
+/**
+ * How a person ranks a move (lower = more natural): 0 a card home; 1 a card from a free cell
+ * onto a column; 2 a whole run onto a column (it builds, and what lay under it comes free);
+ * 3 into an empty column; 4 part of a run (a sideways shuffle); 5 a card into a free cell.
+ */
+export function moveNature(p: Pos, code: number): number {
+  const from = code & 15;
+  const to = (code >> 4) & 15;
+  const k = code >> 8;
+  if (to === TO_FOUNDATION) return 0;
+  if (to >= 8) return 5;
+  if (from >= 8) return p.len[to] ? 1 : 3;
+  if (k < p.runLen(from)) return 4;
+  return p.len[to] ? 2 : 3;
+}
+
+/**
+ * The plan with `code` played first, if the plan plays that very move later anyway and the
+ * reordered plan still wins (every move legal where it now stands); else null. Free: no search.
+ */
+function hoisted(p: Pos, plan: readonly number[], code: number, buf: Int32Array): number[] | null {
+  const j = plan.indexOf(code, 1);
+  if (j < 0) return null;
+  const order = [code, ...plan.slice(0, j), ...plan.slice(j + 1)];
+  const mark = p.sp;
+  let ok = true;
+  for (const c of order) {
+    const n = p.gen(buf);
+    let legal = false;
+    for (let i = 0; i < n && !legal; i++) legal = buf[i] === c;
+    if (!legal) {
+      ok = false;
+      break;
+    }
+    p.make(c);
+    p.autoplay(null);
+  }
+  ok &&= p.home === 52;
+  p.undoTo(mark);
+  return ok ? order : null;
+}
+
+/** Exact position key (cell slots and column order included), as the session's plan keys see it. */
+function exactKey(p: Pos, buf: Uint8Array): string {
+  buf.fill(0);
+  p.encode(buf, 0);
+  return String.fromCharCode(...buf);
+}
+
+/** Cuts loops out of a code list (a board met twice: the moves in between go), so a plan never repeats a board. */
+function withoutLoops(root: Pos, codes: number[]): number[] {
+  const p = new Pos(root.n);
+  const tmp = new Uint8Array(SLOT);
+  root.encode(tmp, 0);
+  p.decode(tmp, 0);
+  const keys: string[] = [exactKey(p, tmp)];
+  const out: number[] = [];
+  for (const code of codes) {
+    p.make(code);
+    p.autoplay(null);
+    p.sp = 0;
+    const key = exactKey(p, tmp);
+    const seen = keys.indexOf(key);
+    out.push(code);
+    keys.push(key);
+    if (seen >= 0) {
+      out.length = seen;
+      keys.length = seen + 1;
+    }
+  }
+  return out;
+}
+
+/**
+ * Like `solve`, but the first `NATURAL_STEPS` moves of the plan read like a person's
+ * (docs/analyse/freecell.md §20): where the solver's next move is a less natural one
+ * (`moveNature`: a card into a free cell, say), the more natural moves are tried first, best
+ * first, and one is taken if a bounded search proves the board still solvable after it; that
+ * search's plan then continues; a candidate the plan plays later anyway is just moved to the
+ * front when the reordered plan still wins (no search). Every search counts against `budget`
+ * (and `NATURAL_NODES` in all); when it runs out the solver's own moves stay. The result is
+ * always a complete, loop-free plan; `unsolvable` / `unknown` are exactly those of `solve`.
+ */
+export function solveNatural(s: GameState, o: FreeCellOptions, budget: SolveBudget): SolveResult {
+  const deadline = budget.maxMs === undefined ? Infinity : Date.now() + budget.maxMs;
+  const maxNodes = Math.max(0, Math.floor(budget.maxNodes));
+  const p = Pos.from(s, o);
+  p.autoplay(null);
+  if (p.home === 52) return { status: 'solved', moves: buildPlan(s, o, []), nodes: 0 };
+  const first = search(p, maxNodes, deadline);
+  if (first.status !== 'solved') return { status: first.status, nodes: first.nodes };
+  let nodes = first.nodes;
+  let left = Math.min(NATURAL_NODES - nodes, maxNodes - nodes);
+  const checkCap = Math.max(NATURAL_CHECK_MIN, 2 * first.nodes);
+  const root = new Pos(p.n);
+  const tmp = new Uint8Array(SLOT);
+  p.encode(tmp, 0);
+  root.decode(tmp, 0);
+
+  const buf = new Int32Array(MAX_MOVES);
+  const chosen: number[] = [];
+  let rest = first.codes;
+  // (reordering the plan is free, so it goes on when the search budget is used up)
+  for (let step = 0; step < NATURAL_STEPS && rest.length && Date.now() <= deadline; step++) {
+    const own = rest[0] as number;
+    const ownNature = moveNature(p, own);
+    let pick = own;
+    let next = rest.slice(1);
+    if (ownNature > 0) {
+      const n = p.gen(buf);
+      const cands: { code: number; v: number }[] = [];
+      for (let i = 0; i < n; i++) {
+        const code = buf[i] as number;
+        const nat = moveNature(p, code);
+        if (nat >= ownNature) continue;
+        const mark = p.sp;
+        p.make(code);
+        p.autoplay(null);
+        // more natural first; among equals the one that leaves the board closest to done
+        cands.push({ code, v: nat * 4096 + p.h2() });
+        p.undoTo(mark);
+      }
+      cands.sort((a, b) => a.v - b.v);
+      // a move the plan makes later anyway: just play it first (no search needed)
+      for (const c of cands) {
+        const early = hoisted(p, rest, c.code, buf);
+        if (!early) continue;
+        pick = c.code;
+        next = early.slice(1);
+        cands.length = 0;
+        break;
+      }
+      for (const c of cands.slice(0, NATURAL_TRIES)) {
+        if (left <= 0) break;
+        const mark = p.sp;
+        p.make(c.code);
+        p.autoplay(null);
+        const r = p.home === 52 ? { status: 'solved' as const, nodes: 0, codes: [] } : search(p, Math.min(left, checkCap), deadline);
+        p.undoTo(mark);
+        nodes += r.nodes;
+        left -= r.nodes;
+        if (r.status === 'solved') {
+          pick = c.code;
+          next = r.codes;
+          break;
+        }
+      }
+    }
+    p.make(pick);
+    p.autoplay(null);
+    chosen.push(pick);
+    rest = next;
+  }
+  return { status: 'solved', moves: buildPlan(s, o, withoutLoops(root, chosen.concat(rest))), nodes };
 }
 
 /**

@@ -52,14 +52,16 @@ src/games/
   freecell/     (docs/analyse/freecell.md) rules.ts (piles, capacity), deal.ts (classic game numbers 1…1 000 000,
                 bit-exact LCG deal, `UNSOLVABLE_4`), analysis.ts (moves, tap priorities, `whyNot`, safe autoplay,
                 bounded `isStuck`, hint score), solver.ts (typed-array best-first solver with a 64-bit transposition
-                table, used by `solve`), layout.ts (cells/foundations row or side stacks), options.ts (4/3/2 cells),
+                table; the module's `solve` is `solveNatural`: the first 10 plan moves re-chosen the way a person
+                plays, home first and free cells last, each proved to keep the board solvable), layout.ts (cells/foundations row or side stacks), options.ts (4/3/2 cells),
                 shelf.ts, index.ts
   spider/       (docs/analyse/spider.md) rules.ts (piles, natural runs by FACE suit, apply, canonical legalMoves,
                 `followUp` = a finished K→A run to the first empty foundation, validateState), deal.ts (numbers
                 1…1 000 000, `shuffledDeckV1` over `newDeck(2)`, same ids for every variant), options.ts (Farben
                 1/2/4, Punkte, cached face tables), analysis.ts (tap priorities, `whyNot` mixedRun/dealBlocked,
                 hintScore, hintPlan, bounded `isStuck`), search.ts (visible-state BFS lookahead: shortest plan to
-                the next reveal or finished run, face-down ids are opaque; `solve` never says "unsolvable"),
+                the next reveal or finished run, face-down ids are opaque; `solve` never says "unsolvable";
+                `hintLookahead` keeps empty columns with 2/4 suits, `tidy` consolidates suits before a deal),
                 layout.ts (8 foundations + grouped stock above 10 columns; landscape stock left, foundations 2 × 4
                 right; `fanGroup`, `bigIndex`), shelf.ts (tile art, preview faces, progress in runs), index.ts
   tripeaks/     (docs/analyse/schnelle-spiele.md §3) rules.ts (28 single-card positions `p0…p27` with a static
@@ -102,7 +104,7 @@ src/app/theme.ts  theme registry + applyAppearance() (data-theme/-scheme/-print/
 src/styles/     tokens.css (token list + shared tokens), themes/kiefer.css (colour tokens, both schemes),
                 fonts.css (@font-face), app.css, board.css
 src/assets/fonts/  subset woff2 fonts + OFL license texts + README (sources, versions, pyftsubset commands)
-design/         icon sources (SVG) and render-icons.mjs → public/icons/; courts/ = court figure sources
+design/         icon sources (SVG), render-icons.mjs → public/icons/, quantize-icons.py (palette PNGs); courts/ = court figure sources
                 (figures.ts, sprite.ts), written into index.html at build time (vite.config.ts)
 src/sw.ts       injectManifest service worker (precache everything, prompt-to-update)
 tests/unit/     Vitest; fixtures in tests/fixtures (captured from the legacy app)
@@ -164,8 +166,9 @@ Optional hooks (all generic, a game without them behaves like Klondike):
 | `followUp(s, o)` | A forced move the game makes by itself after every applied move (Spider: a finished K→A run goes to a foundation), independent of the autoplay setting. `drainFollowUps` (engine/autoplay.ts) applies it until null (≤ `MAX_FOLLOW_UPS` = 16) after the player move, each autoplay and auto-complete move, each simulated plan move and each replayed move, as uncounted steps (`applyMove(…, { count: false })`) marked `Step.follow`. One undo takes back the move with its follow-ups. Saves leave follow steps out (format v1 unchanged) and replay re-derives them; plans and `solve()` never list them. GameScreen animates a follow step after the previous flights landed plus `MOTION.collectPause`, as a collect (`RenderOptions.collect`: bottom card first, `collectStagger` 28 ms, `collectTravel` 320 ms, landing effects and one `suitComplete` only on the pile's top card) |
 | `faces(o)` | Face table (`FaceTable`, `suitFaces(nCards, suits)`, `faceOf`): the face each card id shows, e.g. all ♠ in 1-suit Spider. Ids stay unique (state, undo, saves, animation); the rules, BoardView (`setFaces`, called on every session change: new game, resume, rules change, `debugLoadState`), card titles, the win particles and the launcher preview (`GameShelf.faces`) use the face. Must return the same array for equal options |
 | `Move { t: 'dealRow' }` | A dealt row (Spider) flies column by column (`MOTION.dealRowStagger` 40 ms, `dealTravel`, turning over on arrival) with one riffle (`feedback('deal', { count })`, no vibration); a `dealRow` hint outlines the stock top and says "Teile neue Karten aus – tippe auf den Stapel." |
-| (`dealRange`, HUD) | A deal number in the HUD tag is never the first thing cut: when it does not fit (320 px, large text, a counter that gains a digit), the HUD closes its gaps (`.hud.tight`), then hides the words "Zeit / Züge / Punkte" visually (`.hud.bare`, screen readers keep them), before the tag gets "…" (`GameScreen.fitHud`, re-run when the tag, the size or a counter's length changes) |
+| (`dealRange`, HUD) | A deal number in the HUD tag is never the first thing cut: when it does not fit (320 px, large text, a counter that gains a digit), the HUD climbs its fit ladder (`app/game/hud-fit.ts`, unit-tested): closer gaps (`.hud.tight`); where it shows points (quick games, Spider with "Punkte") no move counter (`.hud.lean`); no word "Zeit" (`.hud.clock`, "4:05" reads as a time); then no words at all (`.hud.bare`). Hidden parts stay for screen readers; only then the tag gets "…" (`GameScreen.fitHud`, re-run when the tag, the size or a counter's length changes). Klondike, without a deal number, climbs the same ladder for its variant tag ("3 Karten · 3 Durchgänge" with "Kasse" points). The tag's parts are spans (`tagParts` in deal-numbers.ts): the landscape rail stacks them one per line without the dot, a number keeps its word (no-break space) and "Durch-gänge" may break with a soft hyphen. Scores are always written with `fmtSigned` ("−52", a real minus) |
 | `isStuck(s, o, thorough?)` | Runs synchronously after every move: keep it under ~5 ms (bounded search, answer false when the budget runs out). `thorough` = the player asked for a hint and none was found: a few hundred ms are fine, and a proof opens the stuck sheet instead of "Kein Tipp gefunden" (Spider: 20k states / 300 ms) |
+| `solve` → `unsolvable` ("Zurück bis lösbar") | Generic, for any game whose `solve` can prove a board lost (today FreeCell): when a hint proves the current board unsolvable, the deal itself is not (`knownUnsolvable`, a cached proof of the dealt board, move 0) and there is something to undo, the hint toast "… nimm ein paar Züge zurück" gets the button "Zurück bis lösbar" (`#hint-back`, `ToastAction.keep`: the toast stays while it works, the button shows "Suche …" with `aria-busy`). It solves the boards of the undo history newest first in the worker (`BACK_BUDGET` = the 50k / 1 s pre-solve budget each, results cached per board, `GameScreen.backMaxMs` = 4 s in all) and undoes to the newest solvable one as ordinary undo entries (`GameSession.undoMany`: "Vor" replays them one by one), says "n Züge zurückgenommen – von hier aus ist die Partie lösbar." and shows that board's hint. Nothing within the cap → "Auf die Schnelle keine lösbare Stellung gefunden – …", nothing undone; the start board proved lost → "Diese Verteilung ist nicht lösbar …". A board change, a new hint, a sheet (it closes the toast) or leaving the game ends the search (`stopSolver`); nothing is taken back late (`tests/e2e/freecell.spec.ts`) |
 | `knownUnsolvable(seed, o)` | Deals lost from the start (FreeCell #11982 with 4 cells): a later "unsolvable" proof then says "Diese Verteilung ist nicht lösbar" instead of "nimm ein paar Züge zurück" (also when a cached solve proved the dealt board), and the win sheet's "Nächstes Spiel (Nr. …)" skips them |
 | `tapAction` | If a game has it, it decides alone: `null` means "refuse" (shake + `whyNot` toast), never "any legal move". Without it the shell plays the best-scoring legal move. Either way, a tap on the run of the hint move just shown (until the board changes) plays that hint |
 | `autoMove(s, o, 'always')` | May be stricter than asked: FreeCell plays only safe cards for "Immer" (nothing comes back from its foundations, and the solver's plans autoplay only safe cards; hints broke otherwise). Auto-complete uses `autoCompleteStep` |
@@ -173,7 +176,7 @@ Optional hooks (all generic, a game without them behaves like Klondike):
 | `tapAction` → `'select'` | (`TapResult = Move \| null \| 'select'`) mark this card `.selected` and every pile `canDrop` accepts `.target` (Pyramide with two or more partners); the next tap on a target plays `{ t: 'move', from: sel, to }`. `GameSession.tapResult` passes it on; `GameSession.tapAction` (old callers) reads it as null |
 | `whyNot` codes `covered`, `kingStop`, `noPair`, `stockEmpty` | Toasts "Diese Karte ist noch bedeckt – …", "Auf einen König passt hier nichts – …", "Keine freie Karte ergibt mit dieser zusammen 13.", "Der Stapel ist leer.". A refused stock tap with any code other than `dealBlocked` toasts without a shake |
 | `isOver(s, o)` | Exact end test after every play / redo (cheap). True → the game is FINISHED: no moves, undo, redo or hints, not `inProgress`, never saved again and its save cleared (the launcher never offers it), the result recorded (`recordFinished`, streak 0), a round gets its hole; after the flights + `MOTION.overDelay` (800 ms, so the card that ended it is seen) the sheet "Keine Züge mehr" (`data-dialog="over"`: deal line, result, "n von N Karten abgeräumt" for points games, "Neuer Rekord!" / "Wiederholung …", scorecard; buttons "Neues Spiel" (round: "Nächstes Loch (n von 9)" / "Neue Runde"), "Partie neu starten" (in a round it retries the hole: `removeLastHole` takes its result off the card first; left out once the round is complete; the menu's "Partie neu starten" after the end, e.g. after "Ansehen", does the same), "Alle Spiele", "Ansehen"). Reset by a new deal and `debugLoadState`. Games without it keep the heuristic `isStuck` sheet. Never "verloren" |
-| `result: 'points' \| 'left'` | What the score means (TriPeaks/Pyramide points, higher is better; Golf cards left, lower is better). Won and finished games record it (`results`, `resultSum`, `bestResult`); the HUD says "Rest" instead of "Punkte" for 'left'; the win sheet puts the result right under the deal line as its hero (`p.result`, "Alles abgeräumt – Ergebnis −3") and never says "Neue Bestzeit!" / fewest moves; "Neuer Rekord!" only when the result beats the best of every variant (`beatsBest` against `totals`, so never on the first result, never for a restarted deal); Golf stores no points `bestScore`; Statistik shows "Bestes Ergebnis", "Ø Ergebnis"; the tile shows exactly one extra: "Rekord 1.240 Punkte" / "Bestes Ergebnis −2", else "Beste Runde", else a streak, never a best time. The HUD's fit ladder hides the move counter (`.hud.lean`) before the words "Zeit" / "Punkte" Mirror it in `GameShelf.result` |
+| `result: 'points' \| 'left'` | What the score means (TriPeaks/Pyramide points, higher is better; Golf cards left, lower is better). Won and finished games record it (`results`, `resultSum`, `bestResult`); the HUD says "Rest" instead of "Punkte" for 'left'; the win sheet puts the result right under the deal line as its hero (`p.result`, "Alles abgeräumt – Ergebnis −3") and never says "Neue Bestzeit!" / fewest moves; "Neuer Rekord!" only when the result beats the best of every variant (`beatsBest` against `totals`, so never on the first result, never for a restarted deal); Golf stores no points `bestScore`; Statistik shows "Bestes Ergebnis", "Ø Ergebnis"; the tile shows exactly one extra: "Rekord 1.240 Punkte" / "Bestes Ergebnis −2", else "Beste Runde", else a streak, never a best time. The HUD's fit ladder hides the move counter (`.hud.lean`) before the words "Zeit" / "Punkte" ("Rest") Mirror it in `GameShelf.result` |
 | `chain(s, o)` | Chain length after a move: passed as `RenderOptions.chain` (pitch of the 'chain' sound, `chainHz(n)` = the n-th foundation note) and shown as the pill "Kette n" (from 2) at `LayoutSpec.chainAt` (`.chain-pill`, pops over `MOTION.chainPop`, fades when the chain resets). Points games also get a "+n" score pop where the card landed (`.score-pop`, normal motion only) |
 | `holes(o)` | Holes of a round (Golf "Runde über 9 Löcher": 9). A finished hole (win or over) goes into the round record `round/<game>` (`stats/round.ts`, not the save); a complete round counts (`recordRound`: "Runden", "Beste Runde"); the HUD tag reads "Loch 3/9" (no deal number; " · <variant>" for a non-default one); a hole that was a restarted deal marks the round `retried` (it counts, but never as "Beste Runde"); the sheets show the scorecard (`table.scorecard`). An abandoned hole adds nothing (the same hole is dealt again). In a round the win sheet offers no "Nächstes Spiel (Nr. …)": its primary button deals the next hole |
 
@@ -193,7 +196,17 @@ Layout and launcher extras:
   its two covering cards gone keeps its art. Free cards keep their full face, which also tells the player which cards
   play. With no card under the point, an overlapping layout's hit test takes the nearest top card within `HIT_SLOP`
   (0.2 card widths). `PileSpec.spent` (Pyramide's "Abgeräumt": `.card.spent`, a table tint over the face once landed)
-  and `PileSpec.caption` (a word under the slot that stays visible over the cards, `.slot-cap`).
+  and `PileSpec.caption` (a word under the slot that stays visible over the cards, `.slot-cap`). `PileSpec.passCaption`
+  `{ counter, of }`: a caption that follows a counter, "Durchgang n von N" (Pyramide with 1 or 3 passes, review P8; the
+  words come from `BoardView.captionText`, set by the game screen from `t.board.passCaption`; `BoardView.syncCaptions`
+  updates them on every render: recycle, undo, a new deal, an option change). `PileSpec.captionSide` ('below' default,
+  'left' / 'right' = beside the slot, vertically centred) and `captionAlign` ('center' default, 'left' / 'right' =
+  flush with that edge of the slot, for a slot at the board's edge); `mirrorLayout` swaps both. Pyramide portrait puts
+  the pass caption under the stock (`rows` 5.4 + `PASS_CAP_ROWS` 0.3; portrait phones are width-bound, the cards keep
+  their size), landscape beside the stock towards the pyramid (there is only 0.15 ch to the open card below it; rows
+  0–1 of the pyramid end at col 4.85, rows 2+ start below the caption). "Abgeräumt" is flush with its slot's outer
+  edge (it is wider than the card and was cut at 320 px). `tests/unit/pyramid-layout.test.ts` and
+  `tests/e2e/pyramid.spec.ts` check that the caption stays inside the board and over no card or slot.
 - "Draw now" (games with `isOver`, `GameScreen.armNudge`): when the visible board has no move but the stock, the
   stock's top card (or its slot) glows (`.nudge`) after the board has rested 1.2 s; normal motion pulses the glow's
   opacity, reduced/off keep it steady; `audit()` ignores that CSS animation. A tap on a TriPeaks/Golf waste card does
@@ -223,7 +236,9 @@ Layout and launcher extras:
   shrinks for big deals (`dealStaggerFor(n)` = min(24, 900 / n) ms) and the riffle gets one tick per 2 cards
   (`feedback('deal', { count })`).
 - `GameShelf.artSlots`: empty slots (`'cell'` or `'foundation'` with a suit) drawn under the tile-art cards. The
-  "Weiterspielen" preview draws slots with the class `ms ms-<kind>` (cells darker). `GameShelf.numbered` (games with
+  "Weiterspielen" preview draws slots with the class `ms ms-<kind>` (cells darker); an empty fixed-suit foundation
+  (`emptyHint: 'suit'` + `PileSpec.suit`, FreeCell) also gets its faint suit symbol (`MiniSlot.suit`, `<use class="mg">`,
+  colour from `.mini .mg` = the board's `--table-line` at 50 %). `GameShelf.numbered` (games with
   `dealRange`): the "Weiterspielen" card names the deal like the HUD ("Nr. 617", plus the variant if not the default).
 - `LayoutSpec.fill` (`minUpStep`, `indexPad`, `minScale`): a layout with little height (FreeCell landscape) lets long
   'fill' columns pack tighter before the cards shrink, and puts a floor under the shrink. `LayoutSpec.keepOrder`: pile
@@ -248,11 +263,30 @@ Layout and launcher extras:
 - Win celebration (`celebrate(board, { suits })`): only the first deck (ids < 52) forms the rosette; of the other cards
   only the one showing on each spot fades out in place, the ones under it are hidden at once (`.win-gone`; never
   `.win`, which would bring back the buried cards' shadows); the particles use only the suits in play (GameScreen
-  passes the suits of the face table).
+  passes the suits of the face table). While the rosette turns the board carries `.celebrating`: count badges,
+  slot outlines, slot captions and the chain pill fade out (opacity, then `visibility: hidden`); every end of the celebration (new
+  deal, resize, leaving the game) removes the class. Undo is closed after a win anyway.
 - A finished run whose collect is still waiting in the step chain (`MOTION.collectPause`) is not lost when a press
   ends the chain early: it flies with its `suitComplete` (`GameScreen.pendingCollect`); an undo drops it silently.
 - Saved games: `won` is recomputed from the board on load (a stored flag never freezes an unfinished board).
 - Holding Space deals one Spider row, not all (key repeats are ignored when the stock tap would deal a row).
+- Spider hints play like a sensible player (spider.md §20 "Feinschliff"): before a deal they tidy first (`tidy`: a run
+  joined onto its same-suit parent, maybe after a swap through an empty column; the deal hint only when nothing is left
+  to tidy); with 2/4 suits a plan that keeps the empty columns comes first and same-suit links weigh more; no hint
+  ever just takes back the last one. Measured with a hint follower: 2 suits 49 → 99 wins of 400, 1 suit unchanged.
+- `InputHost.dragRefused(pile, index)`: a press on cards that cannot move (Spider: a mixed-suit run; FreeCell: cards
+  that are not one run, `whyNot` code `notRun`) that is no longer a possible slipped tap (past max(12 px, 0.3·cw), or
+  held 250 ms) shakes and says why at once (`whyNot` toast, one "nope"); the release then does nothing. Until then, and
+  always while a card is selected ("Antippen: auswählen": the press is the tap on a target), the release is a tap.
+  Games with `ownTap` keep their tap flow.
+- Hints: what glows is what plays. A tap on the lit card of the shown hint plays it, also when it lies on a foundation
+  (Klondike: a card back onto a column; otherwise a tap never takes a card from a foundation). A discard pile
+  (`PileSpec.spent`, Pyramide "Abgeräumt") is never lit as the hint's partner: a King goes there alone.
+- No hint, no proof of "stuck", and nothing left in the stock (or waste): the hint answers "Kein Weg mehr gefunden – der
+  Stapel ist leer." with a button "Zug zurücknehmen" (`hintToast(message, action)`), not "Kein Tipp gefunden". Hint
+  answers with a button have no time-out (no decision against the clock): the next board change, hint, sheet or
+  leaving the game closes them. The "newer data" warning (nothing is saved) is a `noticeToast`: a sheet does not close
+  it (it moves into the sheet) and short messages do not replace it; it goes after 8 s.
 - Free cells sit on a tray plate (`.slot[data-hint=cell]::before`, theme token `--cell-tray`, per scheme): check full
   cells next to full foundations in BOTH schemes; the dark table swallows dark rims.
 - `InputHost.excess(pile, index)`: cards of a lifted run beyond the game's limit get the class `excess` while dragging
@@ -304,7 +338,17 @@ Layout and launcher extras:
   most recently saved started, unfinished game; its preview is `render/mini-board.ts` (real layout engine, one SVG,
   colours via CSS classes, so theme/scheme/4-colour changes apply without a rebuild). `tests/e2e/launcher.spec.ts`
   checks numbers, navigation, 320 px overflow, light/dark and render time (< 50 ms at 4× CPU throttling, test hook
-  `__solitaire.launcherRenderMs()`).
+  `__solitaire.launcherRenderMs()`). A lone last tile in a two-column grid spans the row and goes compact and
+  horizontal (CSS only, in the `tiles` container query): the art as a 37 % strip on the left (cards at `--cw` 2.1rem),
+  title, description, numbers (small ring beside the rate, the games below) and the button beside it: about 206 px tall
+  at 360 and 412 px instead of 350. Tiles in multi-column rows and the one-column 320 px grid are unchanged.
+  Result games with results but no win yet (`tileLead` in launcher-model.ts) lead with the result ("Rekord **810**
+  Punkte"), then "4 Spiele · 0 % gewonnen" (no empty ring); `aria-label` in the same order. The number keeps its unit
+  (no-break space) and a narrow tile breaks before the dot. Tile bodies are flex columns filling the tile, so the
+  buttons of a row line up at the bottom; tile buttons never wrap (narrow tiles below 11rem: smaller padding and icon).
+- Statistik (`stats-view.ts`, `.stats-grid` in app.css): three tiles per row on a six-column track; a last row of two
+  (8 or 11 tiles) is two halves, 10 tiles end in two rows of two (`:nth-child(3n + 1):nth-last-child(2 | 4)`), so no
+  cell is ever empty whatever the game shows (8 classic, 9 with a points best, 10 result games, 12 with rounds).
 - Test hook: open the app with `?test=1` to get `window.__solitaire` (state, load, idle, layout, `fx()` = AudioContexts
   created, context state and the last sound/vibration events with what they did).
 - Sound and vibration (design.md §3): the board reports events through `feedback()` for EVERY motion level, when the
@@ -320,5 +364,14 @@ Layout and launcher extras:
   "Weiterspielen" card (its tile offers only "Neues Spiel", a tap on the tile also continues). Tile numbers leave the
   running game out (the statistics count a game from its first move). The preview draws a saved board only if every
   card is there exactly once (`boardFits`). Settings `soundAsked`: the one-time "Töne einschalten?" card.
-- The in-game header starts with a back chevron to the start page (portrait and tablets; the landscape side rail has
-  no room for it, there it is Menü → Alle Spiele and the Back gesture).
+- The in-game header starts with a back chevron to the start page. In the landscape side rail it is the rail's first
+  row (a full-width 40 px target; the rail's buttons are 40 px at least and grow with the height). A rail too short for
+  it and the five buttons (`GameScreen.fitRail`: the bar would scroll, e.g. a window 320–360 px tall with a tag of
+  three lines; windows ≤ 320 px tall always) drops the chevron: there it is Menü → Alle Spiele and the Back gesture.
+- Messages (`shell/toast.ts`): a short message (`toast()`, `data-toast="msg"`) is closed when a sheet or dialog opens
+  (it never sits on a sheet's buttons, e.g. "Partie neu starten" on the over sheet); a hint answer (`hintToast`:
+  "Karte vom Stapel ziehen", "Teile neue Karten aus …", "Kein Tipp gefunden", "nicht lösbar" …) also goes with the next
+  board change (play, undo, redo, auto-complete), the next hint, a new deal and leaving the game. Action toasts (the
+  update prompt) are not closed: they move into the open dialog (`tests/e2e/polish.spec.ts`, `mobile.spec.ts`).
+- Fonts: the rank font and Fraunces (start page title, sheet titles) are preloaded in `index.html` with the same URL
+  as their `@font-face`, so a cold start downloads each once and the title does not swap (`look.spec.ts`).

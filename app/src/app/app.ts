@@ -17,7 +17,7 @@ import { GameScreen, type StartOptions } from './game/game-screen';
 import { parseRoute, routeHash, sameRoute, type Route } from './router';
 import { Dialogs, type DialogHandle } from './shell/dialogs';
 import { renderLauncher } from './shell/launcher';
-import { toast } from './shell/toast';
+import { noticeToast } from './shell/toast';
 import { buildSettingsBody } from './shell/settings-view';
 import { buildStatsBody } from './shell/stats-view';
 import { applyAppearance } from './theme';
@@ -68,7 +68,7 @@ export class App {
       history.replaceState({ route: true }, '', routeHash(initial));
     }
     void this.show(initial);
-    if (this.ctx.migration.newer) toast(t.toast.newerData, 8000);
+    if (this.ctx.migration.newer) noticeToast(t.toast.newerData, 8000);
   }
 
   private onPop(): void {

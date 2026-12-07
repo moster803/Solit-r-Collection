@@ -17,6 +17,10 @@
  * - A press on the stock only draws when the finger is lifted over the stock.
  * - A "slipped tap" (the finger moved just past the drag threshold, less than
  *   max(12 px, 0.3·cw) and within 250 ms, and the drop found no target) still counts as a tap.
+ * - A press on cards that cannot move (Spider: a run of mixed suits) that is no longer a possible
+ *   slipped tap (past max(12 px, 0.3·cw), or held 250 ms and past the drag threshold) asks the
+ *   host (`dragRefused`): when the host tells why (shake + toast), the press is over for good, the
+ *   release does nothing. Until then the release still counts as a tap.
  */
 
 import type { CardId } from '../engine/card';
@@ -60,6 +64,12 @@ export interface InputHost {
    * the player sees the limit before the drop.
    */
   excess?(pile: PileId, index: number): number;
+  /**
+   * Optional: a press on pile[index], which cannot be picked up, became a drag (the finger
+   * passed the drag threshold). Return true when the host refused it with a reason (shake +
+   * toast); the release then does nothing. False: the release still counts as a tap.
+   */
+  dragRefused?(pile: PileId, index: number): boolean;
 }
 
 interface Press {
@@ -81,6 +91,8 @@ interface Press {
   hot: PileId | null;
   /** performance.now() at pointer down. */
   t0: number;
+  /** `dragRefused`'s answer (null: not asked yet); true = refused with a reason, the release does nothing. */
+  refused: boolean | null;
 }
 
 /** A drag shorter than max(SLIP_PX, SLIP_CW card widths) and quicker than SLIP_MS that hits no target is a tap. */
@@ -169,6 +181,7 @@ export class BoardInput {
       targets: [],
       hot: null,
       t0: performance.now(),
+      refused: null,
     };
     try {
       this.board.el.setPointerCapture(e.pointerId);
@@ -190,7 +203,16 @@ export class BoardInput {
     p.dy = y - p.y0;
     if (!p.dragging) {
       const th = p.type === 'mouse' ? 6 : 8;
-      if (!p.pickable || p.dx * p.dx + p.dy * p.dy < th * th) return;
+      if (p.dx * p.dx + p.dy * p.dy < th * th) return;
+      if (!p.pickable) {
+        // a run that cannot move: say why now, not only when the finger lifts. Not while the press
+        // may still be a slipped tap (in "Antippen: auswählen" it may be the tap on a target).
+        if (p.refused === null && !this.pastSlip(p)) return;
+        if (p.refused === null && p.pile !== null && p.index >= 0 && p.version === this.host.version() && this.host.canInteract()) {
+          p.refused = this.host.dragRefused?.(p.pile, p.index) ?? false;
+        }
+        return;
+      }
       if (p.version !== this.host.version()) {
         this.cancel();
         return;
@@ -254,6 +276,7 @@ export class BoardInput {
       this.frameFinal(p, e);
       return;
     }
+    if (p.refused) return; // told at the drag threshold already
     // a tap
     if (p.lifted) this.board.endDrag();
     const before = this.host.version();
@@ -314,6 +337,13 @@ export class BoardInput {
       const others = [...L.piles.keys()].filter((id) => id !== from);
       this.host.refused(from, p.index, dropTarget(L, others, r, r.x + r.w / 2, r.y + r.h / 2));
     }
+  }
+
+  /** The press is no longer a possible slipped tap: it went past the slip distance or lasted too long. */
+  private pastSlip(p: Press): boolean {
+    const L = this.board.layout;
+    const r = Math.max(SLIP_PX, SLIP_CW * (L?.cw ?? 0));
+    return Math.hypot(p.dx, p.dy) >= r || performance.now() - p.t0 >= SLIP_MS;
   }
 
   private slipped(p: Press, x: number, y: number): boolean {

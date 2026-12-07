@@ -364,7 +364,8 @@ export function lookahead(s: GameState, o: SpiderOptions, maxNodes: number, maxM
   completes a run (13 natural cards headed by a K at the target top). The first depth that has terminals returns the
   best terminal of that depth.
 - **Terminal value:**
-  `150·run + 100·reveal + 20·emptyColumns − 5·faceDownLeftInSource + 2·naturals`.
+  `150·run + 100·reveal + 20·emptyColumns − 5·faceDownLeftInSource + w·naturals`, `w` = 2 with 1 suit and 40 with 2 or
+  4 suits (§20 Feinschliff; a finished run keeps its 12 links in the count).
   - It is computed **before** the revealed card is looked at.
   - Ties go to the earlier candidate in canonical order.
 - **Plan:** the path of player moves to the terminal. Follow-ups are not listed; the session re-derives them.
@@ -372,7 +373,8 @@ export function lookahead(s: GameState, o: SpiderOptions, maxNodes: number, maxM
 
 ### 9.2 `solve(s, o, budget)` → generic worker flow
 
-- `solve` = `lookahead(s, o, min(budget.maxNodes, 20_000), budget.maxMs)`.
+- `solve` = `hintLookahead(s, o, min(budget.maxNodes, 20_000), budget.maxMs)` (§20 Feinschliff; the plain
+  `lookahead` with 1 suit).
   - `found` → `{ status: 'solved', moves, nodes }`.
   - `none` or `budget` → `{ status: 'unknown', nodes }`.
   - It **never** returns `unsolvable`.
@@ -386,23 +388,27 @@ export function lookahead(s: GameState, o: SpiderOptions, maxNodes: number, maxM
 ```
 +200  the move completes a run
 +100  the move reveals a face-down card
- +60  the move empties its source column
+ +60  the move empties its source column (only once the stock is empty, §20 Feinschliff)
  +40 + run length   the target top has the run's face suit (a natural forms)
  −60  the move breaks a natural run at the source (the run's parent card is face up with the same face suit and rank + 1)
    0  dealRow, moves to an empty column that reveal nothing, any other move
 ```
 
 A move scores > 0 only when it strictly increases (finished runs, revealed cards, naturals, empty columns) in that
-lexicographic order. So following positive hints can never loop.
+lexicographic order. So following positive hints can never loop. §20 Feinschliff: a join that empties its column while
+the stock has cards scores 0 when only a split of a natural run could fill that column for the deal (`fillSplits`).
 
 ### 9.4 `hintPlan(s, o)`
 
-1. `lookahead(s, o, 3000)`. If it finds a plan, return it.
-2. Else, if `dealRow` is legal → `[dealRow]`.
-3. Else, if the stock is not empty and the deal is blocked by an empty column → `[fill, dealRow]` when only one
-   column is empty, or `[fill]` otherwise. `fill` moves the maximal natural run at the top of a column with ≥ 2 cards
-   into the first empty column. Prefer runs headed by a King (+10), then longer runs, then the leftmost source.
-4. Else null.
+1. `hintLookahead(s, o, 3000)` (§20 Feinschliff; with 1 suit the plain lookahead). If it finds a plan, return it.
+2. Else, if the stock is empty → null. Else `tidy(s, o, 3000)` (§20 Feinschliff: "tidy before dealing"). If it finds a
+   plan, return it.
+3. Else, if `dealRow` is legal → `[dealRow]`.
+4. Else, if the deal is blocked by an empty column → `[fill, …, fill, dealRow]` (one fill per empty column). `fill`
+   moves the maximal natural run at the top of a column with ≥ 2 cards into the first empty column. Prefer runs headed
+   by a King (+10), then longer runs, then the leftmost source; −20 for a run that rests on a face-up card one rank
+   higher (it already builds there). A whole-column run is split only as the last resort.
+5. Else null.
 
 `showHint(dealRow)` marks the stock top and toasts `hint.dealRow` (S15).
 
@@ -417,7 +423,8 @@ lexicographic order. So following positive hints can never loop.
   - `none` → true.
 - `thorough` (§20, D3; generic hook parameter, `GameSession.isStuck(true)`): only when the player asked for a hint
   and none was found. Same rules with 20 000 states / 300 ms. A proof (nothing reachable) opens the stuck sheet
-  instead of the toast `hint.none`; a budget still gives that toast.
+  instead of the toast `hint.none`; a budget gives the toast `hint.noWayForward` with the button "Zug zurücknehmen"
+  when the stock is empty (§20 Feinschliff), else `hint.none`.
 
 The UI keeps "keine sinnvollen Züge" wording; it never says "verloren".
 
@@ -643,7 +650,7 @@ feedback('deal', { context: 'deal', count: 10 });
 
 | Key | Text |
 |---|---|
-| `hint.dealRow` | 'Teile neue Karten aus – tippe auf den Stapel.' |
+| `hint.dealRow` | 'Teile neue Karten aus – tippe auf den Stapel' |
 | `toast.mixedRun` | 'Nur Karten einer Farbe lassen sich zusammen verschieben.' |
 | `toast.dealBlocked` | 'Erst alle leeren Spalten füllen – dann kannst du austeilen.' |
 | `launcher.progressRuns` | `(done: number, total: number): string => \`${done} von ${total} Folgen fertig\`` |
@@ -908,9 +915,80 @@ court picture panel and the centre pip peek out 2.7–3.5 px under the next card
 only; look.spec `centreClearance`). The largest step that keeps them covered (≈ 0.33·ch) gains about 1 px.
 
 Deferred: a better `fillMove` order (a fill that reveals a card already scores as a single hint, so only the
-whole-column fallback would change); the mixed-run toast at the drag threshold; "tidy before dealing" hints for
-4 suits; the HUD variant as suit symbols (design.md names the chip with words); a whole column dragged onto another
-empty column stays legal by drag (it costs a move, nothing else); a lighter preview SVG (covered backs as plain rects).
+whole-column fallback would change); the HUD variant as suit symbols (design.md names the chip with words); a whole
+column dragged onto another empty column stays legal by drag (it costs a move, nothing else); a lighter preview SVG
+(covered backs as plain rects). (The mixed-run toast at the drag threshold and "tidy before dealing" are done: see
+"Feinschliff" below.)
+
+### Feinschliff: hints like a sensible player, an honest end, feedback at the drag threshold
+
+The user played Klondike on the phone and chose "Feinschliff". For Spider: following "Tipp" in 2 and 4 suits dealt too
+early, a dead-looking board with an empty stock said "Kein Tipp gefunden – probier es selbst weiter.", and a mixed run
+gave its feedback only when the finger lifted.
+
+**1. Tidy before dealing** (`search.ts` `tidy`, `hintLookahead`; `analysis.ts` `hintPlan`, `hintScore`, `fillMove`):
+
+- `tidy(s, o, 3000)`: the lookahead's breadth-first search on the visible board with one more terminal, a board with
+  more natural links than the root (a run joined onto its same-suit parent; before it any moves that make room, e.g. a
+  swap of two runs through an empty column). Reveals and finished runs stay terminal and outrank any tidy gain. Blind
+  like the lookahead. `hintPlan` asks it after the lookahead found nothing and before `dealRow` / the fill plan, so the
+  deal hint comes only when nothing is left to tidy.
+- No ping-pong: a tidy gain (or a single join, `hintScore` → 0) that leaves an empty column which only a split of a
+  natural run could fill for the deal (`fillSplits`) does not count: the fill would take the join back. "+60 empties
+  its column" counts only once the stock is empty (before that the column is filled again, and the bonus let the
+  follower move a run back and forth: 17 repeated boards in 400 games without this rule). Every tidy plan raises the
+  natural links; every other hint is irreversible progress (reveal, finished run, deal) or keeps them, so hints never
+  loop.
+- `hintLookahead` (the worker's `solve` and `hintPlan`), 2 and 4 suits: first a plan that never moves a run into an
+  empty column (half the budget), else the plain lookahead with the rest (never more than the budget in all). The
+  terminal value weighs a natural link 40 instead of 2 (a finished run keeps its 12 links). With 1 suit both cost wins
+  (1-suit deal 3 was lost), so 1 suit keeps the plain lookahead.
+- `fillMove`: −20 for a run that rests on a face-up card one rank higher (it already builds there).
+- Budgets unchanged: hint searches ≤ 20 000 states (`solve`), `HINT_NODES` / `TIDY_NODES` 3000; `isStuck` still uses
+  the plain 500-state lookahead (median < 5 ms, spider-hints.test).
+
+Measured (scratch hint follower = the app's flow: the adopted plan, else `solve` with 20 000 states, else
+`session.hint()`; deals by number; "repeats" = a board seen twice in one game):
+
+| Variant | Deals | Before: wins / runs per game / moves | After: wins / runs per game / moves | Repeats |
+|---|---|---|---|---|
+| 2 suits | 1–12 | 4 / 2.83 / 90 | 4 / 3.33 / 100 | 0 |
+| 2 suits | 1–400 | 49 / 1.80 / 81 | **99 / 2.74 / 92** | 1 → 0 |
+| 1 suit | 1–6 | 6 / 8.00 | 6 / 8.00 | 0 |
+| 1 suit | 1–200 | 185 / 7.54 / 119 | 185 / 7.54 / 120 | 0 |
+| 4 suits | 1–200 | 0 / 0.03 / 57 | 1 / 0.11 / 64 | 0 |
+
+- 2 suits: wins × 2, finished runs + 52 % on 400 deals. On deals 1–12 the wins stay at 4 (others: deals 6, 7, 8, 12
+  instead of 6, 7, 11, 12) and the runs rise by 18 %; 12 deals are too few to tell more (on 400 deals single changes
+  moved the 1–12 count by ± 3 wins while the total moved the other way).
+- Ablations on 2 suits, 400 deals: without `tidy` 53 wins; without "keep the empty columns" 75 (with the natural
+  weight 2: 79–81); the weight 40, 60 or 100: 89–90 before the finished-run fix, 99 after it.
+- 4 suits: the follower plays longer before it is stuck (57 → 64 moves on average).
+
+**2. Dead-looking board with an empty stock** (`GameScreen.heuristicHint`, `hint.noWayForward`, `hint.undoMove`):
+the captured position (4 suits, deal 8, move 85 of the old hints; `spider-positions.ts` `DEAL8_4SUITS`) is NOT dead:
+the plain lookahead finds a 13-move plan to a reveal after about 400 000 states (3 s on a desktop), far beyond any hint
+budget. A cheaper proof of "stuck" is therefore impossible here (and the stuck sheet would be false). So when no hint
+is found, `isStuck(thorough)` proves nothing, and the stock and waste are empty, the hint says "Kein Weg mehr gefunden –
+der Stapel ist leer." with a button "Zug zurücknehmen" (undo; left out when there is nothing to take
+back; `hintToast(message, action)`, no time-out since the Feinschliff: closed by the next board change, hint or sheet like every hint answer). "Kein Tipp gefunden"
+stays for games and boards where the stock still has cards. In the follower runs this replaces 16 of 400 "Kein Tipp"
+ends with 2 suits and 28 of 200 with 4 suits.
+
+**3. Mixed run at the drag threshold** (`InputHost.dragRefused`, `board-input.ts`): a press on a face-up column card
+that `canPickUp` refuses asks the host once it is no longer a possible slipped tap (past max(12 px, 0.3·cw), or held
+250 ms past the drag threshold); when `whyNot` has a reason (mixedRun) the run shakes (one "nope") and the toast shows
+while the finger is still down; the release does nothing more. Without a reason, or before that point, the release
+still counts as a tap. Quick games (`ownTap`) keep their tap flow. Tap-select (R6) is unchanged: while a run is
+selected the host never refuses (the press is the tap on its target, so a slightly slipped tap on a mixed card of the
+target column still plays the selected run; regression review finding 1). FreeCell got the same feedback for cards
+that are not one run (`notRun`, freecell.md §20.3).
+
+Tests: `spider-tidy.test.ts` (swap through the empty column before the deal; join before the deal, blind; no
+ping-pong; hint sequences without a repeated board; finished run over reveal; keep the empty column; the deal-8 4-suit
+fixture: no hint, no stuck; hint follower smoke test: 2-suit deal 8 won, deals 1–2 without repeats), spider.spec
+"Feinschliff" (drag threshold toast before release, one "nope", natural run lifts; select mode: a 10 px slipped tap
+on a mixed target card plays the selected run; the honest toast and its undo button on the fixture).
 
 
 ---

@@ -1,7 +1,8 @@
 /*
  * Self-hosted, subset fonts (SIL OFL 1.1). Sources, versions and licenses:
  * src/assets/fonts/README.md. Rank fonts use font-display: block so the card indices
- * never re-flow; the rank font is also preloaded in index.html.
+ * never re-flow; the rank font and Fraunces (launcher title) are also preloaded in index.html,
+ * with the same URL, so a cold start fetches each once and the title does not swap.
  */
 @font-face {
   font-family: 'Barlow Semi Condensed';

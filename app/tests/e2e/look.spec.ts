@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { serializeState, type SerializedState } from '../../src/engine/state';
 import { c } from '../unit/helpers';
 import { sp } from '../unit/spider-helpers';
-import { load, openGame, position, presetSettings, settle } from './helpers';
+import { load, openGame, position, presetSettings, settle, state } from './helpers';
 
 const QD = c('Qd');
 const SETUP = position({ t0: ['#As', 'Kh', 'Qc', 'Jh', '10c'], t1: ['Qd'], t2: ['9d'] }, { started: true });
@@ -96,14 +96,28 @@ test.describe('look and card options', () => {
 
   test('fonts are bundled, preloaded and used; no request leaves the origin', async ({ page }) => {
     const foreign: string[] = [];
+    const fonts: string[] = [];
     page.on('request', (r) => {
       if (!r.url().startsWith('http://127.0.0.1:4173/') && !r.url().startsWith('data:')) foreign.push(r.url());
+      if (r.url().endsWith('.woff2')) fonts.push(r.url());
     });
     await presetSettings(page, { autoPlay: 'off' });
     await openGame(page);
     await page.evaluate(() => document.fonts.ready);
     expect(await page.evaluate(() => document.fonts.check('700 20px "Barlow Semi Condensed"', 'A10'))).toBe(true);
-    expect(await page.locator('link[rel=preload][as=font]').count()).toBe(1);
+    // the rank font and Fraunces (launcher title, sheet titles) are preloaded: exactly once each, with the
+    // hashed URL of the built file, which is also the URL of their @font-face (one download each)
+    const html = await (await page.request.get('/index.html')).text();
+    const preloads = [...html.matchAll(/<link rel="preload" href="([^"]+)" as="font" type="font\/woff2" crossorigin/g)].map((m) => m[1] as string);
+    expect(preloads).toHaveLength(2);
+    expect(preloads.filter((u) => /\/barlow-semi-condensed-700-ranks-[\w-]+\.woff2$/.test(u))).toHaveLength(1);
+    expect(preloads.filter((u) => /\/fraunces-600-latin-[\w-]+\.woff2$/.test(u))).toHaveLength(1);
+    expect(await page.locator('link[rel=preload][as=font]').count()).toBe(2);
+    await page.evaluate(() => document.fonts.load('600 20px Fraunces'));
+    expect(await page.evaluate(() => document.fonts.check('600 20px Fraunces'))).toBe(true);
+    const abs = preloads.map((u) => new URL(u, 'http://127.0.0.1:4173/').href);
+    for (const u of abs) expect(fonts.filter((f) => f === u), u).toHaveLength(1);
+    expect(new Set(fonts).size).toBe(fonts.length);
     const rankFont = await page.locator('.card .rk').first().evaluate((e) => getComputedStyle(e).fontFamily);
     expect(rankFont).toContain('Barlow Semi Condensed');
     expect(foreign).toEqual([]);
@@ -436,6 +450,118 @@ test.describe('Spider look', () => {
       for (const gap of tens) expect(gap).toBeGreaterThanOrEqual(1);
     });
   }
+});
+
+/**
+ * Ink columns of one character of a rank ("1" or "0" of a ten): the other character is made transparent
+ * (same text, same shaping), the index strip is photographed and the columns that differ from the face
+ * are found. Returns CSS px relative to the card's left edge.
+ */
+async function rankInk(page: Page, card: number, keep: 0 | 1): Promise<{ left: number; right: number }> {
+  const rk = page.locator(`.board [data-card="${card}"] .ix:not(.ix2) .rk`);
+  await rk.evaluate((e, k) => {
+    e.dataset.text = e.textContent ?? '';
+    const [a, b] = [...(e.dataset.text as string)];
+    e.innerHTML = `<span style="${k === 1 ? '' : 'color:transparent'}">${a}</span><span style="${k === 0 ? '' : 'color:transparent'}">${b}</span>`;
+  }, keep);
+  const c = (await page.locator(`.board [data-card="${card}"]`).boundingBox())!;
+  const r = (await rk.boundingBox())!;
+  const top = Math.max(r.y, c.y + 3);
+  const clip = { x: c.x + 2, y: top, width: c.width * 0.6, height: r.y + r.height - top };
+  const png = await page.screenshot({ clip });
+  await rk.evaluate((e) => (e.textContent = e.dataset.text ?? ''));
+  const cols = await page.evaluate(async (data) => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + data;
+    await img.decode();
+    const cv = document.createElement('canvas');
+    cv.width = img.width;
+    cv.height = img.height;
+    const g = cv.getContext('2d') as CanvasRenderingContext2D;
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, cv.width, cv.height).data;
+    // the face is the most frequent colour of the strip
+    const freq = new Map<number, number>();
+    for (let i = 0; i < d.length; i += 4) {
+      const k = ((d[i] as number) << 16) | ((d[i + 1] as number) << 8) | (d[i + 2] as number);
+      freq.set(k, (freq.get(k) ?? 0) + 1);
+    }
+    const face = [...freq].sort((x, y) => y[1] - x[1])[0]![0];
+    const fc = [face >> 16, (face >> 8) & 255, face & 255];
+    const ink: number[] = [];
+    for (let x = 0; x < cv.width; x++) {
+      for (let y = 0; y < cv.height; y++) {
+        const i = (y * cv.width + x) * 4;
+        if (Math.abs((d[i] as number) - fc[0]!) + Math.abs((d[i + 1] as number) - fc[1]!) + Math.abs((d[i + 2] as number) - fc[2]!) > 90) {
+          ink.push(x);
+          break;
+        }
+      }
+    }
+    return { w: cv.width, first: ink[0] ?? -1, last: ink[ink.length - 1] ?? -1 };
+  }, png.toString('base64'));
+  const scale = cols.w / clip.width;
+  return { left: 2 + cols.first / scale, right: 2 + (cols.last + 1) / scale };
+}
+
+test.describe('Großdruck "10": the 1 and the 0 stay apart', () => {
+  // eslint-disable-next-line no-empty-pattern
+  test.beforeEach(async ({}, info) => {
+    test.skip(info.project.name !== 'galaxy-portrait', 'the sizes are set per test');
+  });
+  // fine pixels: a gap of 0.08 em is 6–8 device pixels here
+  test.use({ deviceScaleFactor: 4 });
+  const TEN = c('10c');
+
+  for (const [game, w, h] of [
+    ['klondike', 412, 846],
+    ['klondike', 740, 360],
+    ['spider', 360, 640],
+  ] as const) {
+    test(`${game} ${w}×${h}: a visible gap between "1" and "0", the rank inside its index box, clear of the pip`, async ({ page }) => {
+      await page.setViewportSize({ width: w, height: h });
+      await presetSettings(page, { autoPlay: 'off', largePrint: true });
+      await openGame(page, 1, game);
+      if (game === 'klondike') await load(page, SETUP);
+      else await load(page, SPIDER_LONG, { suits: 4 });
+      await page.evaluate(() => document.fonts.ready);
+      const card =
+        game === 'klondike'
+          ? TEN
+          : // a ten on top of its column (nothing covers the rest of its face: t3 "10s")
+            ((await state(page)).piles.t3!.at(-1) as number);
+      const one = await rankInk(page, card, 1);
+      const zero = await rankInk(page, card, 0);
+      const g = await page.evaluate((id) => {
+        const el = document.querySelector(`.board [data-card="${id}"]`) as HTMLElement;
+        const cd = el.getBoundingClientRect();
+        const rk = el.querySelector('.ix:not(.ix2) .rk') as HTMLElement;
+        const r = rk.getBoundingClientRect();
+        const ip = (el.querySelector('.ix:not(.ix2) .ip') as Element).getBoundingClientRect();
+        return { font: parseFloat(getComputedStyle(rk).fontSize), left: r.left - cd.left, right: r.right - cd.left, pip: ip.left - cd.left, big: !!document.querySelector('.board.bigix') };
+      }, card);
+      expect(g.big).toBe(game === 'spider');
+      // the two digits do not touch: at least 0.08 em of face between them (was 0.06 em)
+      expect(zero.left - one.right).toBeGreaterThanOrEqual(0.08 * g.font);
+      // the rank (box and ink) stays in its index box: right of the card edge, left of the pip
+      expect(g.left).toBeGreaterThan(0);
+      expect(one.left).toBeGreaterThan(0);
+      expect(g.right).toBeLessThanOrEqual(g.pip - 1);
+      expect(zero.right).toBeLessThanOrEqual(g.pip - 1);
+    });
+  }
+
+  test('normal print keeps its tens as they were', async ({ page }) => {
+    await presetSettings(page, { autoPlay: 'off' });
+    await openGame(page);
+    await load(page, SETUP);
+    const st = await page.locator(`.board [data-card="${TEN}"] .ix:not(.ix2) .rk`).evaluate((e) => {
+      const cs = getComputedStyle(e);
+      return { ls: parseFloat(cs.letterSpacing) / parseFloat(cs.fontSize), transform: cs.transform };
+    });
+    expect(st.ls).toBeCloseTo(-0.07, 3);
+    expect(st.transform).toBe('none');
+  });
 });
 
 test.describe('quick games look (TriPeaks, Golf, Pyramide)', () => {

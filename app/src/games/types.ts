@@ -74,6 +74,7 @@ export type SolveResult =
  * Why a tap or drop was refused, when the reason is worth telling (toast):
  * - `capacity`: the run is longer than free cells/columns allow (FreeCell);
  * - `mixedRun`: only a run of one suit moves as a unit (Spider);
+ * - `notRun`: only a descending run in alternating colours moves as a unit (FreeCell, tap or drag);
  * - `dealBlocked`: a row cannot be dealt while a column is empty (Spider, stock tap);
  * - `covered`: the card is still covered by other cards (Pyramide, Golf);
  * - `kingStop`: nothing goes on a King on the waste (classic Golf);
@@ -83,6 +84,7 @@ export type SolveResult =
 export type MoveRefusal =
   | { code: 'capacity'; max: number; toEmpty: boolean }
   | { code: 'mixedRun' }
+  | { code: 'notRun' }
   | { code: 'dealBlocked' }
   | { code: 'covered' }
   | { code: 'kingStop' }

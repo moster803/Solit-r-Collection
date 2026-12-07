@@ -65,6 +65,20 @@ export function tileExtras(st: TileStats, result?: GameShelf['result']): string[
   return out.slice(0, 2);
 }
 
+/**
+ * A result game without a win yet but with a result ("Rekord 810 Punkte", "Bestes Ergebnis 7",
+ * "Beste Runde 21"): that result leads the tile, the win rate takes second place (a big "0 %"
+ * first says nothing about how the player is doing). [text before, number, text after], or null
+ * (normal tile: the win rate leads). The same one extra as `tileExtras`, never a second one.
+ */
+export function tileLead(st: TileStats, result?: GameShelf['result']): readonly [string, string, string] | null {
+  if (!result || st.won > 0 || st.played <= 0) return null;
+  const L = t.launcher;
+  if (st.bestResult != null) return result === 'left' ? L.bestLeftParts(st.bestResult) : L.bestPointsParts(st.bestResult);
+  if (st.bestRound != null) return L.bestRoundParts(st.bestRound);
+  return null;
+}
+
 /** Launcher sections (GameEntry.group, absent = 'classic'), in registry order; empty groups are left out. */
 export function launcherSections(entries: readonly GameEntry[]): { group: 'classic' | 'quick'; entries: GameEntry[] }[] {
   const classic = entries.filter((e) => (e.group ?? 'classic') === 'classic');

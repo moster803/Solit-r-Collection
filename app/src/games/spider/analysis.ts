@@ -27,7 +27,7 @@ import {
   runStart,
   tableauCount,
 } from './rules';
-import { lookahead } from './search';
+import { hintLookahead, lookahead, tidy } from './search';
 
 /* ------------------------------------------------------------------ tap */
 
@@ -99,9 +99,12 @@ export function whyNot(s: GameState, from: PileId, index: number, to: PileId | n
 
 /**
  * Heuristic value of a single move (§9.3; > 0 = worth suggesting): +200 completes a run, +100
- * reveals a face-down card, +60 empties its source column, +40 + run length when the target top
- * has the run's face suit, −60 when the move breaks a natural run at the source. dealRow, moves
- * to an empty column that reveal nothing and any other move: 0.
+ * reveals a face-down card, +60 empties its source column (only once the stock is empty: before
+ * that the column is filled again for the next deal), +40 + run length when the target top has
+ * the run's face suit, −60 when the move breaks a natural run at the source. dealRow, moves to an
+ * empty column that reveal nothing and any other move: 0. Also 0 (§20): a join that empties its
+ * column while the stock has cards, when only a split of a natural run could fill it again
+ * (`fillSplits`), because that split would take the join back.
  *
  * A move scores > 0 only when it strictly increases (finished runs, revealed cards, natural
  * links, empty columns) in that lexicographic order, so following positive hints cannot loop.
@@ -121,22 +124,47 @@ export function hintScore(s: GameState, m: Move, o: SpiderOptions): number {
     const natLen = len + (join ? tp.length - runStart(s, tp, f) : 0);
     if (natLen >= RUN && rankOf(p[p.length - 1] as CardId) === 1) score += 200;
     if (join) score += 40 + len;
-    if (below === undefined) score += 60;
+    // an emptied column counts only once the stock is out: before that it would be filled again
+    // for the next deal (the lookahead finds every plan that needs the empty column)
+    if (below === undefined && !piles(s, STOCK).length) score += 60;
   }
   if (below !== undefined) {
     if (s.faceUp[below] !== 1) score += 100;
     else if (natural(f, below, c)) score -= 60;
+  } else if (score > 0 && score < 200 && piles(s, STOCK).length) {
+    // a column emptied before a deal is filled again; when only a split of a natural run can
+    // fill it, that split takes back what this move gains (and may undo it: ping-pong)
+    const sim = cloneState(s);
+    apply(sim, m, o);
+    if (fillSplits(sim, o)) return 0;
   }
   return score;
 }
 
+/**
+ * True when an empty column blocks the next deal and only a split of a natural run can fill
+ * it (`fillMove`'s last resort): every column with ≥ 2 cards is one natural run.
+ */
+export function fillSplits(s: GameState, o: SpiderOptions): boolean {
+  if (firstEmptyColumn(s) === undefined) return false;
+  const f = faces(o);
+  for (const t of TABLEAU) {
+    const p = piles(s, t);
+    if (p.length >= 2 && runStart(s, p, f) > 0) return false;
+  }
+  return true;
+}
+
 /** Lookahead budget of `hintPlan`. */
 export const HINT_NODES = 3000;
+/** Budget of the tidy search in `hintPlan` (after the lookahead found no progress). */
+export const TIDY_NODES = 3000;
 
 /**
  * The fill move that unblocks a deal: the maximal natural run at the top of a column with ≥ 2
  * cards into the first empty column (a King-headed run +10, then longer runs, then the leftmost
- * source). When the run is the whole column, all but its bottom card go (last resort).
+ * source; −20 when the run rests on a face-up card one rank higher, where it already builds).
+ * When the run is the whole column, all but its bottom card go (last resort).
  */
 export function fillMove(s: GameState, o: SpiderOptions): Move | null {
   const empty = firstEmptyColumn(s);
@@ -148,11 +176,15 @@ export function fillMove(s: GameState, o: SpiderOptions): Move | null {
     const p = piles(s, t);
     if (p.length < 2) continue;
     let i = runStart(s, p, f);
-    let penalty = 0;
     if (i >= p.length) continue;
+    let penalty = 0;
     if (i === 0) {
       i = 1;
       penalty = 100;
+    } else {
+      // the run already builds on a face-up card one rank higher: it is better where it is
+      const parent = p[i - 1] as CardId;
+      if (s.faceUp[parent] === 1 && rankOf(parent) === rankOf(p[i] as CardId) + 1) penalty = 20;
     }
     const score = (rankOf(p[i] as CardId) === 13 ? 10 : 0) + (p.length - i) - penalty;
     if (score > bestScore) {
@@ -165,19 +197,24 @@ export function fillMove(s: GameState, o: SpiderOptions): Move | null {
 
 /**
  * Multi-move hint (§9.4) for when no single move scores > 0: the lookahead plan to the next
- * reveal or finished run; else deal a row; else, while the deal is blocked by empty columns,
- * fill every empty column (one fill per empty column, simulated in order) and deal; else null.
+ * reveal or finished run (`hintLookahead`); else, while the stock has cards, tidy before dealing
+ * (`tidy`, §20: a plan that adds a natural link, e.g. a run joined onto its same-suit parent,
+ * maybe after a swap); else deal a row; else, while the deal is blocked by empty columns, fill
+ * every empty column (one fill per empty column, simulated in order) and deal; else null.
  *
- * Deviation from §9.4 "[fill] when several columns are empty": a lone fill is undone by the next
- * positive single hint (moving the run back empties a column, +60), so hints would loop. The
- * whole plan [fill, …, fill, dealRow] is followed by the session instead.
+ * Deviation from §9.4 "[fill] when several columns are empty": a lone fill could be undone by the
+ * next hint (moving the run back empties a column), so hints would loop. The whole plan
+ * [fill, …, fill, dealRow] is followed by the session instead.
  */
 export function hintPlan(s: GameState, o: SpiderOptions): Move[] | null {
   if (s.won) return null;
-  const r = lookahead(s, o, HINT_NODES);
+  const r = hintLookahead(s, o, HINT_NODES);
   if (r.status === 'found') return r.moves;
-  if (canDeal(s)) return [{ t: 'dealRow' }];
   if (!piles(s, STOCK).length) return null;
+  // tidy before dealing: consolidate suits while that is still possible (no deal hint before)
+  const tr = tidy(s, o, TIDY_NODES);
+  if (tr.status === 'found') return tr.moves;
+  if (canDeal(s)) return [{ t: 'dealRow' }];
   const sim = cloneState(s);
   const out: Move[] = [];
   while (!canDeal(sim)) {

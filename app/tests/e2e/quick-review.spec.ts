@@ -193,6 +193,36 @@ test.describe('Quick games: review fixes', () => {
     expect(hud).toEqual({ timeLbl: true, scoreLbl: true, moves: false, tagCut: false });
   });
 
+  test('D5 HUD at 320 px, Golf round "Loch 1/9 · Ohne Rundlauf": the moves go, then the word "Zeit"; "Rest" keeps its word, nothing is cut', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.addInitScript((key) => {
+      const s = JSON.parse(localStorage.getItem(key) ?? '{"v":1,"global":{},"games":{}}');
+      s.games.golf = { kings: 'queen', round: true };
+      localStorage.setItem(key, JSON.stringify(s));
+    }, PREFIX + 'settings');
+    await openGame(page, 987654, 'golf');
+    await page.evaluate(() => document.fonts.ready);
+    await expect(page.locator('[data-hud=variant]')).toHaveText('Loch 1/9 · Ohne Rundlauf');
+    const hud = await page.evaluate(() => {
+      const el = document.querySelector('.hud') as HTMLElement;
+      const t = el.querySelector('.tag') as HTMLElement;
+      return {
+        rungs: ['tight', 'lean', 'clock', 'bare'].filter((c) => el.classList.contains(c)),
+        words: [...el.querySelectorAll('.lbl')].map((e) => [e.textContent?.trim(), e.getBoundingClientRect().width > 1 && (e.parentElement as Element).getBoundingClientRect().width > 1]),
+        tagCut: t.scrollWidth > t.clientWidth + 0.5,
+      };
+    });
+    expect(hud).toEqual({
+      rungs: ['tight', 'lean', 'clock'],
+      words: [
+        ['Zeit', false],
+        ['Züge', false],
+        ['Rest', true],
+      ],
+      tagCut: false,
+    });
+  });
+
   test('D6 TriPeaks: a tap on the waste does nothing (no shake, no "nope")', async ({ page }) => {
     await openGame(page, 1, 'tripeaks');
     await clearFx(page);

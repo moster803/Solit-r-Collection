@@ -17,7 +17,7 @@
 import { h } from '../dom';
 import { EASE, MOTION, sheetShouldClose } from '../../render/motion';
 import { motionLevel } from '../motion';
-import { refreshToastHost } from './toast';
+import { closeToast, refreshToastHost } from './toast';
 
 export interface DialogAction {
   label: string;
@@ -367,6 +367,9 @@ export class Dialogs {
     if (e.scrim) document.body.append(e.scrim);
     document.body.append(e.el);
     if (e.native) (e.el as HTMLDialogElement).showModal();
+    // a short message belongs to what was on screen before: it never sits on (or in) a new sheet
+    // and never covers its buttons; action toasts (update prompt) move into the sheet instead
+    closeToast();
     refreshToastHost();
     const focus = e.el.querySelector<HTMLElement>('button.pri') ?? e.el.querySelector<HTMLElement>('button');
     focus?.focus({ preventScroll: true });
