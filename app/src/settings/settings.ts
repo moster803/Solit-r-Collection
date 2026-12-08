@@ -32,6 +32,11 @@ export interface GlobalSettings {
    */
   soundAsked: boolean;
   /**
+   * "Kurze Einführung beim ersten Start" (Settings → Steuerung): a game's short introduction opens
+   * on its first start. Additive (default on): an older build drops it.
+   */
+  intros: boolean;
+  /**
    * Phase 1a flag, kept for rollback: always written as `vibration !== 'off'` (an older
    * build that rewrites the settings keeps "Aus" this way).
    */
@@ -73,6 +78,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
   sound: false,
   volume: DEFAULT_VOLUME,
   soundAsked: false,
+  intros: true,
   haptics: true,
   vibration: 'normal',
   showTimer: true,
@@ -112,6 +118,7 @@ export function validateSettings(raw: unknown): Settings | null {
       sound: bool('sound'),
       volume: typeof g.volume === 'number' && Number.isFinite(g.volume) ? Math.min(1, Math.max(0, g.volume)) : d.volume,
       soundAsked: bool('soundAsked'),
+      intros: bool('intros'),
       haptics: bool('haptics'),
       // older settings only had the on/off flag: off stays off
       vibration: pick(g.vibration, VIBRATION_LEVELS, g.haptics === false ? 'off' : d.vibration),

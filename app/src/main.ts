@@ -31,6 +31,9 @@ if (root) {
       clearFx: () => void app.fx.log.splice(0),
       /** DOM vs model consistency problems of the running game (empty = consistent). */
       audit: () => app.game?.debugAudit() ?? [],
+      /** "Erfolge": the achievement store in memory, and the last game-end event evaluated. */
+      achievements: () => JSON.parse(JSON.stringify(app.ctx.achievements)) as unknown,
+      lastEnd: () => app.ctx.lastEnd,
       /** Shows an action toast like the update prompt; resolves true when its button is tapped. */
       actionToast: (): Promise<boolean> =>
         new Promise((resolve) => {

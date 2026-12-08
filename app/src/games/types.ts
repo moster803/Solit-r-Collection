@@ -79,7 +79,9 @@ export type SolveResult =
  * - `covered`: the card is still covered by other cards (Pyramide, Golf);
  * - `kingStop`: nothing goes on a King on the waste (classic Golf);
  * - `noPair`: no free card makes 13 with this one (Pyramide);
- * - `stockEmpty`: a stock tap with an empty stock and no recycle (TriPeaks, Golf).
+ * - `stockEmpty`: a stock tap with an empty stock and no recycle (TriPeaks, Golf);
+ * - `kingOnly`: only a King (with what lies on it) goes to an empty column (Yukon);
+ * - `sameSuit`: the rank fits but the suit does not (Yukon "Russisch": build down in suit).
  */
 export type MoveRefusal =
   | { code: 'capacity'; max: number; toEmpty: boolean }
@@ -89,7 +91,9 @@ export type MoveRefusal =
   | { code: 'covered' }
   | { code: 'kingStop' }
   | { code: 'noPair' }
-  | { code: 'stockEmpty' };
+  | { code: 'stockEmpty' }
+  | { code: 'kingOnly' }
+  | { code: 'sameSuit' };
 
 /**
  * What a tap does (`GameModule.tapAction`): a move, `null` = refuse (shake + `whyNot` toast), or

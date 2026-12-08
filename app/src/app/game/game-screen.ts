@@ -32,6 +32,11 @@ import { t } from '../i18n';
 import { closeToast, hintToast, toast } from '../shell/toast';
 import { hudFitRungs } from './hud-fit';
 import type { App } from '../app';
+import { SHOW_ACHIEVEMENTS, TEST_MODE, urlFlag } from '../context';
+import { lineMaxChain, localDay, type GameEndEvent } from '../../achievements';
+import { achievementStrip } from '../achievements/strip';
+import { loadIntro, markIntroSeen, seenSilently, shouldShowIntro } from '../intro/intro-model';
+import { openIntro } from '../intro/intro-sheet';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Session = GameSession<any>;
@@ -243,6 +248,8 @@ export class GameScreen implements InputHost {
     const ctx = this.app.ctx;
     const loaded = loadSavedGame(ctx.kv, this.game);
     const resumable = loaded && !loaded.session.state.won ? loaded : null;
+    // "Kurze Einführung": decided before dealing (the deal writes a save at once)
+    const hadSave = !!loaded || ctx.kv.has(`game/${this.game.id}`);
     // a deal number the game does not have (`dealRange`): say so and deal a random game instead
     let deal = o.deal ?? null;
     if (deal !== null && !dealInRange(this.game, deal)) {
@@ -250,12 +257,14 @@ export class GameScreen implements InputHost {
       toast(t.toast.noSuchDeal(formatDealNumber(r.min), formatDealNumber(r.max)));
       deal = null;
     }
+    let resumed = false;
     const choice = resumable ? resumeChoice(this.game, { seed: resumable.session.seed, opts: resumable.session.opts, counted: resumable.session.flags.counted }, this.nextOptions()) : 'new';
     if (resumable && !o.fresh && o.deal == null && choice === 'redeal') {
       // not started yet, but the rules changed meanwhile (Settings on the start page): same number, new rules
       this.deal(resumable.session.seed, this.nextOptions(), resumable.session.flags.restarted);
     } else if (resumable && !o.fresh && o.deal == null && choice === 'resume') {
       this.session = resumable.session;
+      resumed = true;
       this.syncFaces();
       this.hole = this.holeFor();
       if (resumable.outcome === 'snapshot') toast(t.toast.restoredWithoutUndo);
@@ -274,8 +283,82 @@ export class GameScreen implements InputHost {
       const opts = this.nextOptions();
       this.deal(deal ?? this.newSeed(opts), opts, false);
     }
+    this.introOnStart(hadSave, resumed);
     this.lastTick = performance.now();
     this.tickTimer = window.setInterval(() => this.tick(), 1000);
+  }
+
+  /**
+   * "Kurze Einführung" (docs/analyse/yukon-erfolge.md §16.3): only for a fresh deal of a game the
+   * player never touched (no stats, no save), with the setting on; never on resume; in TEST_MODE
+   * only with `&intro=1`. It opens once the deal has settled, while no move was made and no dialog
+   * is open, and the game counts as seen from then on. A game with stats or a save is marked seen
+   * silently (existing players never get one).
+   */
+  private introOnStart(hadSave: boolean, resumed: boolean): void {
+    const ctx = this.app.ctx;
+    const id = this.game.id;
+    if (!t.intro.games[id]) return;
+    const seen = loadIntro(ctx.kv).store.seen;
+    const played = totals(ctx.stats, id).played;
+    if (seenSilently({ game: id, seen, played, hasSave: hadSave })) {
+      markIntroSeen(ctx.kv, id);
+      return;
+    }
+    const show = shouldShowIntro({ game: id, enabled: ctx.settings.global.intros, seen, played, hasSave: hadSave, resumed, testMode: TEST_MODE, forced: urlFlag('intro') });
+    if (!show) return;
+    const v = this.ver;
+    void (this.sequence ?? Promise.resolve())
+      .then(() => this.noDialogOpen())
+      .then(() => {
+        if (v !== this.ver || this.disposed || this.session.state.moves !== 0 || this.app.dialogs.anyOpen) return;
+        this.input.cancel();
+        if (openIntro(this.app, this.game, this.session.variantKey(), { first: true })) markIntroSeen(ctx.kv, id);
+      });
+  }
+
+  /** The finished game as an achievements event (stats are recorded first). */
+  private endEvent(outcome: GameEndEvent['outcome']): GameEndEvent {
+    const ss = this.session;
+    const s = ss.state;
+    const at = Date.now();
+    let maxChain = 0;
+    try {
+      maxChain = lineMaxChain(this.game, ss.seed, ss.opts, ss.history.undoEntries(), s);
+    } catch {
+      /* a fact for an achievement only: never break the end of a game */
+    }
+    return {
+      game: this.game.id,
+      variant: ss.variantKey(),
+      outcome,
+      timeMs: s.timeMs,
+      moves: s.moves,
+      restarted: ss.flags.restarted,
+      assisted: ss.flags.assisted,
+      result: this.game.result ? ss.score() : null,
+      maxChain,
+      counters: { ...s.counters },
+      day: localDay(new Date(at)),
+      at,
+    };
+  }
+
+  /** Evaluates the achievements of a finished game; the ids to show in its sheet ([] = none or not shown). */
+  private recordAchievements(outcome: GameEndEvent['outcome']): string[] {
+    let ids: string[] = [];
+    try {
+      ids = this.app.ctx.recordEnd(this.endEvent(outcome));
+    } catch (err) {
+      if (typeof console !== 'undefined') console.warn('achievements', err);
+    }
+    return SHOW_ACHIEVEMENTS ? ids : [];
+  }
+
+  /** The calm unlock row for a win / over sheet (null for none). */
+  private strip(ids: readonly string[], where: 'win' | 'over'): HTMLElement | null {
+    if (!ids.length) return null;
+    return achievementStrip(ids, where, () => void this.app.openAchievements(), this.board.motion === 'normal');
   }
 
   destroy(): void {
@@ -912,6 +995,8 @@ export class GameScreen implements InputHost {
 
   /** Shows a hint move: outlines (+ ghost of the run, normal motion), or the draw/recycle toast. */
   private showHint(m: Move): void {
+    // a hint the player sees is help ("Ohne Netz"); the silent pre-solve never comes here
+    this.session.flags.assisted = true;
     const s = this.session.state;
     const stockId = this.pileOfKind('stock');
     const cards: CardId[] = [];
@@ -1424,6 +1509,7 @@ export class GameScreen implements InputHost {
     const newRecord = !!kind && !restarted && beatsBest(prevBest, winScore ?? 0, lowerIsBetter);
     const round = kind ? this.finishHole(winScore ?? 0) : null;
     ctx.saveStats();
+    const achieved = this.recordAchievements('won');
     clearSavedGame(ctx.kv, this.game.id);
     clearTimeout(this.saveTimer);
     this.saveTimer = 0;
@@ -1467,6 +1553,9 @@ export class GameScreen implements InputHost {
       // a better result than the best of every variant (never the first result, never a restarted deal)
       if (newRecord) lines.push(h('p', { 'data-win': 'record' }, t.win.newBest));
       if (round) lines.push(...this.roundLines(round));
+      // new Erfolge: one calm row above the buttons
+      const strip = this.strip(achieved, 'win');
+      if (strip) lines.push(strip);
       // in a round the primary button deals the next hole; a second "next deal" would only confuse
       const next = numbered && !round ? nextDeal(this.game, this.session.seed, this.nextOptions()) : null;
       this.app.dialogs.open({
@@ -1483,6 +1572,7 @@ export class GameScreen implements InputHost {
           [{ label: t.win.home, onClick: () => this.app.goLauncher() }],
         ],
       });
+      if (strip) feedback('achievement');
     });
   }
 
@@ -1532,6 +1622,7 @@ export class GameScreen implements InputHost {
     const newBest = !!kind && !restarted && beatsBest(prevBest, score, lowerIsBetter);
     const round = kind ? this.finishHole(score) : null;
     ctx.saveStats();
+    const achieved = this.recordAchievements('over');
     clearSavedGame(ctx.kv, g.id);
     clearTimeout(this.saveTimer);
     this.saveTimer = 0;
@@ -1547,12 +1638,12 @@ export class GameScreen implements InputHost {
       if (v !== this.ver || this.disposed || !this.finished) return;
       await this.noDialogOpen();
       if (v !== this.ver || this.disposed || !this.finished) return;
-      this.showOver(score, newBest, round);
+      this.showOver(score, newBest, round, achieved);
     });
   }
 
   /** The sheet "Keine Züge mehr": deal, result, progress, record line, scorecard, actions. */
-  private showOver(score: number, newBest: boolean, round: RoundData | null): void {
+  private showOver(score: number, newBest: boolean, round: RoundData | null, achieved: readonly string[] = []): void {
     const g = this.game;
     const o = this.session.opts;
     const lines: (Node | string)[] = [];
@@ -1567,6 +1658,8 @@ export class GameScreen implements InputHost {
     if (this.session.flags.restarted) lines.push(h('p', { class: 'note' }, t.win.restarted));
     else if (newBest) lines.push(h('p', { 'data-over': 'record' }, t.over.newBest));
     if (round) lines.push(...this.roundLines(round));
+    const strip = this.strip(achieved, 'over');
+    if (strip) lines.push(strip);
     // In a round "Partie neu starten" retries the hole: its result comes off the scorecard again. A
     // complete round is already counted, so its sheet offers no retry ("Neue Runde" starts the next).
     const retry = !round || !roundComplete(round);
@@ -1584,6 +1677,7 @@ export class GameScreen implements InputHost {
         ],
       ],
     });
+    if (strip) feedback('achievement');
   }
 
   /**
@@ -1697,6 +1791,10 @@ export class GameScreen implements InputHost {
         ],
         // numbered deals (game.dealRange): choose one by its number
         ...(this.game.dealRange ? [[{ label: t.menu.chooseDeal, id: 'menu-choose-deal', onClick: () => this.openChooseDeal() }]] : []),
+        // the game's short introduction, any time
+        ...(t.intro.games[this.game.id]
+          ? [[{ label: t.menu.howTo, id: 'menu-howto', keepOpen: true, onClick: () => void openIntro(this.app, this.game, this.session.variantKey(), { first: false, replace: handle }) }]]
+          : []),
         [
           { label: t.menu.settings, id: 'menu-settings', keepOpen: true, onClick: () => this.app.openSettings(this.game.id, handle) },
           { label: t.menu.stats, id: 'menu-stats', keepOpen: true, onClick: () => this.app.openStats(this.game.id, handle) },

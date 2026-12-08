@@ -22,7 +22,11 @@ function scripted(game: AnyGameModule, seed: number, raw: unknown, autoPlay: Aut
   s.undo();
   s.undo();
   s.state.timeMs = 123_000;
-  return JSON.stringify(encodeSession(s, 1_700_000_000_000));
+  const saved = encodeSession(s, 1_700_000_000_000);
+  // Phase 7 added one flag (`assisted`, additive; undo above sets it): everything else is unchanged
+  expect(saved.flags.assisted).toBe(true);
+  const { assisted: _assisted, ...flags } = saved.flags;
+  return JSON.stringify({ ...saved, flags });
 }
 
 const sha = (x: string): string => createHash('sha256').update(x).digest('hex').slice(0, 16);

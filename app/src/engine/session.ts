@@ -27,6 +27,11 @@ export interface SessionFlags {
   restarted: boolean;
   /** Stats already counted this game as played (survives undo back to move 0). */
   counted: boolean;
+  /**
+   * The player took help in this deal: undo (`undo`/`undoMany`) or a hint that was SHOWN (set by
+   * the game screen; the silent pre-solve does not count). Achievements ("Ohne Netz") read it.
+   */
+  assisted: boolean;
 }
 
 /** Safety cap for autoplay chains after a single move. */
@@ -50,7 +55,7 @@ export class GameSession<O extends object> {
     readonly history: History = new History(),
     flags: Partial<SessionFlags> = {},
   ) {
-    this.flags = { restarted: flags.restarted ?? false, counted: flags.counted ?? state.started };
+    this.flags = { restarted: flags.restarted ?? false, counted: flags.counted ?? state.started, assisted: flags.assisted ?? false };
   }
 
   /** New game from a seed. */
@@ -110,7 +115,9 @@ export class GameSession<O extends object> {
 
   undo(): HistoryEntry | null {
     if (this.state.won) return null;
-    return this.history.undo(this.state);
+    const e = this.history.undo(this.state);
+    if (e) this.flags.assisted = true;
+    return e;
   }
 
   /**

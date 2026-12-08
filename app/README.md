@@ -152,6 +152,11 @@ src/games/
 src/persist/    kv.ts (namespaced, corruption-safe), savegame.ts, schema.ts (migrations), migrations/001-legacy-klondike.ts,
                 migrations/002-beta-import.ts (once: the retired /next/ beta's data)
 src/pwa/        takeover.ts (one-time takeover of the legacy app's service worker, DOM-free)
+src/achievements/  "Erfolge" (docs/analyse/yukon-erfolge.md §14–15), DOM-free (in tsconfig.engine.json): catalogue.ts
+                (27 defs, `ACHIEVEMENTS`, `visibleAchievements(games)` – a game's defs show only while it is registered),
+                store.ts (`achievements` in the Kv, v1, field-by-field repair, a newer `v` is left alone = locked),
+                engine.ts (`evaluateEnd`, `retroGrant`, `bootAchievements`, `progressOf`, `achievementCount`,
+                `localDay`), facts.ts (`lineMaxChain` for TriPeaks chains), index.ts
 src/stats/      per game + variant statistics (incl. 'legacy' bucket, results of quick games); round.ts (Golf rounds,
                 `round/<game>` in the Kv, DOM-free)
 src/settings/   typed settings with defaults
@@ -159,7 +164,9 @@ src/app/        shell (DOM): app.ts (routes #/ and #/play/<id>, Back handling), 
                 runs migrations), router.ts, game/game-screen.ts (one running game: HUD, thumb bar, timer,
                 autosave, win/stuck dialogs, solver hints, "Spiel wählen"), game/deal-numbers.ts (numbered deals,
                 HUD tag), shell/ (dialogs, toast, launcher + launcher-model, settings, stats),
-                update-prompt.ts (SW prompt), i18n/de.ts (ALL UI strings)
+                update-prompt.ts (SW prompt), i18n/de.ts (ALL UI strings), achievements/ (badge.ts SVG badges,
+                strip.ts win/over strip, view.ts the "Erfolge" sheet – lazy chunk), intro/ (intro-model.ts the
+                `intro` Kv record and the show/skip decision, intro-sheet.ts "So geht’s: <Spiel>")
 src/render/     layout-engine.ts (pure: spec + size + state → pixels, hit-testing, index-safe overlap),
                 board-view.ts (card elements, WAAPI FLIP animations, z-order, drag loop, flips, landing
                 effects, hint ghost, `audit()`), card-art.ts (DOM-free face markup, pip layouts, court picture geometry, "Gitter" back,
@@ -252,6 +259,10 @@ Optional hooks (all generic, a game without them behaves like Klondike):
 | `ownTap: true` | Quick games (TriPeaks, Golf, Pyramide): the game's `tapAction` decides in BOTH "Antippen" settings (select-then-target does not apply). Flow (`app/game/tap-flow.ts` `ownTapDecision`, unit-tested): a selection → the same card deselects, a `canDrop` target plays the pair, anything else clears it and counts as a fresh tap; empty piles and foundations do nothing; a face-up card that `canPickUp` refuses shakes with its `whyNot` toast ('covered'); a tap on the shown hint's card OR on the top card of its target pile plays the hint; then `tapAction` |
 | `tapAction` → `'select'` | (`TapResult = Move \| null \| 'select'`) mark this card `.selected` and every pile `canDrop` accepts `.target` (Pyramide with two or more partners); the next tap on a target plays `{ t: 'move', from: sel, to }`. `GameSession.tapResult` passes it on; `GameSession.tapAction` (old callers) reads it as null |
 | `whyNot` codes `covered`, `kingStop`, `noPair`, `stockEmpty` | Toasts "Diese Karte ist noch bedeckt – …", "Auf einen König passt hier nichts – …", "Keine freie Karte ergibt mit dieser zusammen 13.", "Der Stapel ist leer.". A refused stock tap with any code other than `dealBlocked` toasts without a shake |
+| `whyNot` codes `kingOnly`, `sameSuit` | (Phase 7, Yukon) "Auf eine leere Spalte passt nur ein König." and "Bei Russisch passt nur dieselbe Farbe, zum Beispiel Herz 7 auf Herz 8." (`MoveRefusal` in games/types.ts, texts in `app/game/refusal.ts` → `t.toast`) |
+| `LayoutSpec.fill.minPx` | A px floor for the card width of a `fill` layout (capped at the grid width), next to `minScale`: the floor is max(grid · `minScale`, `minPx`). Below it the layout packs tight (fans shrink to `minUpStep`) instead of shrinking cards further |
+| `SessionFlags.assisted` | True once the player took help in this deal: a hint shown (`GameScreen.showHint`) or a move undone (`GameSession.undo`). Saved in `flags` (format v1, additive); an old save without it reads as assisted if it was already counted/started (no "Ohne Netz" for an old half-played game). Read by the achievements (`no-help`) |
+| (drag trail) | A dragged run's cards lag a little more the deeper they sit: `stackTrailK(k, j)` in render/motion.ts, capped at `MOTION.stackTrailCap` = 4 cards (Yukon drags long runs) |
 | `isOver(s, o)` | Exact end test after every play / redo (cheap). True → the game is FINISHED: no moves, undo, redo or hints, not `inProgress`, never saved again and its save cleared (the launcher never offers it), the result recorded (`recordFinished`, streak 0), a round gets its hole; after the flights + `MOTION.overDelay` (800 ms, so the card that ended it is seen) the sheet "Keine Züge mehr" (`data-dialog="over"`: deal line, result, "n von N Karten abgeräumt" for points games, "Neuer Rekord!" / "Wiederholung …", scorecard; buttons "Neues Spiel" (round: "Nächstes Loch (n von 9)" / "Neue Runde"), "Partie neu starten" (in a round it retries the hole: `removeLastHole` takes its result off the card first; left out once the round is complete; the menu's "Partie neu starten" after the end, e.g. after "Ansehen", does the same), "Alle Spiele", "Ansehen"). Reset by a new deal and `debugLoadState`. Games without it keep the heuristic `isStuck` sheet. Never "verloren" |
 | `result: 'points' \| 'left'` | What the score means (TriPeaks/Pyramide points, higher is better; Golf cards left, lower is better). Won and finished games record it (`results`, `resultSum`, `bestResult`); the HUD says "Rest" instead of "Punkte" for 'left'; the win sheet puts the result right under the deal line as its hero (`p.result`, "Alles abgeräumt – Ergebnis −3") and never says "Neue Bestzeit!" / fewest moves; "Neuer Rekord!" only when the result beats the best of every variant (`beatsBest` against `totals`, so never on the first result, never for a restarted deal); Golf stores no points `bestScore`; Statistik shows "Bestes Ergebnis", "Ø Ergebnis"; the tile shows exactly one extra: "Rekord 1.240 Punkte" / "Bestes Ergebnis −2", else "Beste Runde", else a streak, never a best time. The HUD's fit ladder hides the move counter (`.hud.lean`) before the words "Zeit" / "Punkte" ("Rest") Mirror it in `GameShelf.result` |
 | `chain(s, o)` | Chain length after a move: passed as `RenderOptions.chain` (pitch of the 'chain' sound, `chainHz(n)` = the n-th foundation note) and shown as the pill "Kette n" (from 2) at `LayoutSpec.chainAt` (`.chain-pill`, pops over `MOTION.chainPop`, fades when the chain resets). Points games also get a "+n" score pop where the card landed (`.score-pop`, normal motion only) |
@@ -427,7 +438,25 @@ Layout and launcher extras:
   (8 or 11 tiles) is two halves, 10 tiles end in two rows of two (`:nth-child(3n + 1):nth-last-child(2 | 4)`), so no
   cell is ever empty whatever the game shows (8 classic, 9 with a points best, 10 result games, 12 with rounds).
 - Test hook: open the app with `?test=1` to get `window.__solitaire` (state, load, idle, layout, `fx()` = AudioContexts
-  created, context state and the last sound/vibration events with what they did).
+  created, context state and the last sound/vibration events with what they did; `achievements()` = the achievement
+  store, `lastEnd()` = the last game-end event evaluated). Under `?test=1` achievements are recorded silently (no strip,
+  no chime, no summary card) unless `&ach=1`, and no first-start intro opens unless `&intro=1`; the launcher's
+  "Erfolge" row is always there (`tests/e2e/achievements.spec.ts`, `intro.spec.ts`).
+- Erfolge (`src/achievements/`, `app/achievements/`): `AppContext` loads the store after the stats and runs
+  `bootAchievements`: defs that the stats already prove are granted silently (time 0, "Aus früheren Spielen");
+  only when the store is new are they `pending`, which gives existing players ONE calm launcher card "Neu: Erfolge"
+  (`data-ask="achievements"`, after the sound question; "Ansehen" or "Schließen" clears it for good). A brand-new
+  player never sees it. Every win/over calls `ctx.recordEnd(event)` (`GameEndEvent`: game, variant, outcome, assisted,
+  restarted, timeMs, result, passes, maxChain …); new unlocks show as a strip above the sheet's buttons (≤ 3 badges,
+  "Neuer Erfolg: …" / "n neue Erfolge", "Ansehen" opens the view over the sheet) with one soft chime ('achievement',
+  player context only). The view (Statistik → "Erfolge", launcher row) is a lazy chunk: count + meter, "Allgemein",
+  then the registered games; locked items show their progress. A store with a newer version (`v` > 1) or a read-only
+  Kv is never written (`achievementsLocked`); a corrupt one is quarantined and rebuilt silently. Badges are original
+  inline SVG (`badge.ts`: ring, glyph, mark pill), locked ones dashed and faded, forced-colors safe.
+- Kurze Einführung (`app/intro/`): on a game's first start, after the deal, the sheet "So geht’s: <Spiel>" (goal,
+  3–4 bullets, the variant note, "Los geht’s") opens once; never with stats or a save for that game (those mark it
+  seen silently), never on resume, never over another sheet. Menü → "So geht’s" shows it any time. Setting
+  "Kurze Einführung beim ersten Start" (Steuerung, `GlobalSettings.intros`, default on). Seen games live in `intro` in the Kv.
 - Sound and vibration (design.md §3): the board reports events through `feedback()` for EVERY motion level, when the
   card visibly arrives, once per event kind and render (a settle plays the due landing sounds of cards it snaps home).
   Policy lives in `src/fx/spec.ts` (unit-tested): no vibration during deal, auto-complete/autoplay and undo; undo only

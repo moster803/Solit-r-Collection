@@ -239,37 +239,57 @@ export class App {
     if (!game) return;
     const variant = this.game && this.game.game.id === gameId ? this.game.session.variantKey() : game.variantKey(game.normalizeOptions(this.ctx.gameOptions(gameId)));
     let handle: DialogHandle | undefined;
-    // with more than one game: a switch between the games' statistics on top
-    const games =
-      GAMES.length > 1
-        ? [
-            h(
-              'div',
-              { class: 'seg', role: 'group', 'aria-label': t.stats.game, 'data-setting': 'stats-game' },
-              ...GAMES.map((g) =>
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    'data-value': g.id,
-                    'aria-pressed': String(g.id === gameId),
-                    onclick: () => {
-                      if (g.id !== gameId) void this.openStats(g.id, handle);
-                    },
-                  },
-                  g.title,
-                ),
-              ),
-            ),
-          ]
-        : [];
+    // with more than one game: a switch between the games' statistics on top; Klassiker and
+    // Schnelle Spiele on their own rows (a break element between the groups)
+    const switchButtons: HTMLElement[] = [];
+    GAMES.forEach((g, i) => {
+      const prev = GAMES[i - 1];
+      if (prev && (prev.group ?? 'classic') !== (g.group ?? 'classic')) switchButtons.push(h('span', { class: 'seg-break', 'aria-hidden': 'true' }));
+      switchButtons.push(
+        h(
+          'button',
+          {
+            type: 'button',
+            'data-value': g.id,
+            'aria-pressed': String(g.id === gameId),
+            onclick: () => {
+              if (g.id !== gameId) void this.openStats(g.id, handle);
+            },
+          },
+          g.title,
+        ),
+      );
+    });
+    const games = GAMES.length > 1 ? [h('div', { class: 'seg', role: 'group', 'aria-label': t.stats.game, 'data-setting': 'stats-game' }, ...switchButtons)] : [];
     const opts = {
       name: 'stats',
       title: `${t.stats.title} · ${game.meta.title}`,
       body: [...games, ...buildStatsBody(this.ctx.stats, game, variant)],
-      actions: [[{ label: t.stats.close, primary: true, id: 'stats-close' }]],
+      actions: [
+        [
+          // the achievements view takes the sheet's place (Back returns to the game / start page)
+          { label: t.stats.achievements, id: 'stats-achievements', keepOpen: true, onClick: () => void this.openAchievements(handle) },
+          { label: t.stats.close, primary: true, id: 'stats-close' },
+        ],
+      ],
     };
     handle = replace && !replace.closed ? this.dialogs.replace(replace, opts) : this.dialogs.open(opts);
+  }
+
+  /**
+   * "Erfolge" (lazy chunk, precached): replaces `replace` (the Statistik sheet) or opens on top of
+   * what is open (the win sheet's "Ansehen": closing returns to it).
+   */
+  async openAchievements(replace?: DialogHandle): Promise<DialogHandle> {
+    const { buildAchievementsBody } = await import('./achievements/view');
+    const opts = {
+      name: 'achievements',
+      title: t.achievements.title,
+      className: 'ach-panel',
+      body: buildAchievementsBody({ store: this.ctx.achievements, stats: this.ctx.stats, games: GAMES.map((g) => ({ id: g.id, group: g.group ?? 'classic', title: g.title })) }),
+      actions: [[{ label: t.achievements.close, primary: true, id: 'achievements-close' }]],
+    };
+    return replace && !replace.closed ? this.dialogs.replace(replace, opts) : this.dialogs.open(opts);
   }
 
   /* ------------------------------------------------------------ update support */

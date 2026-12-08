@@ -24,5 +24,9 @@ export function refusalText(why: MoveRefusal): string {
       return t.toast.noPair;
     case 'stockEmpty':
       return t.toast.stockEmpty;
+    case 'kingOnly':
+      return t.toast.kingOnly;
+    case 'sameSuit':
+      return t.toast.sameSuit;
   }
 }

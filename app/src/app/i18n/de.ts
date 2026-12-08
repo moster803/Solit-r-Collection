@@ -21,6 +21,14 @@ const fmtInt = (n: number): string => n.toLocaleString('de-DE');
 /** A result that may be negative (Golf): a real minus sign (U+2212), never "-0". */
 const fmtSigned = (n: number): string => (n < 0 ? `\u2212${fmtInt(-n)}` : fmtInt(Math.abs(n)));
 
+/** One game's "So geht’s" text (t.intro.games[id]). */
+export interface IntroText {
+  goal: string;
+  bullets: readonly string[];
+  /** Extra paragraph per variant key (Yukon 'russian'). */
+  variants?: Readonly<Record<string, string>>;
+}
+
 /** Best results on a game tile, as [text before, number, text after] ("Rekord ", "810", " Punkte"). */
 type Parts = readonly [string, string, string];
 const bestPointsParts = (n: number): Parts => ['Rekord ', fmtInt(n), ' Punkte'];
@@ -144,6 +152,8 @@ export const de = {
     stats: 'Statistik',
     home: 'Alle Spiele',
     fullscreen: 'Vollbild',
+    /** The game's short introduction (intro-sheet.ts), any time. U+2019 apostrophe. */
+    howTo: 'So geht’s',
     close: 'Schließen',
     offline: 'Läuft komplett offline. Keine Werbung, kein Konto, keine Daten verlassen das Gerät. Der Spielstand wird automatisch gespeichert.',
     fullscreenUnsupported: 'Vollbild wird hier nicht unterstützt.',
@@ -282,6 +292,10 @@ export const de = {
     noPair: 'Keine freie Karte ergibt mit dieser zusammen 13.',
     /** TriPeaks, Golf: a stock tap with an empty stock. */
     stockEmpty: 'Der Stapel ist leer.',
+    /** Yukon: only a King (with what lies on it) goes to an empty column. */
+    kingOnly: 'Auf eine leere Spalte passt nur ein König.',
+    /** Yukon "Russisch": the rank fits, the suit does not. */
+    sameSuit: 'Bei Russisch passt nur dieselbe Farbe, zum Beispiel Herz 7 auf Herz 8.',
     noSuchDeal: (min: string, max: string): string => `Diese Spielnummer gibt es nicht (${min} bis ${max}). Hier ist ein zufälliges Spiel.`,
     nextGame: 'Gilt ab dem nächsten Spiel.',
     newerData:
@@ -302,6 +316,9 @@ export const de = {
     /** Appended to autoPlayNote when the quick games are installed. */
     autoPlayQuickNote: 'TriPeaks, Golf und Pyramide legen nichts automatisch ab.',
     autoComplete: '„Automatisch ablegen“ anbieten, wenn sicher gewonnen',
+    /** GlobalSettings.intros (Kurze Einführung). */
+    intros: 'Kurze Einführung beim ersten Start',
+    introsNote: 'Erklärt Ziel und Regeln, wenn du ein Spiel zum ersten Mal öffnest. Im Spiel jederzeit über Menü → „So geht’s“.',
     leftHanded: 'Linkshänder-Modus (Spielfeld gespiegelt)',
     sound: 'Töne',
     // Web Audio on Android plays on the media stream: the ringer's silent mode does not mute it
@@ -338,6 +355,138 @@ export const de = {
     suitColorNote: '4 Farben: Karo blau, Kreuz grün. Turnierbild (wie beim Skat-Turnier): Pik grün, Karo gelb-braun.',
     aboutButton: 'Über & Lizenzen',
     aboutText: 'Solitär ohne Werbung und ohne Konto. Alle Daten bleiben auf deinem Gerät.',
+  },
+
+  /**
+   * "Kurze Einführung" (src/app/intro): goal and a few bullets per game id; `variants[key]` is an
+   * extra paragraph for that variant key. U+2019 apostrophes, German quotes „…“.
+   */
+  intro: {
+    title: (game: string): string => `So geht’s: ${game}`,
+    goal: 'Ziel:',
+    ok: 'Los geht’s',
+    later: 'Diese Hilfe findest du jederzeit im Menü unter „So geht’s“.',
+    games: {
+      klondike: {
+        goal: 'Lege alle Karten nach Farben geordnet von Ass bis König auf die vier Ablagen.',
+        bullets: [
+          'In den Spalten legst du absteigend und abwechselnd rot und schwarz an, zum Beispiel eine rote 9 auf eine schwarze 10.',
+          'Auf eine leere Spalte passt nur ein König.',
+          'Tippe auf den Stapel für neue Karten. Ist er leer, tippe noch einmal, um ihn umzudrehen.',
+          'Antippen legt eine Karte an die beste Stelle. Ziehen geht auch.',
+        ],
+      },
+      freecell: {
+        goal: 'Lege alle Karten nach Farben geordnet von Ass bis König auf die vier Ablagen.',
+        bullets: [
+          'Alle Karten liegen offen. Fast jede Partie ist lösbar.',
+          'In den Spalten legst du absteigend und abwechselnd rot und schwarz an.',
+          'Jede freie Zelle oben nimmt eine Karte auf. Auf eine leere Spalte passt jede Karte.',
+          'Mehrere Karten auf einmal ziehst du nur, wenn genug Zellen oder Spalten frei sind.',
+        ],
+      },
+      spider: {
+        goal: 'Bilde in den Spalten Folgen vom König bis zum Ass in einer Farbe. Fertige Folgen räumen sich selbst ab.',
+        bullets: [
+          'Du legst absteigend an, egal in welcher Farbe. Zusammen ziehen lassen sich nur Karten einer Farbe.',
+          'Auf eine leere Spalte passt jede Karte.',
+          'Tippe auf den Stapel, um auf jede Spalte eine Karte auszuteilen. Dafür darf keine Spalte leer sein.',
+        ],
+      },
+      yukon: {
+        goal: 'Lege alle Karten nach Farben geordnet von Ass bis König auf die vier Ablagen.',
+        bullets: [
+          'Du darfst jede offene Karte bewegen, auch mitten aus einer Spalte. Alles, was auf ihr liegt, zieht mit – egal in welcher Reihenfolge.',
+          'Sie muss auf eine Karte passen, die einen Wert höher ist und die andere Farbe hat, zum Beispiel eine rote 9 auf eine schwarze 10.',
+          'Auf eine leere Spalte passt nur ein König, mit allem, was auf ihm liegt.',
+          'Einen Stapel gibt es nicht. Verdeckte Karten drehen sich um, sobald sie frei liegen.',
+        ],
+        variants: {
+          russian: 'Spielart Russisch: Eine Karte passt nur auf die nächsthöhere Karte derselben Farbe, zum Beispiel Herz 9 auf Herz 10.',
+        },
+      },
+      tripeaks: {
+        goal: 'Räume alle Karten der drei Gipfel ab.',
+        bullets: [
+          'Tippe eine freie Karte an, die einen Wert höher oder niedriger ist als die offene Karte unten. Sie wird zur neuen offenen Karte.',
+          'Ass und König schließen aneinander an (änderbar in den Spielregeln).',
+          'Geht nichts mehr, tippe auf den Stapel. Lange Ketten ohne neue Stapelkarte bringen mehr Punkte.',
+        ],
+      },
+      golf: {
+        goal: 'Räume alle sieben Spalten ab.',
+        bullets: [
+          'Tippe die unterste Karte einer Spalte an, wenn sie einen Wert höher oder niedriger ist als die offene Karte unten.',
+          'Ass und König schließen aneinander an (änderbar in den Spielregeln).',
+          'Geht nichts mehr, tippe auf den Stapel.',
+          'Je weniger Karten am Ende übrig sind, desto besser. Was im Stapel übrig bleibt, zählt als Minus.',
+        ],
+      },
+      pyramid: {
+        goal: 'Räume die Pyramide ab.',
+        bullets: [
+          'Zwei freie Karten, die zusammen 13 ergeben, verschwinden. Bube zählt 11, Dame 12. Ein König geht allein.',
+          'Frei ist eine Karte, auf der keine andere mehr liegt. Auch die offene Karte neben dem Stapel ist frei.',
+          'Tippe auf den Stapel für eine neue Karte. Wie oft du ihn umdrehen darfst, stellst du in den Spielregeln ein.',
+        ],
+      },
+    } as Readonly<Record<string, IntroText>>,
+  },
+
+  /** "Erfolge" (src/achievements, src/app/achievements): texts per id (catalogue.ts). */
+  achievements: {
+    title: 'Erfolge',
+    count: (a: number, n: number): string => `${a} von ${n} erreicht`,
+    general: 'Allgemein',
+    unlockedOn: (date: string): string => `Erreicht am ${date}`,
+    earlier: 'Aus früheren Spielen',
+    locked: 'Noch offen',
+    progress: (have: number, need: number): string => `${have} von ${need}`,
+    dayRun: (n: number): string => (n === 1 ? 'Gerade 1 Tag in Folge' : `Gerade ${n} Tage in Folge`),
+    bestChain: (n: number): string => `Längste Kette bisher: ${n}`,
+    bestTime: (time: string): string => `Bestzeit bisher: ${time}`,
+    note: 'Erfolge sind nur für dich. Sie laufen nicht ab, du kannst sie in Ruhe sammeln.',
+    close: 'Schließen',
+    stripOne: (title: string): string => `Neuer Erfolg: ${title}`,
+    stripMany: (n: number): string => `${n} neue Erfolge`,
+    stripShow: 'Ansehen',
+    launcherLabel: 'Erfolge',
+    launcherCount: (a: number, n: number): string => `${a} von ${n}`,
+    launcherAria: (a: number, n: number): string => `Erfolge: ${a} von ${n} erreicht`,
+    summaryTitle: 'Neu: Erfolge',
+    summaryText: (a: number, n: number): string => `Mit deinen bisherigen Spielen hast du schon ${a} von ${n} Erfolgen erreicht.`,
+    summaryShow: 'Ansehen',
+    summaryClose: 'Schließen',
+    itemAria: (title: string, status: string): string => `${title}. ${status}`,
+    items: {
+      'first-win': { title: 'Erster Sieg', desc: 'Gewinne ein Spiel.' },
+      'wins-25': { title: 'Eingespielt', desc: 'Gewinne insgesamt 25 Spiele.' },
+      'wins-100': { title: 'Hundert Siege', desc: 'Gewinne insgesamt 100 Spiele.' },
+      'all-games': { title: 'Rundreise', desc: 'Gewinne jedes Spiel der Sammlung mindestens einmal.' },
+      'no-help': { title: 'Ohne Netz', desc: 'Gewinne einen Klassiker ohne Rückgängig und ohne Tipp.' },
+      'days-3': { title: 'Dranbleiben', desc: 'Gewinne an 3 Tagen hintereinander.' },
+      'days-7': { title: 'Eine ganze Woche', desc: 'Gewinne an 7 Tagen hintereinander.' },
+      'days-10': { title: 'Stammgast', desc: 'Gewinne an 10 verschiedenen Tagen.' },
+      'klondike-win': { title: 'Goldrausch', desc: 'Gewinne Klondike.' },
+      'klondike-draw3': { title: 'Drei auf einmal', desc: 'Gewinne Klondike mit 3 Karten vom Stapel.' },
+      'klondike-fast': { title: 'Flinke Finger', desc: 'Gewinne Klondike in weniger als 3 Minuten.' },
+      'freecell-win': { title: 'Freie Bahn', desc: 'Gewinne FreeCell.' },
+      'freecell-10': { title: 'Zellenkunde', desc: 'Gewinne 10 Partien FreeCell.' },
+      'freecell-2cells': { title: 'Mit wenig Platz', desc: 'Gewinne FreeCell mit nur 2 freien Zellen.' },
+      'spider-win': { title: 'Erstes Netz', desc: 'Gewinne Spider.' },
+      'spider-2': { title: 'Zweifarbig', desc: 'Gewinne Spider mit 2 Farben.' },
+      'spider-4': { title: 'Vierfarbig', desc: 'Gewinne Spider mit 4 Farben.' },
+      'yukon-win': { title: 'Am Yukon', desc: 'Gewinne Yukon.' },
+      'yukon-10': { title: 'Goldgräber', desc: 'Gewinne 10 Partien Yukon.' },
+      'yukon-russian': { title: 'Russische Schule', desc: 'Gewinne Yukon in der Spielart Russisch.' },
+      'tripeaks-win': { title: 'Gipfelstürmer', desc: 'Räume in TriPeaks alle drei Gipfel ab.' },
+      'tripeaks-chain': { title: 'Lange Kette', desc: 'Spiele in TriPeaks eine Kette aus 10 Karten.' },
+      'golf-win': { title: 'Eingelocht', desc: 'Räume in Golf alle sieben Spalten ab.' },
+      'golf-under': { title: 'Unter Par', desc: 'Gewinne Golf mit mindestens 3 Karten im Stapel.' },
+      'golf-round': { title: 'Neun Löcher', desc: 'Spiele eine Runde Golf über 9 Löcher zu Ende.' },
+      'pyramid-win': { title: 'Ganz oben', desc: 'Räume die Pyramide ab.' },
+      'pyramid-pass1': { title: 'Im ersten Anlauf', desc: 'Räume die Pyramide ab, ohne den Stapel umzudrehen.' },
+    } as Readonly<Record<string, { title: string; desc: string }>>,
   },
 
   /** Theme names (src/app/theme.ts): the theme and its dark / light variant. */
@@ -389,6 +538,8 @@ export const de = {
     bestRound: 'Beste Runde',
     none: '–',
     close: 'Schließen',
+    /** Second action of the Statistik sheet: the achievements view. */
+    achievements: 'Erfolge',
   },
   /**
    * Static pages outside the app bundle (they cannot import this file, so
