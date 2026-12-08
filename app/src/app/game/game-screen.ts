@@ -313,7 +313,7 @@ export class GameScreen implements InputHost {
       .then(() => {
         if (v !== this.ver || this.disposed || this.session.state.moves !== 0 || this.app.dialogs.anyOpen) return;
         this.input.cancel();
-        if (openIntro(this.app, this.game, this.session.variantKey(), { first: true })) markIntroSeen(ctx.kv, id);
+        if (openIntro(this.app, this.game, { first: true })) markIntroSeen(ctx.kv, id);
       });
   }
 
@@ -358,7 +358,7 @@ export class GameScreen implements InputHost {
   /** The calm unlock row for a win / over sheet (null for none). */
   private strip(ids: readonly string[], where: 'win' | 'over'): HTMLElement | null {
     if (!ids.length) return null;
-    return achievementStrip(ids, where, () => void this.app.openAchievements(), this.board.motion === 'normal');
+    return achievementStrip(ids, where, (fresh) => void this.app.openAchievements(undefined, fresh), this.board.motion === 'normal');
   }
 
   destroy(): void {
@@ -1374,11 +1374,11 @@ export class GameScreen implements InputHost {
   }
 
   /** "Neues Spiel" (a random deal, or deal `seed`): asks first while a game is in progress. */
-  requestNewGame(seed?: number): void {
+  requestNewGame(seed?: number, restarted = false): void {
     this.input.cancel();
     this.finishAnimations();
     if (!this.inProgress) {
-      this.newGame(seed);
+      this.newGame(seed, undefined, restarted);
       return;
     }
     this.app.dialogs.open({
@@ -1387,7 +1387,7 @@ export class GameScreen implements InputHost {
       body: [h('p', {}, t.confirm.newText)],
       role: 'alertdialog',
       kind: 'center',
-      actions: [[{ label: t.confirm.keepPlaying }, { label: t.confirm.newYes, primary: true, id: 'confirm-yes', onClick: () => this.newGame(seed) }]],
+      actions: [[{ label: t.confirm.keepPlaying }, { label: t.confirm.newYes, primary: true, id: 'confirm-yes', onClick: () => this.newGame(seed, undefined, restarted) }]],
     });
   }
 
@@ -1793,7 +1793,7 @@ export class GameScreen implements InputHost {
         ...(this.game.dealRange ? [[{ label: t.menu.chooseDeal, id: 'menu-choose-deal', onClick: () => this.openChooseDeal() }]] : []),
         // the game's short introduction, any time
         ...(t.intro.games[this.game.id]
-          ? [[{ label: t.menu.howTo, id: 'menu-howto', keepOpen: true, onClick: () => void openIntro(this.app, this.game, this.session.variantKey(), { first: false, replace: handle }) }]]
+          ? [[{ label: t.menu.howTo, id: 'menu-howto', keepOpen: true, onClick: () => void openIntro(this.app, this.game, { first: false, replace: handle }) }]]
           : []),
         [
           { label: t.menu.settings, id: 'menu-settings', keepOpen: true, onClick: () => this.app.openSettings(this.game.id, handle) },
@@ -1844,8 +1844,10 @@ export class GameScreen implements InputHost {
         field.focus();
         return;
       }
+      // the number of the deal just played (counted) is a restart: its cards are known, no record
+      const again = n === this.session.seed && (this.session.flags.counted || this.session.flags.restarted);
       void d.close(handle).then(() => {
-        if (!this.disposed) this.requestNewGame(n);
+        if (!this.disposed) this.requestNewGame(n, again);
       });
     };
     field.addEventListener('input', () => setError(''));
@@ -2055,7 +2057,8 @@ export class GameScreen implements InputHost {
     this.clearSelection();
     this.finished = false;
     this.chainPill.clearPops();
-    this.session = new GameSession(this.game, o, this.session.seed, s, undefined, { counted: s.started });
+    // the deal keeps its restart mark (a restarted deal is never a record, whatever is loaded into it)
+    this.session = new GameSession(this.game, o, this.session.seed, s, undefined, { counted: s.started, restarted: this.session.flags.restarted });
     this.syncFaces();
     this.hole = this.holeFor();
     this.ver++;

@@ -163,8 +163,8 @@ export function decodeSession<O extends object>(game: GameModule<O>, raw: unknow
   const flagsRaw = isObj(raw.flags) ? raw.flags : {};
   const flags: Partial<SessionFlags> = { restarted: flagsRaw.restarted === true };
   if (typeof flagsRaw.counted === 'boolean') flags.counted = flagsRaw.counted;
-  // `assisted` (undo or a shown hint) is newer than the format: a save without it that had
-  // started counts as assisted (an older build may have used undo); see withAssisted below.
+  // `assisted` (undo or a shown hint) is newer than the format: a save without it (or with a damaged
+  // value) that had started counts as assisted (an older build may have used undo); see withAssisted.
   const assistedRaw = flagsRaw.assisted;
 
   const snapshot = valid(raw.snapshot);
@@ -183,10 +183,11 @@ export function decodeSession<O extends object>(game: GameModule<O>, raw: unknow
   const meta = (from: GameState | null): Pick<GameState, 'timeMs' | 'started'> => (from ? { timeMs: from.timeMs, started: from.started } : { timeMs: 0, started: true });
 
   // `won` always follows the board: a stored flag on a board that is not won would freeze it
-  // assisted = raw.assisted === true || (raw.assisted === undefined && counted)
+  // assisted = raw.assisted === true || (raw.assisted !== false && counted): a missing (older build)
+  // or damaged value never reads as "no help" for a game that had started
   const withAssisted = (s: GameState): Partial<SessionFlags> => ({
     ...flags,
-    assisted: assistedRaw === true || (assistedRaw === undefined && (flags.counted ?? s.started)),
+    assisted: assistedRaw === true || (assistedRaw !== false && (flags.counted ?? s.started)),
   });
   if (replayed && (!snapshot || statesEqual(replayed.state, snapshot))) {
     Object.assign(replayed.state, meta(snapshot));

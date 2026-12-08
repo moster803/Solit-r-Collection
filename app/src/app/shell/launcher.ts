@@ -5,14 +5,14 @@
  *               game, variant, time, moves, foundation progress; one tap continues
  *   ask         once: "Töne einschalten?" (design.md §3, sound is off by default); or once, for
  *               existing players, "Neu: Erfolge" (what earlier games already reached); never both
- *               on one visit (the sound question comes first, the card waits)
+ *               at a time (the sound question comes first, the card waits for the next start page)
  *   Spiele      one tile per registry entry: real card art, description, win rate of the
  *               finished games, games played, best time, streak (result games: best result,
  *               best round). Two sections by `GameEntry.group` once there are quick games:
  *               "Klassiker" and "Schnelle Spiele". One clear action per state:
  *               nothing running → "Spielen"; running (shown in the hero) → only "Neues Spiel",
  *               a tap on the tile continues; running but not in the hero → "Weiterspielen" + "Neues Spiel"
- *   Erfolge     one slim row "Erfolge · 9 von 24" (the achievements view, lazy chunk)
+ *   Erfolge     one slim row "Erfolge · 2 von 22" (the achievements view, lazy chunk)
  *   footer      offline note, beta note, version
  *
  * Built synchronously from data that is already in memory or one localStorage read per game
@@ -29,7 +29,7 @@ import { ICONS, h, svg } from '../dom';
 import { t } from '../i18n';
 import { APP_VERSION, BUILD_ID, IS_BETA, SHOW_ACHIEVEMENTS, gameRefs } from '../context';
 import { achievementCount } from '../../achievements';
-import { boardFits, heroProgress, isResumable, launcherSections, pickContinue, showAchievementsCard, tileExtras, tileLead, tileStats, type ContinueInfo } from './launcher-model';
+import { boardFits, heroProgress, isResumable, launcherSections, pickContinue, tileExtras, tileLead, tileStats, type ContinueInfo } from './launcher-model';
 import { toast } from './toast';
 import type { App } from '../app';
 
@@ -297,7 +297,7 @@ function soundAsk(app: App): HTMLElement | null {
   return card;
 }
 
-/** "Erfolge · 9 von 24": one slim row under the games (fixed height; reads the store in memory). */
+/** "Erfolge · 2 von 22": one slim row under the games (fixed height; reads the store in memory). */
 function achievementsRow(app: App): HTMLElement {
   const A = t.achievements;
   const { have, total } = achievementCount(app.ctx.achievements, gameRefs());
@@ -312,15 +312,16 @@ function achievementsRow(app: App): HTMLElement {
 }
 
 /**
- * Once, for existing players: "Neu: Erfolge – Mit deinen bisherigen Spielen hast du schon 9 von 24
- * Erfolgen erreicht." [Ansehen] [Schließen]; either button clears it for good.
+ * Once, for existing players: "Neu: Erfolge – Mit deinen bisherigen Spielen hast du schon 2 von 22
+ * Erfolgen erreicht." [Ansehen] [Schließen]. On at most two app starts until answered
+ * (AppContext.takeAchievementsSummary); within one it stays until answered or a game is opened.
  */
 function achievementsAsk(app: App): HTMLElement | null {
   const A = t.achievements;
   const ctx = app.ctx;
   const { have, total } = achievementCount(ctx.achievements, gameRefs());
   const answer = (show: boolean): void => {
-    ctx.clearAchievementsPending();
+    ctx.answerAchievementsSummary();
     const hadFocus = card.contains(document.activeElement);
     card.remove();
     if (show) void app.openAchievements();
@@ -365,7 +366,7 @@ export function renderLauncher(app: App): HTMLElement {
   });
   // one question at a time: the sound question first, the achievements card waits for a later visit
   const sound = soundAsk(app);
-  const ask = sound ?? (showAchievementsCard(app.ctx.achievements.pending, SHOW_ACHIEVEMENTS, app.ctx.achievementsLocked) ? achievementsAsk(app) : null);
+  const ask = sound ?? (SHOW_ACHIEVEMENTS && app.ctx.takeAchievementsSummary() ? achievementsAsk(app) : null);
   const inner = h(
     'div',
     { class: 'inner' + (cont ? ' has-hero' : '') },

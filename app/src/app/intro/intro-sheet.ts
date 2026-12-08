@@ -1,6 +1,6 @@
 /**
- * "So geht’s: <Spiel>" (docs/analyse/yukon-erfolge.md §16.2): the goal, 3–4 bullets and a variant
- * note, as a bottom sheet. Opens by itself on a game's first start (GameScreen) and any time from
+ * "So geht’s: <Spiel>" (docs/analyse/yukon-erfolge.md §16.2): the goal and 3–4 bullets, as a
+ * bottom sheet. Opens by itself on a game's first start (GameScreen) and any time from
  * the menu.
  */
 
@@ -18,8 +18,8 @@ export interface IntroSheetOptions {
   onClose?: () => void;
 }
 
-/** The sheet's body for a game id and variant key (null: no text for this game). */
-export function introBody(gameId: string, variant: string, first: boolean): HTMLElement[] | null {
+/** The sheet's body for a game id (null: no text for this game). */
+export function introBody(gameId: string, first: boolean): HTMLElement[] | null {
   const I = t.intro;
   const text = I.games[gameId];
   if (!text) return null;
@@ -27,14 +27,12 @@ export function introBody(gameId: string, variant: string, first: boolean): HTML
     h('p', { class: 'goal', 'data-intro': 'goal' }, h('b', {}, I.goal), ' ', text.goal),
     h('ul', { class: 'intro-list', 'data-intro': 'bullets' }, ...text.bullets.map((b) => h('li', {}, b))),
   ];
-  const note = text.variants?.[variant];
-  if (note) body.push(h('p', { class: 'variant-note', 'data-intro': 'variant' }, note));
   if (first) body.push(h('p', { class: 'note', 'data-intro': 'later' }, I.later));
   return body;
 }
 
-export function openIntro(app: App, game: AnyGameModule, variant: string, o: IntroSheetOptions): DialogHandle | null {
-  const body = introBody(game.id, variant, o.first);
+export function openIntro(app: App, game: AnyGameModule, o: IntroSheetOptions): DialogHandle | null {
+  const body = introBody(game.id, o.first);
   if (!body) return null;
   const opts: DialogOptions = {
     name: 'intro',

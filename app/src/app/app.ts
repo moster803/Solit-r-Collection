@@ -17,7 +17,7 @@ import { GameScreen, type StartOptions } from './game/game-screen';
 import { parseRoute, routeHash, sameRoute, type Route } from './router';
 import { Dialogs, type DialogHandle } from './shell/dialogs';
 import { renderLauncher } from './shell/launcher';
-import { noticeToast } from './shell/toast';
+import { noticeToast, toast } from './shell/toast';
 import { buildSettingsBody } from './shell/settings-view';
 import { buildStatsBody } from './shell/stats-view';
 import { applyAppearance } from './theme';
@@ -92,6 +92,8 @@ export class App {
       }
       if (token !== this.showToken) return;
       this.teardown();
+      // the start page's one-time summary card ends with it
+      this.ctx.endAchievementsSummary();
       const screen = new GameScreen(this, game);
       this.game = screen;
       this.mount(screen.root);
@@ -239,28 +241,30 @@ export class App {
     if (!game) return;
     const variant = this.game && this.game.game.id === gameId ? this.game.session.variantKey() : game.variantKey(game.normalizeOptions(this.ctx.gameOptions(gameId)));
     let handle: DialogHandle | undefined;
-    // with more than one game: a switch between the games' statistics on top; Klassiker and
-    // Schnelle Spiele on their own rows (a break element between the groups)
-    const switchButtons: HTMLElement[] = [];
-    GAMES.forEach((g, i) => {
-      const prev = GAMES[i - 1];
-      if (prev && (prev.group ?? 'classic') !== (g.group ?? 'classic')) switchButtons.push(h('span', { class: 'seg-break', 'aria-hidden': 'true' }));
-      switchButtons.push(
-        h(
-          'button',
-          {
-            type: 'button',
-            'data-value': g.id,
-            'aria-pressed': String(g.id === gameId),
-            onclick: () => {
-              if (g.id !== gameId) void this.openStats(g.id, handle);
-            },
-          },
-          g.title,
-        ),
-      );
-    });
-    const games = GAMES.length > 1 ? [h('div', { class: 'seg', role: 'group', 'aria-label': t.stats.game, 'data-setting': 'stats-game' }, ...switchButtons)] : [];
+    // with more than one game: a switch between the games' statistics on top
+    const games =
+      GAMES.length > 1
+        ? [
+            h(
+              'div',
+              { class: 'seg', role: 'group', 'aria-label': t.stats.game, 'data-setting': 'stats-game' },
+              ...GAMES.map((g) =>
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    'data-value': g.id,
+                    'aria-pressed': String(g.id === gameId),
+                    onclick: () => {
+                      if (g.id !== gameId) void this.openStats(g.id, handle);
+                    },
+                  },
+                  g.title,
+                ),
+              ),
+            ),
+          ]
+        : [];
     const opts = {
       name: 'stats',
       title: `${t.stats.title} · ${game.meta.title}`,
@@ -278,18 +282,33 @@ export class App {
 
   /**
    * "Erfolge" (lazy chunk, precached): replaces `replace` (the Statistik sheet) or opens on top of
-   * what is open (the win sheet's "Ansehen": closing returns to it).
+   * what is open (the win sheet's "Erfolge": closing returns to it). `fresh`: the ids unlocked just
+   * now (marked "Neu", the first scrolled into view). If the chunk cannot load (an old page after a
+   * deploy, offline before it was cached) a short message says so instead of nothing happening.
    */
-  async openAchievements(replace?: DialogHandle): Promise<DialogHandle> {
-    const { buildAchievementsBody } = await import('./achievements/view');
+  async openAchievements(replace?: DialogHandle, fresh: readonly string[] = []): Promise<DialogHandle | null> {
+    let view: typeof import('./achievements/view');
+    try {
+      view = await import('./achievements/view');
+    } catch {
+      toast(t.toast.viewFailed, 4000);
+      return null;
+    }
     const opts = {
       name: 'achievements',
       title: t.achievements.title,
       className: 'ach-panel',
-      body: buildAchievementsBody({ store: this.ctx.achievements, stats: this.ctx.stats, games: GAMES.map((g) => ({ id: g.id, group: g.group ?? 'classic', title: g.title })) }),
+      body: view.buildAchievementsBody({
+        store: this.ctx.achievements,
+        stats: this.ctx.stats,
+        games: GAMES.map((g) => ({ id: g.id, group: g.group ?? 'classic', title: g.title })),
+        fresh,
+      }),
       actions: [[{ label: t.achievements.close, primary: true, id: 'achievements-close' }]],
     };
-    return replace && !replace.closed ? this.dialogs.replace(replace, opts) : this.dialogs.open(opts);
+    const handle = replace && !replace.closed ? this.dialogs.replace(replace, opts) : this.dialogs.open(opts);
+    handle.el.querySelector('.ach-item.fresh')?.scrollIntoView({ block: 'center' });
+    return handle;
   }
 
   /* ------------------------------------------------------------ update support */

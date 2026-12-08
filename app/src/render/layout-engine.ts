@@ -217,10 +217,8 @@ export function computeLayout(specIn: LayoutSpec, s: GameState, vp: Viewport, tu
     cw = Math.min(cw, maxWidthForFill(s, p, cards, p.fan === 'right' ? W : H, aspect, t));
   }
   // the layout's shrink floor: long columns pack tighter instead of zooming the whole board out
-  // floor = the larger of `minScale` (relative) and `minPx` (px), never above the grid width
-  const floor = Math.min(gridCw, Math.max(gridCw * (f?.minScale ?? 0), f?.minPx ?? 0));
-  const packTight = floor > 0 && cw < floor;
-  if (packTight) cw = floor;
+  const packTight = f?.minScale !== undefined && cw < gridCw * f.minScale;
+  if (packTight) cw = gridCw * (f?.minScale ?? 1);
   cw = Math.max(t.minCardWidth, cw);
   const ch = cw * aspect;
   const minUpV = minFaceUpStep(cw, aspect, t);

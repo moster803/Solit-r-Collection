@@ -27,7 +27,7 @@ Die ausführlichen Analysen, auf denen dieser Plan beruht, liegen in [`docs/anal
 | 4 | FreeCell | live an der Hauptadresse (klassische Spielnummern 1–1.000.000 mit "Spiel wählen", 4/3/2 freie Zellen, Mehrfachzüge, Tipps vom Löser im Hintergrund, "nicht lösbar"-Hinweis mit "Zurück bis lösbar", Tipps, die zuerst wie ein Mensch spielen statt die Zellen zu füllen); Test auf dem Handy steht aus |
 | 5 | Spider (1, 2 oder 4 Farben) | live an der Hauptadresse (Spielnummern 1–1.000.000, 1/2/4 Farben, fertige Folgen wandern von selbst auf die Ablage, Austeilen Spalte für Spalte, Hinweise wenn Austeilen oder ein gemischter Lauf nicht geht, Tipps ohne Blick auf verdeckte Karten, große Kartenecken auf schmalen Handys, optional Punkte); Test auf dem Handy steht aus |
 | 6 | Schnelle Spiele: TriPeaks, Golf, Pyramide | live an der Hauptadresse (Spielnummern 1–1.000.000, ein Tippen spielt die Karte, Ketten mit Anzeige "Kette n" und Punkten, Paare zu 13 in der Pyramide mit Auswahl bei zwei Partnern, Tipps ohne Blick auf verdeckte Karten, genaues Spielende mit "Keine Züge mehr", Ergebnisse und Bestwerte in der Statistik, Rundlauf König–Ass als Standard, klassische Regeln wählbar, Golf auf Wunsch als Runde über 9 Löcher mit Wertungskarte, Startseite mit den Bereichen "Klassiker" und "Schnelle Spiele"); Test auf dem Handy steht aus |
-| 7 | Weitere Spiele, Erfolge, Bedienung mit Screenreader und Tastatur | offen |
+| 7 | Weitere Spiele, Erfolge, Bedienung mit Screenreader und Tastatur | Erfolge und Einführung fertig: 22 Erfolge für die sechs Spiele (Startseite „Erfolge · n von 22“, Statistik → „Erfolge“, ein ruhiger Hinweis im Gewonnen- bzw. „Keine Züge mehr“-Fenster mit leisem Ton; was deine bisherigen Spiele schon zeigen, auch die übernommene Klondike-Statistik der alten App, zählt sofort und wird einmal zusammengefasst; keine Serien, kein Zeitdruck außer dem freiwilligen „Flinke Finger“), dazu „So geht’s: <Spiel>“ beim ersten Start jedes Spiels (nie für Spiele, die du schon gespielt hast, jederzeit im Menü, in den Einstellungen abschaltbar). Yukon verschoben (der Entwurf liegt auf dem Branch `claude/phase7-yukon`). Offen: Bedienung mit Screenreader und Tastatur |
 
 ---
 
@@ -146,7 +146,7 @@ Der Löser für Klondike ist der aufwendigste Teil. Er wird eventuell zuerst an 
 | 4 | **FreeCell** | Freie Zellen, Mehrfachzüge. Fast jedes Spiel ist lösbar, der Löser läuft direkt auf dem Handy. |
 | 5 | **Spider** (1, 2 oder 4 Farben) | Zwei Kartendecks, 10 Reihen, fertige Folgen verschwinden automatisch. Lösbare Listen für 4 Farben sind ein Zusatzziel. |
 | 6 | **TriPeaks, Golf, Pyramide** | Schnelle Spiele für 2–5 Minuten. Golf mit klassischer 9-Loch-Wertung. |
-| 7 | **Yukon, Skorpion oder Spiderette** | Dazu Erfolge, Bedienung mit Screenreader und Tastatur und eine kurze Einführung beim ersten Start. |
+| 7 | **Yukon, Skorpion oder Spiderette** | Dazu Erfolge, Bedienung mit Screenreader und Tastatur und eine kurze Einführung beim ersten Start. Erfolge und Einführung sind fertig, Yukon ist verschoben. |
 
 Später möglich: Canfield, Easthaven, Simple Simon, Aces Up, Baker's Dozen und weitere, siehe `analyse/spielekatalog.md`.
 

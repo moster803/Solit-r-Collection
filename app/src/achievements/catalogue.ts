@@ -22,7 +22,7 @@ export const CATALOGUE_VERSION = 1;
  * Badge glyph (src/app/achievements/badge.ts draws them): a general line glyph, or 'game' =
  * the glyph of the def's game.
  */
-export type Glyph = 'star' | 'laurel' | 'compass' | 'feather' | 'sun' | 'calendar' | 'clock' | 'chain' | 'flag' | 'game';
+export type Glyph = 'star' | 'laurel' | 'compass' | 'feather' | 'calendar' | 'clock' | 'chain' | 'flag' | 'game';
 
 /** A registered game as the rules see it (registry id and launcher group). */
 export interface GameRef {
@@ -61,11 +61,6 @@ export interface EvalContext {
   stats: StatsData;
   games: readonly GameRef[];
   store: AchievementStore;
-  /**
-   * Today's local day (progress only): a run of win days whose last day is neither today nor
-   * yesterday is over and shows no "Gerade n Tage in Folge". Absent = the run as stored.
-   */
-  today?: string;
 }
 
 export interface Progress {
@@ -73,15 +68,15 @@ export interface Progress {
   need: number;
 }
 
-/** How a locked def's progress reads (view.ts): "3 von 10", "Gerade 2 Tage in Folge", … */
-export type ProgressKind = 'count' | 'days' | 'chain' | 'time';
+/** How a locked def's progress reads (view.ts): "3 von 10", "Längste Kette bisher: 7", "Bestzeit bisher: 4:12". */
+export type ProgressKind = 'count' | 'chain' | 'time';
 
 export interface AchievementDef {
   id: string;
   /** Game id: hidden while that game is not registered. */
   game?: string;
   glyph: Glyph;
-  /** Small pill on the badge ("25", "3", "−3", "R"). */
+  /** Small pill on the badge ("25", "3", "−3"). */
   mark?: string;
   stats?(x: EvalContext): boolean;
   event?(e: GameEndEvent, x: EvalContext): boolean;
@@ -106,20 +101,6 @@ const totalWon = (x: EvalContext): number => x.games.reduce((n, g) => n + won(x,
 const gamesWon = (x: EvalContext): number => x.games.filter((g) => won(x, g.id) >= 1).length;
 const groupOf = (x: EvalContext, id: string): GameRef['group'] | undefined => x.games.find((g) => g.id === id)?.group;
 
-/** Days in a row as shown now: 0 once the last win day is neither today nor yesterday. */
-function liveRun(x: EvalContext): number {
-  const d = x.store.days;
-  if (!d.last || !x.today) return d.run;
-  return d.last === x.today || d.last === prevDay(x.today) ? d.run : 0;
-}
-
-/** The calendar day before 'YYYY-MM-DD' (pure date arithmetic: no time zone, no DST). */
-export function prevDay(day: string): string {
-  const [y, m, d] = day.split('-').map(Number) as [number, number, number];
-  const t = new Date(Date.UTC(y, m - 1, d) - 86_400_000);
-  return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`;
-}
-
 const count = (have: number, need: number): Progress => ({ have: Math.min(have, need), need });
 const winsAtLeast = (game: string, n: number) => (x: EvalContext): boolean => won(x, game) >= n;
 
@@ -134,23 +115,8 @@ export const ACHIEVEMENTS = [
     stats: (x) => x.games.length > 0 && gamesWon(x) === x.games.length,
     progress: (x) => count(gamesWon(x), x.games.length),
   },
+  // a Klassiker won without undo and without a shown hint; a restarted deal (known cards) is no feat
   { id: 'no-help', glyph: 'feather', event: (e, x) => e.outcome === 'won' && groupOf(x, e.game) === 'classic' && !e.assisted && !e.restarted },
-  {
-    id: 'days-3',
-    glyph: 'sun',
-    mark: '3',
-    event: (e, x) => e.outcome === 'won' && x.store.days.run >= 3,
-    progress: (x) => (liveRun(x) > 0 ? count(liveRun(x), 3) : null),
-    progressKind: 'days',
-  },
-  {
-    id: 'days-7',
-    glyph: 'sun',
-    mark: '7',
-    event: (e, x) => e.outcome === 'won' && x.store.days.run >= 7,
-    progress: (x) => (liveRun(x) > 0 ? count(liveRun(x), 7) : null),
-    progressKind: 'days',
-  },
   {
     id: 'days-10',
     glyph: 'calendar',
@@ -183,10 +149,6 @@ export const ACHIEVEMENTS = [
   { id: 'spider-win', game: 'spider', glyph: 'game', stats: winsAtLeast('spider', 1) },
   { id: 'spider-2', game: 'spider', glyph: 'game', mark: '2', stats: (x) => bucketWon(x, 'spider', (v) => v === 'suits2') >= 1 },
   { id: 'spider-4', game: 'spider', glyph: 'game', mark: '4', stats: (x) => bucketWon(x, 'spider', (v) => v === 'suits4') >= 1 },
-  /* ---------------- Yukon (hidden until it is registered) */
-  { id: 'yukon-win', game: 'yukon', glyph: 'game', stats: winsAtLeast('yukon', 1) },
-  { id: 'yukon-10', game: 'yukon', glyph: 'game', mark: '10', stats: winsAtLeast('yukon', 10), progress: (x) => count(won(x, 'yukon'), 10) },
-  { id: 'yukon-russian', game: 'yukon', glyph: 'game', mark: 'R', stats: (x) => bucketWon(x, 'yukon', (v) => v === 'russian') >= 1 },
   /* ---------------- TriPeaks */
   { id: 'tripeaks-win', game: 'tripeaks', glyph: 'game', stats: winsAtLeast('tripeaks', 1) },
   {
@@ -223,7 +185,8 @@ export const ACHIEVEMENTS = [
     game: 'pyramid',
     glyph: 'game',
     mark: '1',
-    event: (e) => e.game === 'pyramid' && e.outcome === 'won' && (e.counters[PYRAMID_PASS] ?? 1) === 1,
+    // a restarted deal (known stock) is no feat
+    event: (e) => e.game === 'pyramid' && e.outcome === 'won' && !e.restarted && (e.counters[PYRAMID_PASS] ?? 1) === 1,
   },
 ] as const satisfies readonly AchievementDef[];
 

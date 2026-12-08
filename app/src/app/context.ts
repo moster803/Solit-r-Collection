@@ -7,7 +7,19 @@ import { BETA_PREFIX, DEFAULT_PREFIX, Kv, MemoryStorage, browserStorage } from '
 import { runMigrations, type MigrationReport } from '../persist/schema';
 import { loadSettings, saveSettings, type Settings } from '../settings/settings';
 import { loadStats, saveStats, type StatsData } from '../stats/stats';
-import { bootAchievements, evaluateEnd, loadAchievements, saveAchievements, type AchievementStore, type GameEndEvent, type GameRef } from '../achievements';
+import {
+  answerSummary,
+  evaluateEnd,
+  loadAchievements,
+  mergeAchievements,
+  noteSummaryShown,
+  saveAchievements,
+  startAchievements,
+  summaryDue,
+  type AchievementStore,
+  type GameEndEvent,
+  type GameRef,
+} from '../achievements';
 import { GAMES } from '../games/registry';
 
 export const CHANNEL: 'next' | 'stable' = typeof __APP_CHANNEL__ === 'string' ? __APP_CHANNEL__ : 'next';
@@ -37,9 +49,11 @@ export class AppContext {
   /** "Erfolge" (src/achievements): in memory, saved after every change. */
   achievements: AchievementStore;
   /** Achievements are never written (read-only Kv, or a newer build's value is stored): no notices either. */
-  readonly achievementsLocked: boolean;
+  achievementsLocked: boolean;
   /** The last game end handed to `recordEnd` (test hook). */
   lastEnd: GameEndEvent | null = null;
+  /** The one-time summary card's state in this session (takeAchievementsSummary). */
+  private summary: 'waiting' | 'shown' | 'done' = 'waiting';
 
   constructor() {
     const storage = browserStorage();
@@ -53,11 +67,26 @@ export class AppContext {
     this.stats = loadStats(this.kv);
     // achievements after the stats: once per catalogue version, what the stats already prove is
     // granted silently; only on the store's first creation it also becomes the one-time card
-    const loaded = loadAchievements(this.kv);
-    this.achievementsLocked = loaded.locked || this.kv.readOnly;
-    const boot = bootAchievements(loaded.store, loaded.created, this.stats, gameRefs());
-    this.achievements = boot.store;
-    if (boot.changed && !this.achievementsLocked) saveAchievements(this.kv, this.achievements);
+    const ach = startAchievements(this.kv, this.stats, gameRefs());
+    this.achievements = ach.store;
+    this.achievementsLocked = ach.locked;
+  }
+
+  /**
+   * Changes the achievements and saves them. Another tab may have saved since this one loaded:
+   * its value is merged in first (mergeAchievements), so neither tab's unlocks are lost. A newer
+   * build's value stored meanwhile locks them (never overwritten).
+   */
+  private updateAchievements(change: (s: AchievementStore) => AchievementStore): void {
+    if (this.achievementsLocked) return;
+    const cur = loadAchievements(this.kv);
+    if (cur.locked) {
+      this.achievementsLocked = true;
+      return;
+    }
+    const base = cur.created ? this.achievements : mergeAchievements(cur.store, this.achievements);
+    this.achievements = change(base);
+    saveAchievements(this.kv, this.achievements);
   }
 
   /**
@@ -66,18 +95,43 @@ export class AppContext {
    */
   recordEnd(e: GameEndEvent): string[] {
     this.lastEnd = e;
-    if (this.achievementsLocked) return [];
-    const r = evaluateEnd(this.achievements, e, this.stats, gameRefs());
-    this.achievements = r.store;
-    saveAchievements(this.kv, r.store);
-    return r.unlocked;
+    let unlocked: string[] = [];
+    this.updateAchievements((s) => {
+      const r = evaluateEnd(s, e, this.stats, gameRefs());
+      unlocked = r.unlocked;
+      return r.store;
+    });
+    return this.achievementsLocked ? [] : unlocked;
   }
 
-  /** The one-time launcher card was answered: never again. */
-  clearAchievementsPending(): void {
-    if (!this.achievements.pending.length) return;
-    this.achievements = { ...this.achievements, pending: [] };
-    if (!this.achievementsLocked) saveAchievements(this.kv, this.achievements);
+  /**
+   * The one-time summary card "Neu: Erfolge" (existing players, after the first retroactive grant).
+   * It appears on at most two app starts (SUMMARY_SHOWS) until it is answered: a player who first
+   * taps "Weiterspielen" still sees it next time. Within one start it stays on the start page until
+   * it is answered or a game is opened (`endAchievementsSummary`). Never while locked.
+   */
+  takeAchievementsSummary(): boolean {
+    if (this.summary === 'done' || this.achievementsLocked) return false;
+    if (this.summary === 'waiting') {
+      if (!summaryDue(this.achievements)) {
+        this.summary = 'done';
+        return false;
+      }
+      this.updateAchievements(noteSummaryShown);
+      this.summary = 'shown';
+    }
+    return !this.achievementsLocked;
+  }
+
+  /** "Ansehen" or "Schließen" on the card: never again. */
+  answerAchievementsSummary(): void {
+    this.summary = 'done';
+    this.updateAchievements(answerSummary);
+  }
+
+  /** A game was opened: the card leaves the start page for this app start. */
+  endAchievementsSummary(): void {
+    if (this.summary === 'shown') this.summary = 'done';
   }
 
   saveSettings(): void {

@@ -17,11 +17,7 @@ export const ACHIEVEMENTS_VERSION = 1;
 export interface WinDays {
   /** Last local day with a win ('YYYY-MM-DD'), or null. */
   last: string | null;
-  /** Current run of consecutive win days (as of `last`). */
-  run: number;
-  /** Longest run so far. */
-  best: number;
-  /** Distinct days with a win. */
+  /** Distinct days with a win (a day counts once). */
   count: number;
 }
 
@@ -34,12 +30,17 @@ export interface AchievementStore {
   bestChain: Record<string, number>;
   /** Catalogue version whose retroactive grants were applied (0 = never). */
   retro: number;
-  /** Retroactively granted ids not yet shown in the one-time launcher card ([] = no card). */
+  /** Retroactively granted ids for the one-time launcher card "Neu: Erfolge" ([] = no card). */
   pending: string[];
+  /** App starts on which that card appeared (it shows on at most SUMMARY_SHOWS starts). */
+  shown: number;
 }
 
+/** The card "Neu: Erfolge" appears on at most this many app starts, unless it is answered sooner. */
+export const SUMMARY_SHOWS = 2;
+
 export function emptyAchievements(): AchievementStore {
-  return { v: 1, unlocked: {}, days: { last: null, run: 0, best: 0, count: 0 }, bestChain: {}, retro: 0, pending: [] };
+  return { v: 1, unlocked: {}, days: { last: null, count: 0 }, bestChain: {}, retro: 0, pending: [], shown: 0 };
 }
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -55,13 +56,45 @@ export function validateAchievements(raw: unknown): AchievementStore | null {
   }
   const d = isObj(raw.days) ? raw.days : {};
   out.days.last = typeof d.last === 'string' && DAY.test(d.last) ? d.last : null;
-  out.days.run = out.days.last ? count(d.run) : 0;
-  out.days.best = Math.max(count(d.best), out.days.run);
-  out.days.count = Math.max(count(d.count), out.days.run, out.days.last ? 1 : 0);
+  out.days.count = Math.max(count(d.count), out.days.last ? 1 : 0);
   if (isObj(raw.bestChain)) for (const [g, n] of Object.entries(raw.bestChain)) if (count(n) > 0) out.bestChain[g] = count(n);
   out.retro = count(raw.retro);
   if (Array.isArray(raw.pending)) out.pending = [...new Set(raw.pending.filter((x): x is string => typeof x === 'string'))];
+  out.shown = count(raw.shown);
   return out;
+}
+
+/** Whether the card "Neu: Erfolge" may appear at this app start. */
+export function summaryDue(store: AchievementStore): boolean {
+  return store.pending.length > 0 && store.shown < SUMMARY_SHOWS;
+}
+
+/** The card appeared at this app start: counted; on its last allowed start `pending` is cleared (never again). */
+export function noteSummaryShown(store: AchievementStore): AchievementStore {
+  const shown = store.shown + 1;
+  return { ...store, shown, pending: shown >= SUMMARY_SHOWS ? [] : [...store.pending] };
+}
+
+/** The card was answered ("Ansehen" or "Schließen"): never again. */
+export function answerSummary(store: AchievementStore): AchievementStore {
+  return { ...store, pending: [] };
+}
+
+/**
+ * Two tabs (or windows) of the app each keep the store in memory: before one saves, it merges what
+ * the other saved meanwhile, so no unlock is lost. Unlocks: union, the earlier time (0 = from
+ * earlier games). Chains and `retro`: the larger. Win days: the later `last` with its count (a day
+ * never counts twice). The card: pending only while both still have it, `shown` the larger.
+ */
+export function mergeAchievements(stored: AchievementStore, mine: AchievementStore): AchievementStore {
+  const unlocked = { ...stored.unlocked };
+  for (const [id, at] of Object.entries(mine.unlocked)) unlocked[id] = Math.min(at, unlocked[id] ?? at);
+  const bestChain = { ...stored.bestChain };
+  for (const [g, n] of Object.entries(mine.bestChain)) bestChain[g] = Math.max(n, bestChain[g] ?? 0);
+  const later = (a: AchievementStore['days'], b: AchievementStore['days']): boolean => (a.last ?? '') > (b.last ?? '') || (a.last === b.last && a.count > b.count);
+  const days = later(stored.days, mine.days) ? { ...stored.days } : { ...mine.days };
+  const pending = mine.pending.filter((id) => stored.pending.includes(id));
+  return { v: 1, unlocked, days, bestChain, retro: Math.max(stored.retro, mine.retro), pending, shown: Math.max(stored.shown, mine.shown) };
 }
 
 export interface LoadedAchievements {

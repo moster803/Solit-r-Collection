@@ -81,14 +81,14 @@ describe('intro storage', () => {
 });
 
 describe('intro texts', () => {
-  it('every registered game and Yukon have a goal and 3–4 bullets; U+2019 apostrophes', () => {
-    for (const id of [...GAMES.map((g) => g.id), 'yukon']) {
+  it('exactly the registered games have a goal and 3–4 bullets; U+2019 apostrophes', () => {
+    expect(Object.keys(t.intro.games).sort()).toEqual(GAMES.map((g) => g.id).sort());
+    for (const id of GAMES.map((g) => g.id)) {
       const x = t.intro.games[id];
       expect(x?.goal, id).toBeTruthy();
       expect(x?.bullets.length, id).toBeGreaterThanOrEqual(3);
       expect(x?.bullets.length, id).toBeLessThanOrEqual(4);
     }
-    expect(t.intro.games.yukon?.variants?.russian).toMatch(/^Spielart Russisch: /);
     expect(t.intro.title('Golf')).toBe('So geht’s: Golf');
     expect(t.intro.ok).toBe('Los geht’s');
     expect(t.menu.howTo).toBe('So geht’s');

@@ -5,7 +5,7 @@
  */
 
 import type { StatsData } from '../stats/stats';
-import { CATALOGUE_VERSION, prevDay, visibleAchievements, type AchievementDef, type EvalContext, type GameEndEvent, type GameRef, type Progress } from './catalogue';
+import { CATALOGUE_VERSION, visibleAchievements, type AchievementDef, type EvalContext, type GameEndEvent, type GameRef, type Progress } from './catalogue';
 import type { AchievementStore } from './store';
 
 /** Local calendar day of `d` as 'YYYY-MM-DD' (the player's day, not UTC). */
@@ -18,17 +18,16 @@ function copy(store: AchievementStore): AchievementStore {
 }
 
 /**
- * The event's effect on the store's own facts. Win days (wins only): the same day → nothing; the
- * next day → run + 1; any other day → run 1; a new day counts once (count + 1) and best = max.
- * Chains: the longest chain per game (restarted deals excluded, like every record).
+ * The event's effect on the store's own facts. Win days (wins only): a day counts once, only when
+ * it is later than the last win day (no runs: nothing is lost by a day off). A day that goes back
+ * (a flight west, a clock change, a second tab with an older clock) never counts again; 'YYYY-MM-DD'
+ * compares as text. Chains: the longest chain per game (restarted deals excluded, like every record).
  */
 export function applyEnd(store: AchievementStore, e: GameEndEvent): AchievementStore {
   const out = copy(store);
   const d = out.days;
-  if (e.outcome === 'won' && d.last !== e.day) {
-    d.run = d.last !== null && d.last === prevDay(e.day) ? d.run + 1 : 1;
+  if (e.outcome === 'won' && (d.last === null || e.day > d.last)) {
     d.count += 1;
-    d.best = Math.max(d.best, d.run);
     d.last = e.day;
   }
   if (!e.restarted && e.maxChain > (out.bestChain[e.game] ?? 0)) out.bestChain[e.game] = e.maxChain;

@@ -1,4 +1,4 @@
-/** "Erfolge" evaluation (docs/analyse/yukon-erfolge.md §14): every rule, retro grant, days, idempotence. */
+/** "Erfolge" evaluation (docs/analyse/yukon-erfolge.md §14): every rule, retro grant, win days, idempotence. */
 import { describe, expect, it } from 'vitest';
 import {
   CATALOGUE_VERSION,
@@ -9,7 +9,6 @@ import {
   evaluateEnd,
   findAchievement,
   localDay,
-  prevDay,
   progressOf,
   retroGrant,
   type AchievementDef,
@@ -18,7 +17,7 @@ import {
 } from '../../src/achievements';
 import { PASS } from '../../src/games/pyramid/rules';
 import { emptyStats, type StatsData } from '../../src/stats/stats';
-import { SEVEN, SIX, ev, stats } from './ach-helpers';
+import { FIVE, SIX, ev, stats } from './ach-helpers';
 
 const def = (id: string): AchievementDef => findAchievement(id) as AchievementDef;
 const holds = (id: string, s: StatsData, games = SIX, store = emptyAchievements()): boolean => !!def(id).stats?.({ stats: s, games, store });
@@ -35,11 +34,12 @@ describe('stats rules', () => {
     expect(holds('wins-100', stats({ spider: { suits1: { won: 100 } } }))).toBe(true);
     // a game that is not registered does not count
     expect(holds('first-win', stats({ yukon: { classic: { won: 3 } } }))).toBe(false);
+    expect(holds('first-win', stats({ pyramid: { p3: { won: 3 } } }), FIVE)).toBe(false);
     const five = stats({ klondike: { draw1: { won: 1 } }, freecell: { cells4: { won: 1 } }, spider: { suits1: { won: 1 } }, tripeaks: { wrap: { won: 1 } }, golf: { x: { won: 1 } } });
     expect(holds('all-games', five)).toBe(false);
     expect(holds('all-games', stats({ klondike: { draw1: { won: 1 } }, freecell: { cells4: { won: 1 } }, spider: { suits1: { won: 1 } }, tripeaks: { wrap: { won: 1 } }, golf: { x: { won: 1 } }, pyramid: { p3: { won: 1 } } }))).toBe(true);
-    // with Yukon registered it needs a Yukon win too
-    expect(holds('all-games', stats({ klondike: { draw1: { won: 1 } }, freecell: { cells4: { won: 1 } }, spider: { suits1: { won: 1 } }, tripeaks: { wrap: { won: 1 } }, golf: { x: { won: 1 } }, pyramid: { p3: { won: 1 } } }), SEVEN)).toBe(false);
+    // the registered games decide: without Pyramide five games are all
+    expect(holds('all-games', five, FIVE)).toBe(true);
     expect(progressOf(def('all-games'), { stats: five, games: SIX, store: emptyAchievements() })).toEqual({ have: 5, need: 6 });
   });
 
@@ -58,7 +58,7 @@ describe('stats rules', () => {
     expect(def('klondike-fast').progressKind).toBe('time');
   });
 
-  it('FreeCell, Spider, Yukon buckets', () => {
+  it('FreeCell and Spider buckets', () => {
     expect(holds('freecell-win', stats({ freecell: { cells3: { won: 1 } } }))).toBe(true);
     expect(holds('freecell-10', stats({ freecell: { cells4: { won: 9 } } }))).toBe(false);
     expect(holds('freecell-10', stats({ freecell: { cells4: { won: 7 }, cells2: { won: 3 } } }))).toBe(true);
@@ -67,9 +67,6 @@ describe('stats rules', () => {
     expect(holds('spider-2', stats({ spider: { suits1: { won: 5 }, suits4: { won: 1 } } }))).toBe(false);
     expect(holds('spider-4', stats({ spider: { suits4: { won: 1 } } }))).toBe(true);
     expect(holds('spider-2', stats({ spider: { suits2: { won: 1 } } }))).toBe(true);
-    expect(holds('yukon-russian', stats({ yukon: { classic: { won: 4 } } }), SEVEN)).toBe(false);
-    expect(holds('yukon-russian', stats({ yukon: { russian: { won: 1 } } }), SEVEN)).toBe(true);
-    expect(holds('yukon-10', stats({ yukon: { russian: { won: 1 }, classic: { won: 9 } } }), SEVEN)).toBe(true);
   });
 
   it('Golf: best result ≤ −3 (lowest of all variants), a finished round; quick wins', () => {
@@ -93,8 +90,9 @@ describe('event rules', () => {
     expect(on('no-help', ev({ assisted: false, game: 'tripeaks' }))).toBe(false);
     expect(on('no-help', ev({ assisted: false, game: 'spider' }))).toBe(true);
     expect(on('no-help', ev({ assisted: false, outcome: 'over' }))).toBe(false);
-    // Yukon is a Klassiker once registered
-    expect(!!def('no-help').event?.(ev({ assisted: false, game: 'yukon' }), { stats: emptyStats(), games: SEVEN, store: emptyAchievements() })).toBe(true);
+    expect(on('no-help', ev({ assisted: false, game: 'freecell' }))).toBe(true);
+    // a game that is not registered is no Klassiker
+    expect(on('no-help', ev({ assisted: false, game: 'yukon' }))).toBe(false);
   });
 
   it('TriPeaks chain ≥ 10, won or over, never a restarted deal', () => {
@@ -109,17 +107,15 @@ describe('event rules', () => {
     expect(on('pyramid-pass1', ev({ game: 'pyramid', counters: { [PASS]: 2 } }))).toBe(false);
     expect(on('pyramid-pass1', ev({ game: 'pyramid', counters: {} }))).toBe(true);
     expect(on('pyramid-pass1', ev({ game: 'pyramid', outcome: 'over', counters: { [PASS]: 1 } }))).toBe(false);
+    // a restarted deal (the stock is known) is no feat
+    expect(on('pyramid-pass1', ev({ game: 'pyramid', restarted: true, counters: { [PASS]: 1 } }))).toBe(false);
   });
 
-  it('days: run ≥ 3 / 7 after this win, 10 distinct days', () => {
-    const st = (run: number, count: number): AchievementStore => ({ ...emptyAchievements(), days: { last: '2026-12-07', run, best: run, count } });
-    expect(on('days-3', ev(), st(2, 5))).toBe(false);
-    expect(on('days-3', ev(), st(3, 5))).toBe(true);
-    expect(on('days-3', ev({ outcome: 'over' }), st(3, 5))).toBe(false);
-    expect(on('days-7', ev(), st(6, 9))).toBe(false);
-    expect(on('days-7', ev(), st(7, 9))).toBe(true);
-    expect(on('days-10', ev(), st(1, 9))).toBe(false);
-    expect(on('days-10', ev(), st(1, 10))).toBe(true);
+  it('days-10: a win on the 10th distinct day', () => {
+    const st = (count: number): AchievementStore => ({ ...emptyAchievements(), days: { last: '2026-12-07', count } });
+    expect(on('days-10', ev(), st(9))).toBe(false);
+    expect(on('days-10', ev(), st(10))).toBe(true);
+    expect(on('days-10', ev({ outcome: 'over' }), st(10))).toBe(false);
   });
 });
 
@@ -127,30 +123,25 @@ describe('applyEnd: win days and chains', () => {
   const won = (day: string) => ev({ day });
   const run = (days: string[], store = emptyAchievements()): AchievementStore => days.reduce((s, d) => applyEnd(s, won(d)), store);
 
-  it('same day → nothing; next day → run + 1; a gap → 1; count and best', () => {
+  it('a day counts once; days off cost nothing', () => {
     let s = run(['2026-12-01']);
-    expect(s.days).toEqual({ last: '2026-12-01', run: 1, best: 1, count: 1 });
+    expect(s.days).toEqual({ last: '2026-12-01', count: 1 });
     s = run(['2026-12-01', '2026-12-01', '2026-12-02', '2026-12-03']);
-    expect(s.days).toEqual({ last: '2026-12-03', run: 3, best: 3, count: 3 });
-    s = run(['2026-12-05'], s);
-    expect(s.days).toEqual({ last: '2026-12-05', run: 1, best: 3, count: 4 });
+    expect(s.days).toEqual({ last: '2026-12-03', count: 3 });
+    // a gap of weeks: just one more day
+    s = run(['2027-01-20'], s);
+    expect(s.days).toEqual({ last: '2027-01-20', count: 4 });
     // games that were not won do not touch the days
-    expect(applyEnd(s, ev({ outcome: 'over', day: '2026-12-06' })).days).toEqual(s.days);
+    expect(applyEnd(s, ev({ outcome: 'over', day: '2027-01-21' })).days).toEqual(s.days);
   });
 
-  it('across month and year ends, leap days and DST (local calendar days)', () => {
-    expect(run(['2026-01-31', '2026-02-01']).days.run).toBe(2);
-    expect(run(['2026-12-31', '2027-01-01', '2027-01-02']).days.run).toBe(3);
-    expect(run(['2028-02-28', '2028-02-29', '2028-03-01']).days.run).toBe(3);
-    expect(run(['2027-02-28', '2027-03-01']).days.run).toBe(2);
-    expect(run(['2026-02-28', '2026-03-02']).days.run).toBe(1);
-    // European DST change days (23 h / 25 h) are ordinary days
-    expect(run(['2026-03-28', '2026-03-29', '2026-03-30']).days.run).toBe(3);
-    expect(run(['2026-10-24', '2026-10-25', '2026-10-26']).days.run).toBe(3);
-    expect(prevDay('2026-03-01')).toBe('2026-02-28');
-    expect(prevDay('2024-03-01')).toBe('2024-02-29');
-    expect(prevDay('2027-01-01')).toBe('2026-12-31');
-    // localDay is the local date, also for times just after midnight
+  it('a day that goes back (time zone, clock, an older tab) never counts a day twice', () => {
+    const s = run(['2026-12-09', '2026-12-08', '2026-12-09']);
+    expect(s.days).toEqual({ last: '2026-12-09', count: 1 });
+    expect(run(['2026-12-10'], s).days).toEqual({ last: '2026-12-10', count: 2 });
+  });
+
+  it('localDay: the local calendar day (also just after midnight and on DST days)', () => {
     expect(localDay(new Date(2026, 2, 29, 0, 30))).toBe('2026-03-29');
     expect(localDay(new Date(2026, 9, 25, 23, 59))).toBe('2026-10-25');
     expect(localDay(new Date(2026, 0, 5, 9))).toBe('2026-01-05');
@@ -176,13 +167,9 @@ describe('applyEnd: win days and chains', () => {
     expect(JSON.stringify(s0)).toBe(copy);
   });
 
-  it('day-run progress: live only while the last win day is today or yesterday', () => {
-    const store: AchievementStore = { ...emptyAchievements(), days: { last: '2026-12-06', run: 2, best: 2, count: 4 } };
-    const x = (today: string): EvalContext => ({ stats: emptyStats(), games: SIX, store, today });
-    expect(progressOf(def('days-3'), x('2026-12-06'))).toEqual({ have: 2, need: 3 });
-    expect(progressOf(def('days-3'), x('2026-12-07'))).toEqual({ have: 2, need: 3 });
-    expect(progressOf(def('days-3'), x('2026-12-08'))).toBeNull();
-    expect(progressOf(def('days-10'), x('2026-12-08'))).toEqual({ have: 4, need: 10 });
+  it('days-10 progress: distinct win days', () => {
+    const store: AchievementStore = { ...emptyAchievements(), days: { last: '2026-12-06', count: 4 } };
+    expect(progressOf(def('days-10'), { stats: emptyStats(), games: SIX, store })).toEqual({ have: 4, need: 10 });
   });
 });
 
@@ -193,7 +180,7 @@ describe('evaluateEnd', () => {
     const r = evaluateEnd(emptyAchievements(), e, s, SIX);
     expect(r.unlocked).toEqual(['first-win', 'no-help', 'klondike-win', 'klondike-draw3', 'klondike-fast']);
     for (const id of r.unlocked) expect(r.store.unlocked[id]).toBe(e.at);
-    expect(r.store.days).toEqual({ last: '2026-12-07', run: 1, best: 1, count: 1 });
+    expect(r.store.days).toEqual({ last: '2026-12-07', count: 1 });
     // idempotent: the same or a later event unlocks nothing new and keeps the times
     const again = evaluateEnd(r.store, { ...e, at: e.at + 60_000 }, s, SIX);
     expect(again.unlocked).toEqual([]);
@@ -201,34 +188,42 @@ describe('evaluateEnd', () => {
     expect(again.store.days.count).toBe(1);
   });
 
-  it('three days in a row unlock days-3 on the third win', () => {
-    const s = stats({ klondike: { draw1: { won: 3 } } });
+  it('ten distinct win days unlock days-10 on the tenth, with gaps in between', () => {
+    const s = stats({ klondike: { draw1: { won: 12 } } });
     let store = emptyAchievements();
     const ids: string[][] = [];
-    for (const [i, day] of ['2026-12-05', '2026-12-06', '2026-12-07'].entries()) {
-      const r = evaluateEnd(store, ev({ day, at: 1000 + i }), s, SIX);
+    for (let i = 0; i < 10; i++) {
+      const r = evaluateEnd(store, ev({ day: `2026-11-${String(1 + 2 * i).padStart(2, '0')}`, at: 1000 + i }), s, SIX);
       store = r.store;
       ids.push(r.unlocked);
     }
-    expect(ids[2]).toContain('days-3');
-    expect(ids[0]).not.toContain('days-3');
-    expect(store.unlocked['days-3']).toBe(1002);
+    expect(ids[8]).not.toContain('days-10');
+    expect(ids[9]).toContain('days-10');
+    expect(store.unlocked['days-10']).toBe(1009);
+  });
+
+  it('a game that is over (not won) unlocks only what the stats or the event prove', () => {
+    const r = evaluateEnd(emptyAchievements(), ev({ game: 'tripeaks', variant: 'wrap', outcome: 'over', maxChain: 11 }), stats({ tripeaks: { wrap: { played: 1 } } }), SIX);
+    expect(r.unlocked).toEqual(['tripeaks-chain']);
+    expect(r.store.days.count).toBe(0);
   });
 
   it('hidden defs (unregistered game) never unlock; unknown ids in the store are kept', () => {
-    const s = stats({ yukon: { russian: { won: 1 } } });
+    const s = stats({ pyramid: { p1: { won: 1 } } });
     const store = { ...emptyAchievements(), unlocked: { 'from-the-future': 5 } };
-    const r = evaluateEnd(store, ev({ game: 'yukon', variant: 'russian' }), s, SIX);
+    const r = evaluateEnd(store, ev({ game: 'pyramid', variant: 'p1', counters: { [PASS]: 1 } }), s, FIVE);
     expect(r.unlocked).toEqual([]);
     expect(r.store.unlocked['from-the-future']).toBe(5);
-    const r7 = evaluateEnd(store, ev({ game: 'yukon', variant: 'russian', assisted: false }), s, SEVEN);
-    expect(r7.unlocked).toEqual(['first-win', 'no-help', 'yukon-win', 'yukon-russian']);
+    const r6 = evaluateEnd(store, ev({ game: 'pyramid', variant: 'p1', counters: { [PASS]: 1 } }), s, SIX);
+    expect(r6.unlocked).toEqual(['first-win', 'pyramid-win', 'pyramid-pass1']);
+    expect(r6.store.unlocked['from-the-future']).toBe(5);
   });
 
   it('counts: n visible, a unlocked', () => {
     const r = evaluateEnd(emptyAchievements(), ev(), stats({ klondike: { draw1: { won: 1 } } }), SIX);
-    expect(achievementCount(r.store, SIX)).toEqual({ have: 2, total: 24 });
-    expect(achievementCount({ ...r.store, unlocked: { ...r.store.unlocked, 'yukon-win': 1 } }, SIX)).toEqual({ have: 2, total: 24 });
+    expect(achievementCount(r.store, SIX)).toEqual({ have: 2, total: 22 });
+    // ids the catalogue does not know (a newer build) are kept but not counted
+    expect(achievementCount({ ...r.store, unlocked: { ...r.store.unlocked, 'yukon-win': 1 } }, SIX)).toEqual({ have: 2, total: 22 });
   });
 });
 

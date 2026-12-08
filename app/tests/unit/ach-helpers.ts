@@ -2,7 +2,7 @@
 import { emptyStats, normalizeVariant, type StatsData, type VariantStats } from '../../src/stats/stats';
 import type { GameEndEvent, GameRef } from '../../src/achievements';
 
-/** The six games of Phase 6 (Yukon not registered yet). */
+/** The six registered games. */
 export const SIX: GameRef[] = [
   { id: 'klondike', group: 'classic' },
   { id: 'freecell', group: 'classic' },
@@ -11,7 +11,8 @@ export const SIX: GameRef[] = [
   { id: 'golf', group: 'quick' },
   { id: 'pyramid', group: 'quick' },
 ];
-export const SEVEN: GameRef[] = [...SIX.slice(0, 3), { id: 'yukon', group: 'classic' }, ...SIX.slice(3)];
+/** Without Pyramide: its defs are hidden (a game that is not registered). */
+export const FIVE: GameRef[] = SIX.filter((g) => g.id !== 'pyramid');
 
 /** Stats from { game: { variant: partial bucket } }. */
 export function stats(spec: Record<string, Record<string, Partial<VariantStats>>>): StatsData {

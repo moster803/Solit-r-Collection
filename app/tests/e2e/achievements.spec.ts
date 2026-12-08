@@ -4,7 +4,10 @@
  * Statistik action.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { DEFAULT_OPTIONS as TRIPEAKS } from '../../src/games/tripeaks/options';
+import { pileIds as tripeaksPiles } from '../../src/games/tripeaks/rules';
 import { PREFIX, load, nearWon, presetSettings, settle } from './helpers';
+import { golden, overSheet, quickPos, tapAt } from './quick-helpers';
 
 /** Stats of an existing player: 30 Klondike wins (20 from the old app), a FreeCell win with 2 cells (31 wins). */
 const OLD_STATS = {
@@ -16,6 +19,15 @@ const OLD_STATS = {
 };
 /** first-win, wins-25, klondike-win, freecell-win, freecell-2cells */
 const OLD_GRANTS = 5;
+/** TriPeaks: a chain of 9 is running, ♣6 on ♠5 makes it 10, then nothing plays ("Keine Züge mehr"). */
+const CHAIN_TEN = quickPos(tripeaksPiles(TRIPEAKS), { p0: ['KH'], p1: ['KD'], p2: ['6C'], waste: ['5S'] }, { rest: 'waste', counters: { score: 700, chain: 9 }, moves: 30 });
+
+/** The centre of `sel` is that element itself (nothing covers it). */
+const hitsItself = (page: Page, sel: string): Promise<boolean> =>
+  page.locator(sel).evaluate((b) => {
+    const r = b.getBoundingClientRect();
+    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b;
+  });
 
 async function presetStats(page: Page, stats: unknown = OLD_STATS): Promise<void> {
   await page.addInitScript(
@@ -41,6 +53,7 @@ const store = (page: Page): Promise<{ unlocked: Record<string, number>; pending:
 const fxLog = (page: Page): Promise<{ e: string; cause: string; played: boolean }[]> =>
   page.evaluate(() => (window as unknown as { __solitaire: { fx(): { log: never } } }).__solitaire.fx().log);
 const view = (page: Page) => page.locator('dialog[data-dialog=achievements]');
+const lastEnd = (page: Page): Promise<unknown> => page.evaluate(() => (window as unknown as { __solitaire: { lastEnd(): unknown } }).__solitaire.lastEnd());
 
 /** Near-won Klondike, finished by auto-complete (no hint, no undo): the win sheet opens. */
 async function winKlondike(page: Page, flags = '&ach=1'): Promise<void> {
@@ -71,8 +84,8 @@ test.describe('Erfolge', () => {
     // the launcher row is always there
     const row = page.locator('button.ach-row[data-action=achievements]');
     await expect(row).toBeVisible();
-    await expect(row.locator('.ach-row-count')).toHaveText(`${OLD_GRANTS} von 24`);
-    await expect(row).toHaveAttribute('aria-label', `Erfolge: ${OLD_GRANTS} von 24 erreicht`);
+    await expect(row.locator('.ach-row-count')).toHaveText(`${OLD_GRANTS} von 22`);
+    await expect(row).toHaveAttribute('aria-label', `Erfolge: ${OLD_GRANTS} von 22 erreicht`);
     const rowBox = await row.boundingBox();
     expect(rowBox?.height).toBeGreaterThanOrEqual(52);
 
@@ -80,27 +93,32 @@ test.describe('Erfolge', () => {
     const card = page.locator('[data-ask=achievements]');
     await expect(card).toBeVisible();
     await expect(card.locator('h2')).toHaveText('Neu: Erfolge');
-    await expect(card).toContainText(`Mit deinen bisherigen Spielen hast du schon ${OLD_GRANTS} von 24 Erfolgen erreicht.`);
+    await expect(card).toContainText(`Mit deinen bisherigen Spielen hast du schon ${OLD_GRANTS} von 22 Erfolgen erreicht.`);
     await card.locator('[data-action=achievements-show]').click();
     await expect(view(page)).toBeVisible();
     await expect(card).toHaveCount(0);
     await expect(view(page).locator('h2')).toHaveText('Erfolge');
-    await expect(view(page).locator('.ach-count')).toHaveText(`${OLD_GRANTS} von 24 erreicht`);
+    await expect(view(page).locator('.ach-count')).toHaveText(`${OLD_GRANTS} von 22 erreicht`);
     await expect(view(page).locator('[data-ach=first-win] .ach-status')).toHaveText('Aus früheren Spielen');
     await expect(view(page).locator('[data-ach=first-win]')).toHaveAttribute('aria-label', 'Erster Sieg. Aus früheren Spielen');
     await expect(view(page).locator('[data-ach=wins-100] .ach-status')).toHaveText('31 von 100');
-    await expect(view(page).locator('[data-ach=klondike-draw3] .ach-status')).toHaveText('Noch offen');
+    // nothing yet: no status line (the dashed badge says it), the label does; progress only once there is some
+    await expect(view(page).locator('[data-ach=klondike-draw3] .ach-status')).toHaveCount(0);
+    await expect(view(page).locator('[data-ach=klondike-draw3]')).toHaveAttribute('aria-label', 'Drei auf einmal. Noch offen');
+    await expect(view(page).locator('[data-ach=spider-win] .ach-status')).toHaveCount(0);
+    await expect(view(page).locator('.ach-new')).toHaveCount(0);
     await expect(view(page).locator('[data-ach=klondike-fast] .ach-status')).toHaveText('Bestzeit bisher: 3:20');
     await expect(view(page).locator('[data-ach=no-help]')).toHaveAttribute('data-state', 'locked');
-    // sections: Allgemein, then the games in registry order; no Yukon before it is registered
+    // sections: Allgemein, then the games in registry order (exactly the six games)
     const secs = await view(page).locator('[data-ach-section]').evaluateAll((els) => els.map((e) => e.getAttribute('data-ach-section')));
     expect(secs).toEqual(['general', 'klondike', 'freecell', 'spider', 'tripeaks', 'golf', 'pyramid']);
-    await expect(view(page).locator('[data-ach]')).toHaveCount(24);
+    await expect(view(page).locator('[data-ach]')).toHaveCount(22);
     await expect(view(page)).toContainText('Erfolge sind nur für dich. Sie laufen nicht ab, du kannst sie in Ruhe sammeln.');
     await page.locator('#achievements-close').click();
     await expect(view(page)).toHaveCount(0);
     expect((await store(page)).pending).toEqual([]);
-    // never again
+    // never again (a real new start: the same URL would not reload)
+    await page.goto('about:blank');
     await boot(page, '/?test=1&ach=1#/');
     await expect(page.locator('[data-ask=achievements]')).toHaveCount(0);
   });
@@ -114,14 +132,48 @@ test.describe('Erfolge', () => {
     expect((await store(page)).pending).toEqual([]);
     await page.reload();
     await settle(page);
-    await expect(page.locator('.ach-row-count')).toHaveText(`${OLD_GRANTS} von 24`);
+    await expect(page.locator('.ach-row-count')).toHaveText(`${OLD_GRANTS} von 22`);
     await expect(page.locator('[data-ask=achievements]')).toHaveCount(0);
+  });
+
+  test('not answered: it stays on the start page until a game opens, comes back on the next start once, then never', async ({ page }) => {
+    await presetStats(page);
+    await boot(page, '/?test=1&ach=1#/');
+    await expect(page.locator('[data-ask=achievements]')).toBeVisible();
+    // e.g. "Weiterspielen" first: the card is not lost yet
+    expect((await store(page)).pending).toHaveLength(OLD_GRANTS);
+    // a settings change rebuilds the start page: the card is still there
+    await page.locator('.lhead [data-action=settings]').click();
+    await page.locator('[data-setting=cardLabels] [data-value=intl]').click();
+    await page.locator('#settings-close').click();
+    await expect(page.locator('[data-game=klondike] .tile-art .card:not(.down) .ix:not(.ix2) .rk').first()).toHaveText('K');
+    await expect(page.locator('[data-game=klondike] .tile-art .card:not(.down) .ix:not(.ix2) .rk').nth(1)).toHaveText('Q');
+    await expect(page.locator('[data-ask=achievements]')).toBeVisible();
+    // into a game and back: gone
+    await page.locator('.tile[data-game=golf] [data-action=play]').click();
+    await expect(page.locator('[data-screen=game]')).toBeVisible();
+    await page.goBack();
+    await expect(page.locator('[data-screen=launcher]')).toBeVisible();
+    await expect(page.locator('[data-ask=achievements]')).toHaveCount(0);
+    // the next start: once more (its last start: storage forgets it at once)
+    await page.goto('about:blank');
+    await boot(page, '/?test=1&ach=1#/');
+    await expect(page.locator('[data-ask=achievements]')).toBeVisible();
+    expect((await store(page)).pending).toEqual([]);
+    await page.locator('.tile[data-game=golf] [data-action=play]').click();
+    await expect(page.locator('[data-screen=game]')).toBeVisible();
+    await page.goBack();
+    await expect(page.locator('[data-ask=achievements]')).toHaveCount(0);
+    await page.goto('about:blank');
+    await boot(page, '/?test=1&ach=1#/');
+    await expect(page.locator('[data-ask=achievements]')).toHaveCount(0);
+    await expect(page.locator('.ach-row-count')).toHaveText(`${OLD_GRANTS} von 22`);
   });
 
   test('a brand-new player never gets the card', async ({ page }) => {
     await boot(page, '/?test=1&ach=1#/');
     await expect(page.locator('[data-ask=achievements]')).toHaveCount(0);
-    await expect(page.locator('.ach-row-count')).toHaveText('0 von 24');
+    await expect(page.locator('.ach-row-count')).toHaveText('0 von 22');
     expect((await store(page)).pending).toEqual([]);
   });
 
@@ -139,11 +191,8 @@ test.describe('Erfolge', () => {
     const primary = page.locator('#win-new');
     const pb = await primary.boundingBox();
     expect((sb?.y ?? 0) + (sb?.height ?? 0)).toBeLessThanOrEqual(pb?.y ?? 0);
-    const hit = await primary.evaluate((b) => {
-      const r = b.getBoundingClientRect();
-      return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b;
-    });
-    expect(hit).toBe(true);
+    expect(await hitsItself(page, '#win-new')).toBe(true);
+    expect(await hitsItself(page, 'dialog[data-dialog=win] [data-win=achievements] [data-action=achievements]')).toBe(true);
     const ev = (await fxLog(page)).at(-1);
     expect(ev?.e).toBe('achievement');
     expect(ev?.cause).toBe('player');
@@ -151,16 +200,29 @@ test.describe('Erfolge', () => {
     expect(end).toMatchObject({ game: 'klondike', outcome: 'won', assisted: false });
     const s = await store(page);
     expect(Object.keys(s.unlocked).sort()).toEqual(['first-win', 'klondike-fast', 'klondike-win', 'no-help']);
-    // "Ansehen": the view on top; closing returns to the win sheet
-    await strip.locator('[data-action=achievements]').click();
+    // "Erfolge ›" (not a second "Ansehen"): the view on top, the four new ones tagged "Neu"; closing returns to the win sheet
+    const show = strip.locator('[data-action=achievements]');
+    await expect(show).toHaveText('Erfolge');
+    await expect(show).toHaveAttribute('aria-label', 'Erfolge ansehen');
+    await show.click();
     await expect(view(page)).toBeVisible();
     await expect(view(page).locator('[data-ach=no-help] .ach-status')).toContainText('Erreicht am ');
+    const fresh = await view(page).locator('.ach-item.fresh').evaluateAll((els) => els.map((e) => e.getAttribute('data-ach')));
+    expect(fresh).toEqual(['first-win', 'no-help', 'klondike-win', 'klondike-fast']);
+    await expect(view(page).locator('[data-ach=no-help] .ach-new')).toHaveText('Neu');
+    await expect(view(page).locator('[data-ach=no-help]')).toHaveAttribute('aria-label', /^Ohne Netz \(Neu\)\. Erreicht am /);
+    // the first new one is in view (once the sheet rests)
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    expect(await view(page).locator('[data-ach=first-win]').evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= innerHeight;
+    })).toBe(true);
     await page.locator('#achievements-close').click();
     await expect(view(page)).toHaveCount(0);
     await expect(page.locator('dialog[data-dialog=win]')).toBeVisible();
     await page.locator('dialog[data-dialog=win] button', { hasText: 'Alle Spiele' }).click();
     await expect(page.locator('[data-screen=launcher]')).toBeVisible();
-    await expect(page.locator('.ach-row-count')).toHaveText('4 von 24');
+    await expect(page.locator('.ach-row-count')).toHaveText('4 von 22');
   });
 
   for (const vp of [
@@ -176,13 +238,74 @@ test.describe('Erfolge', () => {
       const pb = await page.locator('#win-new').boundingBox();
       expect(pb).not.toBeNull();
       expect((pb?.y ?? 0) + (pb?.height ?? 0)).toBeLessThanOrEqual(vp.height);
-      const hit = await page.locator('#win-new').evaluate((b) => {
-        const r = b.getBoundingClientRect();
-        return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b;
-      });
-      expect(hit).toBe(true);
+      expect(await hitsItself(page, '#win-new')).toBe(true);
     });
   }
+
+  test('a quick game: a chain of 10 in TriPeaks unlocks on "Keine Züge mehr"; the strip covers no button', async ({ page }) => {
+    await presetSettings(page, { soundAsked: true, sound: true, autoPlay: 'off' });
+    await boot(page, '/?test=1&ach=1#/play/tripeaks?deal=1');
+    await load(page, CHAIN_TEN);
+    await tapAt(page, golden('6C'), 0.5);
+    const d = await overSheet(page);
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    const strip = d.locator('[data-over=achievements]');
+    await expect(strip.locator('.ach-text')).toHaveText('Neuer Erfolg: Lange Kette');
+    await expect(strip.locator('.ach-badge')).toHaveCount(1);
+    // two different buttons, two different words: the view vs. the board
+    await expect(strip.locator('[data-action=achievements]')).toHaveText('Erfolge');
+    await expect(d.locator('#over-look')).toHaveText('Ansehen');
+    // the primary button is in view at once; on a low landscape phone the sheet scrolls to the others
+    expect(await hitsItself(page, '#over-new')).toBe(true);
+    for (const id of ['#over-restart', '#over-home', '#over-look', '[data-over=achievements] [data-action=achievements]']) {
+      await d.locator(id).scrollIntoViewIfNeeded();
+      expect(await hitsItself(page, id), id).toBe(true);
+    }
+    const sb = await strip.boundingBox();
+    const nb = await d.locator('#over-new').boundingBox();
+    expect((sb?.y ?? 0) + (sb?.height ?? 0)).toBeLessThanOrEqual(nb?.y ?? 0);
+    expect((await fxLog(page)).at(-1)?.e).toBe('achievement');
+    const end = await page.evaluate(() => (window as unknown as { __solitaire: { lastEnd(): unknown } }).__solitaire.lastEnd());
+    expect(end).toMatchObject({ game: 'tripeaks', outcome: 'over', maxChain: 10, restarted: false });
+    const s = await store(page);
+    expect(Object.keys(s.unlocked)).toEqual(['tripeaks-chain']);
+    // "Partie neu starten": the same deal again is no record (the cards are known)
+    await d.locator('#over-restart').click();
+    await settle(page);
+    await load(page, CHAIN_TEN);
+    await tapAt(page, golden('6C'), 0.5);
+    const d2 = await overSheet(page);
+    await expect(d2.locator('[data-over=achievements]')).toHaveCount(0);
+    expect(await lastEnd(page)).toMatchObject({ game: 'tripeaks', restarted: true });
+  });
+
+  test('"Spiel wählen" with the number of the deal just played is a restart (known cards: no record)', async ({ page }) => {
+    await boot(page, '/?test=1&ach=1#/play/tripeaks?deal=1');
+    await load(page, CHAIN_TEN);
+    await page.locator('[data-action=menu]').click();
+    const no = (await page.locator('dialog[data-dialog=menu] [data-deal]').getAttribute('data-deal')) as string;
+    await page.locator('#menu-choose-deal').click();
+    await page.locator('#choose-deal-input').fill(no);
+    await page.locator('#choose-deal-play').click();
+    await page.locator('#confirm-yes').click();
+    await settle(page);
+    await load(page, CHAIN_TEN);
+    await tapAt(page, golden('6C'), 0.5);
+    const d = await overSheet(page);
+    await expect(d.locator('[data-over=achievements]')).toHaveCount(0);
+    expect(await lastEnd(page)).toMatchObject({ game: 'tripeaks', maxChain: 10, restarted: true });
+    expect((await store(page)).unlocked['tripeaks-chain']).toBeUndefined();
+    // another number is a new deal: it counts
+    await d.locator('#over-look').click();
+    await page.locator('[data-action=menu]').click();
+    await page.locator('#menu-choose-deal').click();
+    await page.locator('#choose-deal-input').fill(String(Number(no) + 1));
+    await page.locator('#choose-deal-play').click();
+    await settle(page);
+    await load(page, CHAIN_TEN);
+    await tapAt(page, golden('6C'), 0.5);
+    await expect((await overSheet(page)).locator('[data-over=achievements] .ach-text')).toHaveText('Neuer Erfolg: Lange Kette');
+  });
 
   test('without &ach=1: recorded, but no strip and no chime (other specs stay as they were)', async ({ page }) => {
     await winKlondike(page, '');
@@ -230,7 +353,9 @@ test.describe('Erfolge', () => {
     const colours: string[] = [];
     for (const [scheme, width, text] of [
       ['light', 320, 100],
+      ['light', 320, 130],
       ['dark', 360, 130],
+      ['dark', 320, 130],
     ] as const) {
       await page.setViewportSize({ width, height: 700 });
       await page.emulateMedia({ colorScheme: scheme });
@@ -248,6 +373,7 @@ test.describe('Erfolge', () => {
       colours.push(await view(page).evaluate((d) => getComputedStyle(d).backgroundColor));
       await page.locator('#achievements-close').click();
     }
-    expect(colours[0]).not.toBe(colours[1]);
+    expect(colours[0]).toBe(colours[1]);
+    expect(colours[0]).not.toBe(colours[2]);
   });
 });

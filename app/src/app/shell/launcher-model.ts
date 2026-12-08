@@ -79,14 +79,6 @@ export function tileLead(st: TileStats, result?: GameShelf['result']): readonly 
   return null;
 }
 
-/**
- * The one-time "Neu: Erfolge" card: only while ids from the first retroactive grant wait, never in
- * TEST_MODE without `&ach=1` (`allowed`) and never when achievements are not stored (`locked`).
- */
-export function showAchievementsCard(pending: readonly string[], allowed: boolean, locked: boolean): boolean {
-  return pending.length > 0 && allowed && !locked;
-}
-
 /** Launcher sections (GameEntry.group, absent = 'classic'), in registry order; empty groups are left out. */
 export function launcherSections(entries: readonly GameEntry[]): { group: 'classic' | 'quick'; entries: GameEntry[] }[] {
   const classic = entries.filter((e) => (e.group ?? 'classic') === 'classic');

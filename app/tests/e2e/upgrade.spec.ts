@@ -304,6 +304,14 @@ test('the installed legacy app becomes the new app: game, stats, draw preference
     expect(await page.evaluate(() => document.documentElement.dataset.scheme)).toBe('light');
     // legacy keys are still there (rollback)
     expect(await storageJSON(page, 'klondike.stats')).toMatchObject({ played: 13, won: 5 });
+    // Erfolge: what the migrated legacy stats prove (5 wins, best 3:10) is granted once, as
+    // "from earlier games", and waits for the one calm summary; Klondike was played before, so
+    // its short introduction never opened (it counts as seen)
+    const ach = (await storageJSON(page, 'solitaire/achievements')) as { unlocked: Record<string, number>; pending: string[]; retro: number };
+    expect(ach).toMatchObject({ unlocked: { 'first-win': 0, 'klondike-win': 0 }, pending: ['first-win', 'klondike-win'], retro: 1 });
+    expect(Object.keys(ach.unlocked)).toHaveLength(2);
+    expect(await storageJSON(page, 'solitaire/intro')).toEqual({ v: 1, seen: ['klondike'] });
+    await expect(page.locator('dialog[data-dialog=intro]')).toHaveCount(0);
 
     // the old deep link klondike/ lands in Klondike (from the service worker: works offline too)
     const deep = await page.goto(base + 'klondike/');

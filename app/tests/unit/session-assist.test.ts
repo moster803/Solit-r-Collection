@@ -56,8 +56,10 @@ describe('assisted flag', () => {
     const unstarted = JSON.parse(JSON.stringify(encodeSession(GameSession.deal(klondike, 9, o)))) as { flags: Record<string, unknown> };
     delete unstarted.flags.assisted;
     expect(decodeSession(klondike, unstarted)?.session.flags.assisted).toBe(false);
-    // a damaged value is not "true"
+    // a damaged value reads like a missing one: never "no help" for a started game
     raw.flags.assisted = 'yes';
+    expect(decodeSession(klondike, raw)?.session.flags.assisted).toBe(true);
+    raw.flags.counted = false;
     expect(decodeSession(klondike, raw)?.session.flags.assisted).toBe(false);
   });
 });

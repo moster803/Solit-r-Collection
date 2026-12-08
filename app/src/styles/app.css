@@ -910,16 +910,9 @@ body:has(.board .auto:not([hidden])) .toasts {
 .seg[data-setting='stats-game'] {
   margin-bottom: 0.7rem;
 }
-/* Klassiker over Schnelle Spiele: a break element ends the first group's row, so up to four games
-   share a row ("Klondike FreeCell Spider Yukon" / "TriPeaks Golf Pyramide"); a label that does
-   not fit still wraps */
+/* three games per row (Klassiker over Schnelle Spiele); a label that does not fit still wraps */
 .panel .seg[data-setting='stats-game'] button {
-  flex-basis: 22%;
-}
-.panel .seg .seg-break {
-  flex-basis: 100%;
-  height: 0;
-  margin-top: -0.3rem;
+  flex-basis: 30%;
 }
 
 /* ---------------------------------------------------------------- over sheet, scorecard (quick games) */
@@ -991,7 +984,7 @@ body:has(.board .auto:not([hidden])) .toasts {
   overflow: visible;
 }
 .ach-badge .bg {
-  fill: color-mix(in srgb, var(--accent) 14%, var(--surface-2));
+  fill: color-mix(in srgb, var(--accent) 28%, var(--surface-2));
 }
 .ach-badge .ring {
   fill: none;
@@ -1018,12 +1011,15 @@ body:has(.board .auto:not([hidden])) .toasts {
 }
 .ach-badge .mk text {
   fill: var(--on-accent);
-  font: 700 9.5px/1 var(--font-rank);
+  font: 700 11px/1 var(--font-rank);
   text-anchor: middle;
 }
 /* not reached yet: a faded badge with a dashed ring; the text keeps full contrast */
 .ach-item.locked .ach-badge {
   opacity: 0.45;
+}
+.ach-item.locked .ach-badge .bg {
+  fill: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
 }
 .ach-item.locked .ach-badge .ring {
   stroke-dasharray: 3.3 3.3;
@@ -1067,11 +1063,11 @@ body:has(.board .auto:not([hidden])) .toasts {
   flex: none;
 }
 .ach-strip .ach-badge {
-  width: 1.75rem;
-  height: 1.75rem;
+  width: 2.25rem;
+  height: 2.25rem;
 }
 .ach-strip .ach-badges .ach-badge + .ach-badge {
-  margin-left: -0.45rem;
+  margin-left: -0.6rem;
 }
 .panel .ach-strip .ach-text {
   flex: 1 1 auto;
@@ -1086,9 +1082,16 @@ body:has(.board .auto:not([hidden])) .toasts {
   -webkit-box-orient: vertical;
 }
 .panel .ach-strip button.ach-show {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1rem;
   margin: 0;
   min-height: 2.75rem;
-  padding: 0 0.5rem;
+  padding: 0 0.3rem 0 0.5rem;
+}
+.ach-strip button.ach-show .chev {
+  width: 1.1rem;
+  height: 1.1rem;
 }
 @keyframes ach-pop {
   from {
@@ -1181,11 +1184,30 @@ body:has(.board .auto:not([hidden])) .toasts {
 }
 .ach-status {
   font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--text);
+  font-weight: 500;
+  color: var(--muted);
 }
 .ach-item:not(.locked) .ach-status {
+  font-weight: 600;
   color: var(--accent);
+}
+/* unlocked just now (the view opened from the strip) */
+.ach-new {
+  display: inline-block;
+  margin-left: 0.45rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 99px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  vertical-align: 0.12em;
+}
+@media (forced-colors: active) {
+  .ach-new {
+    border: 1px solid CanvasText;
+  }
 }
 .panel .ach-note {
   margin: 1rem 0 1rem;
@@ -1206,14 +1228,18 @@ body:has(.board .auto:not([hidden])) .toasts {
 .intro-list li::marker {
   color: var(--accent);
 }
-.panel .variant-note {
-  padding: 0.55rem 0.75rem;
-  border-radius: var(--radius-ctl);
-  background: var(--surface-2);
-  border: 1px solid var(--surface-line);
-  font-size: 0.92rem;
-}
 .panel .intro-panel .note,
 .intro-panel .note {
   margin: 0 0 1rem;
+}
+/* a low screen (landscape phone, large text): "Los geht’s" stays in view while the text scrolls */
+@media (max-height: 540px) {
+  .intro-panel > .row:last-child {
+    position: sticky;
+    bottom: 0;
+    margin: 0 -1.25rem;
+    padding: 0.6rem 1.25rem 0.5rem;
+    background: var(--surface);
+    box-shadow: 0 -1px 0 var(--surface-line);
+  }
 }

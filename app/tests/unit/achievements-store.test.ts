@@ -28,13 +28,17 @@ describe('achievements store', () => {
     expect(r).toEqual({
       v: 1,
       unlocked: { 'first-win': 0, 'wins-25': 1_700_000_000_123, 'from-a-newer-build': 5 },
-      days: { last: '2026-12-07', run: 3, best: 3, count: 3 },
+      days: { last: '2026-12-07', count: 1 },
       bestChain: { tripeaks: 8 },
       retro: 1,
       pending: ['first-win', 'wins-25'],
+      shown: 0,
     });
-    // a broken day string drops the run (it cannot continue), keeps the counts it can
-    expect(validateAchievements({ v: 1, days: { last: '7.12.2026', run: 4, best: 6, count: 9 } })?.days).toEqual({ last: null, run: 0, best: 6, count: 9 });
+    expect(validateAchievements({ v: 1, shown: 1 })?.shown).toBe(1);
+    expect(validateAchievements({ v: 1, shown: 'x' })?.shown).toBe(0);
+    // a broken day string is dropped, the count kept; fields of other builds (run, best) are ignored
+    expect(validateAchievements({ v: 1, days: { last: '7.12.2026', run: 4, best: 6, count: 9 } })?.days).toEqual({ last: null, count: 9 });
+    expect(validateAchievements({ v: 1, days: { last: '2026-12-07', count: Infinity } })?.days).toEqual({ last: '2026-12-07', count: 1 });
     expect(validateAchievements({ v: 1, unlocked: [1, 2], days: 'x', bestChain: null, retro: -3, pending: 'x' })).toEqual(emptyAchievements());
   });
 
@@ -77,7 +81,7 @@ describe('achievements store', () => {
 
   it('round trip through the Kv', () => {
     const { kv } = kvWith();
-    const s = { ...emptyAchievements(), unlocked: { 'no-help': 1_765_000_000_000 }, days: { last: '2026-12-07', run: 2, best: 4, count: 11 }, bestChain: { tripeaks: 9 }, retro: 1, pending: ['first-win'] };
+    const s = { ...emptyAchievements(), unlocked: { 'no-help': 1_765_000_000_000 }, days: { last: '2026-12-07', count: 11 }, bestChain: { tripeaks: 9 }, retro: 1, pending: ['first-win'] };
     saveAchievements(kv, s);
     expect(loadAchievements(kv).store).toEqual(s);
   });

@@ -36,7 +36,6 @@ test.describe('Kurze Einführung', () => {
     await expect(sheet(page).locator('[data-intro=goal]')).toHaveText('Ziel: Räume alle sieben Spalten ab.');
     await expect(sheet(page).locator('[data-intro=bullets] li')).toHaveCount(4);
     await expect(sheet(page).locator('[data-intro=later]')).toHaveText('Diese Hilfe findest du jederzeit im Menü unter „So geht’s“.');
-    await expect(sheet(page).locator('[data-intro=variant]')).toHaveCount(0);
     expect(await seen(page)).toEqual(['golf']);
     // the timer does not run while it is open
     const t0 = await page.locator('[data-hud=time]').textContent();
@@ -124,4 +123,29 @@ test.describe('Kurze Einführung', () => {
     // the sheet follows the scheme (Salbei light, Kiefer dark)
     expect(bgs[0]).not.toBe(bgs[1]);
   });
+
+  for (const [game, text] of [
+    ['freecell', 100],
+    ['pyramid', 130],
+  ] as const) {
+    test(`a low landscape phone (740 × 360, ${text} % text): "Los geht’s" is in view at once, the text scrolls (${game})`, async ({ page }, info) => {
+      test.skip(info.project.name !== 'galaxy-portrait', 'sizes are set per test');
+      await page.setViewportSize({ width: 740, height: 360 });
+      await page.addInitScript((pct) => document.addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = `${pct}%`)), text);
+      await open(page, game, '&intro=1', 12);
+      await expect(sheet(page)).toBeVisible();
+      await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+      const hits = (): Promise<boolean> =>
+        page.locator('#intro-ok').evaluate((b) => {
+          const r = b.getBoundingClientRect();
+          return r.bottom <= innerHeight && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b;
+        });
+      expect(await hits()).toBe(true);
+      // the bullets are reachable by scrolling, the button stays
+      await sheet(page).locator('[data-intro=bullets] li').last().scrollIntoViewIfNeeded();
+      expect(await hits()).toBe(true);
+      await page.locator('#intro-ok').click();
+      await expect(sheet(page)).toHaveCount(0);
+    });
+  }
 });

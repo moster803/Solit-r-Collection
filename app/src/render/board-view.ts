@@ -24,7 +24,7 @@ import type { LayoutSpec, Orientation } from '../engine/pile';
 import type { GameState, PileId } from '../engine/state';
 import { faceMarkup } from './card-art';
 import { buriedCards, chooseOrientation, coveredCards, computeLayout, landingRect, spentCards, type BoardLayout, type CardPos, type LayoutTuning, type Rect, type Viewport } from './layout-engine';
-import { EASE, MOTION, approach, liftScaleAt, stackTrailK, tiltDecay, tiltFor, type MotionLevel } from './motion';
+import { EASE, MOTION, approach, liftScaleAt, tiltDecay, tiltFor, type MotionLevel } from './motion';
 
 export type FxEvent = 'pick' | 'place' | 'nope' | 'flip' | 'draw' | 'recycle' | 'foundation' | 'suitComplete' | 'chain';
 /**
@@ -1033,8 +1033,8 @@ export class BoardView {
         q.x = tx;
         q.y = ty;
       } else {
-        // child cards trail by about a frame per index ("string of cards"), capped (MOTION.stackTrailCap)
-        const kj = stackTrailK(k, j);
+        // child cards trail by about a frame per index ("string of cards")
+        const kj = Math.pow(k, 1 + (j - 1) * 0.35);
         q.x += (tx - q.x) * kj;
         q.y += (ty - q.y) * kj;
         if (Math.abs(tx - q.x) > 0.2 || Math.abs(ty - q.y) > 0.2) unsettled = true;

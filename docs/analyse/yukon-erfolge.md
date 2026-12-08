@@ -1,6 +1,35 @@
 # Yukon, Erfolge and Kurze Einführung: specification and build plan (Phase 7)
 
-Status: spec for the build. Nothing here is code yet. English like the other files in `docs/analyse/`. Every German
+Status (Phase 7 as shipped): **Erfolge and Kurze Einführung shipped for the six existing games; Yukon is postponed.**
+The interrupted Yukon draft (engine, tests) is kept on branch `claude/phase7-yukon` and is not part of the app: no
+registry entry, no tile, no achievements, no intro text. Sections §2–§12, §18.1 and the Yukon parts of §13, §16 and
+§19 describe that postponed work; the rest is what shipped, with these deviations:
+
+- Catalogue: **22** achievements (6 general, 3 each for Klondike, FreeCell, Spider and Golf, 2 each for TriPeaks and
+  Pyramide). Dropped besides the three Yukon ones: `days-3` "Dranbleiben" and `days-7` "Eine ganze Woche" — runs of
+  consecutive days are a pressure mechanic ("come back tomorrow or lose it"); `days-10` "Stammgast" (10 distinct win
+  days, gaps cost nothing) stays. The store's `days` keeps only `{ last, count }`.
+- `pyramid-pass1` also requires `!restarted` (a restarted deal has a known stock).
+- The one-time summary card appears on **at most two app starts** until it is answered (store field `shown`,
+  `SUMMARY_SHOWS = 2`; on its last start `pending` is cleared the moment it appears), so a first tap on
+  "Weiterspielen" does not lose it. Within one start it stays on the start page until it is answered or a game is
+  opened (`AppContext.takeAchievementsSummary`).
+- Strip button: "Erfolge ›" (`aria-label` "Erfolge ansehen"), not "Ansehen" (the "Keine Züge mehr" sheet already has
+  "Ansehen" for the board). The view opened from it tags the new ids "Neu" and scrolls the first into view.
+- View: a locked item shows a status line only once it has progress (`have > 0`, muted, weight 500); with none the
+  dashed badge says it and the `aria-label` says "Noch offen". Unlocked badges have a stronger accent fill.
+- Win days: a day counts only when it is later than `days.last` (a clock or time zone going back never counts a day
+  twice). Saves merge what another tab stored meanwhile (`mergeAchievements`). "Spiel wählen" with the number of the
+  deal just played (counted) is a restart (`restarted`), like "Partie neu starten".
+- Boot: `startAchievements(kv, stats, games)` (`src/achievements/boot.ts`) runs after the migrations, so the migrated
+  legacy Klondike bucket (001) and the beta import (002) count for the retroactive grant (unit test on the captured
+  legacy saves: `tests/unit/achievements-retro.test.ts`; the upgrade E2E checks it on the real legacy → new app path).
+- Not shipped because only Yukon needed them: the `kingOnly` / `sameSuit` refusal codes (A5), `fill.minPx` (A2), the
+  capped drag trail `MOTION.stackTrailCap` (A1) and the two-row 7-game Statistik switch (A10). The six games behave
+  exactly as before apart from the new features.
+- Intro: no variant notes (only Yukon had one). Settings toggle as specified (§16.3).
+
+Original status: spec for the build. English like the other files in `docs/analyse/`. Every German
 UI string is quoted verbatim. Shared strings go into `app/src/app/i18n/de.ts`. Game meta, option and pile labels stay
 in `games/yukon/`, the same exception the other six games use.
 
@@ -357,15 +386,15 @@ Kinds: **S** = holds from the statistics alone (checked at every game end **and*
 | `wins-25` | – | Eingespielt | Gewinne insgesamt 25 Spiele. | S: Σ won ≥ 25 | Σ won / 25 | laurel · 25 |
 | `wins-100` | – | Hundert Siege | Gewinne insgesamt 100 Spiele. | S: Σ won ≥ 100 | Σ won / 100 | laurel · 100 |
 | `all-games` | – | Rundreise | Gewinne jedes Spiel der Sammlung mindestens einmal. | S: every registered game `T(g).won` ≥ 1 | games won / registered | compass |
-| `no-help` | – | Ohne Netz | Gewinne einen Klassiker ohne Rückgängig und ohne Tipp. | E: won, classic game, `!assisted`, `!restarted` | – | feather |
-| `days-3` | – | Dranbleiben | Gewinne an 3 Tagen hintereinander. | E: won and `store.days.run` ≥ 3 after this win | "Gerade n Tage in Folge" | sun · 3 |
-| `days-7` | – | Eine ganze Woche | Gewinne an 7 Tagen hintereinander. | E: run ≥ 7 | same | sun · 7 |
+| `no-help` | – | Ohne Netz | Gewinne einen Klassiker, ohne „Zurück“ oder einen Tipp zu nutzen. | E: won, classic game, `!assisted`, `!restarted` | – | feather |
+| ~~`days-3`~~ (not shipped, see Status) | – | Dranbleiben | Gewinne an 3 Tagen hintereinander. | E: won and `store.days.run` ≥ 3 after this win | "Gerade n Tage in Folge" | sun · 3 |
+| ~~`days-7`~~ (not shipped, see Status) | – | Eine ganze Woche | Gewinne an 7 Tagen hintereinander. | E: run ≥ 7 | same | sun · 7 |
 | `days-10` | – | Stammgast | Gewinne an 10 verschiedenen Tagen. | E: `store.days.count` ≥ 10 | count / 10 | calendar · 10 |
 | `klondike-win` | klondike | Goldrausch | Gewinne Klondike. | S: `T.won` ≥ 1 (legacy bucket included) | – | game glyph |
 | `klondike-draw3` | klondike | Drei auf einmal | Gewinne Klondike mit 3 Karten vom Stapel. | S: Σ won of buckets `draw3*` ≥ 1 | – | game · 3 |
 | `klondike-fast` | klondike | Flinke Finger | Gewinne Klondike in weniger als 3 Minuten. | S: `T.bestTimeMs` < 180 000 | best time | clock |
 | `freecell-win` | freecell | Freie Bahn | Gewinne FreeCell. | S: won ≥ 1 | – | game |
-| `freecell-10` | freecell | Zellenkunde | Gewinne 10 Partien FreeCell. | S: won ≥ 10 | won / 10 | game · 10 |
+| `freecell-10` | freecell | Zellenkunde | Gewinne FreeCell zehnmal. | S: won ≥ 10 | won / 10 | game · 10 |
 | `freecell-2cells` | freecell | Mit wenig Platz | Gewinne FreeCell mit nur 2 freien Zellen. | S: `B('cells2').won` ≥ 1 | – | game · 2 |
 | `spider-win` | spider | Erstes Netz | Gewinne Spider. | S: won ≥ 1 | – | game |
 | `spider-2` | spider | Zweifarbig | Gewinne Spider mit 2 Farben. | S: `B('suits2').won` ≥ 1 | – | game · 2 |
@@ -376,7 +405,7 @@ Kinds: **S** = holds from the statistics alone (checked at every game end **and*
 | `tripeaks-win` | tripeaks | Gipfelstürmer | Räume in TriPeaks alle drei Gipfel ab. | S: won ≥ 1 | – | game |
 | `tripeaks-chain` | tripeaks | Lange Kette | Spiele in TriPeaks eine Kette aus 10 Karten. | E: `e.maxChain` ≥ 10 (won **or** over) | "Längste Kette bisher: n" (`store.bestChain.tripeaks`) | chain · 10 |
 | `golf-win` | golf | Eingelocht | Räume in Golf alle sieben Spalten ab. | S: won ≥ 1 | – | game |
-| `golf-under` | golf | Unter Par | Gewinne Golf mit mindestens 3 Karten im Stapel. | S: `totals(golf, lowerIsBetter).bestResult` ≤ −3 | – | game · −3 |
+| `golf-under` | golf | Unter Par | Räume in Golf alle Spalten ab, während noch mindestens 3 Karten im Stapel liegen. | S: `totals(golf, lowerIsBetter).bestResult` ≤ −3 | – | game · −3 |
 | `golf-round` | golf | Neun Löcher | Spiele eine Runde Golf über 9 Löcher zu Ende. | S: `T.rounds` ≥ 1 | – | flag · 9 |
 | `pyramid-win` | pyramid | Ganz oben | Räume die Pyramide ab. | S: won ≥ 1 | – | game |
 | `pyramid-pass1` | pyramid | Im ersten Anlauf | Räume die Pyramide ab, ohne den Stapel umzudrehen. | E: won and `(e.counters.pass ?? 1) === 1` | – | game · 1 |
@@ -555,7 +584,7 @@ pulses); recipe `'achievement'` in `synth.ts`: two soft bell tones a fourth apar
 **klondike** — goal: "Lege alle Karten nach Farben geordnet von Ass bis König auf die vier Ablagen."
 - "In den Spalten legst du absteigend und abwechselnd rot und schwarz an, zum Beispiel eine rote 9 auf eine schwarze 10."
 - "Auf eine leere Spalte passt nur ein König."
-- "Tippe auf den Stapel für neue Karten. Ist er leer, tippe noch einmal, um ihn umzudrehen."
+- "Tippe auf den Stapel für neue Karten. Ist er leer, tippe noch einmal, um ihn umzudrehen (so oft es die Spielregeln erlauben)."
 - "Antippen legt eine Karte an die beste Stelle. Ziehen geht auch."
 
 **freecell** — goal: "Lege alle Karten nach Farben geordnet von Ass bis König auf die vier Ablagen."
@@ -577,7 +606,7 @@ pulses); recipe `'achievement'` in `synth.ts`: two soft bell tones a fourth apar
 - variant note `russian` (shown as an extra paragraph when the variant key is `russian`): "Spielart Russisch: Eine Karte passt nur auf die nächsthöhere Karte derselben Farbe, zum Beispiel Herz 9 auf Herz 10."
 
 **tripeaks** — goal: "Räume alle Karten der drei Gipfel ab."
-- "Tippe eine freie Karte an, die einen Wert höher oder niedriger ist als die offene Karte unten. Sie wird zur neuen offenen Karte."
+- "Tippe eine freie Karte an (auf ihr liegt keine andere), die einen Wert höher oder niedriger ist als die offene Karte unten. Sie wird zur neuen offenen Karte."
 - "Ass und König schließen aneinander an (änderbar in den Spielregeln)."
 - "Geht nichts mehr, tippe auf den Stapel. Lange Ketten ohne neue Stapelkarte bringen mehr Punkte."
 
@@ -585,11 +614,11 @@ pulses); recipe `'achievement'` in `synth.ts`: two soft bell tones a fourth apar
 - "Tippe die unterste Karte einer Spalte an, wenn sie einen Wert höher oder niedriger ist als die offene Karte unten."
 - "Ass und König schließen aneinander an (änderbar in den Spielregeln)."
 - "Geht nichts mehr, tippe auf den Stapel."
-- "Je weniger Karten am Ende übrig sind, desto besser. Was im Stapel übrig bleibt, zählt als Minus."
+- "Je weniger Karten in den Spalten liegen bleiben, desto besser. Räumst du alle ab, zählt jede Karte im Stapel als Minuspunkt."
 
 **pyramid** — goal: "Räume die Pyramide ab."
 - "Zwei freie Karten, die zusammen 13 ergeben, verschwinden. Bube zählt 11, Dame 12. Ein König geht allein."
-- "Frei ist eine Karte, auf der keine andere mehr liegt. Auch die offene Karte neben dem Stapel ist frei."
+- "Frei ist eine Karte, auf der keine andere mehr liegt. Auch die offene Karte neben dem Stapel und die oberste Karte des Abwurfstapels sind frei."
 - "Tippe auf den Stapel für eine neue Karte. Wie oft du ihn umdrehen darfst, stellst du in den Spielregeln ein."
 
 ### 16.2 Sheet
