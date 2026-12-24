@@ -20,6 +20,7 @@ import {
   type GameEndEvent,
   type GameRef,
 } from '../achievements';
+import { DailyLog } from '../daily/store';
 import { GAMES } from '../games/registry';
 
 export const CHANNEL: 'next' | 'stable' = typeof __APP_CHANNEL__ === 'string' ? __APP_CHANNEL__ : 'next';
@@ -50,6 +51,8 @@ export class AppContext {
   achievements: AchievementStore;
   /** Achievements are never written (read-only Kv, or a newer build's value is stored): no notices either. */
   achievementsLocked: boolean;
+  /** "Tagesaufgabe": which days were played (read when needed: nothing at boot). */
+  readonly daily: DailyLog;
   /** The last game end handed to `recordEnd` (test hook). */
   lastEnd: GameEndEvent | null = null;
   /** The one-time summary card's state in this session (takeAchievementsSummary). */
@@ -63,6 +66,7 @@ export class AppContext {
     this.migration = runMigrations(this.kv, storage);
     // Data from a newer app version (rollback): play, but never overwrite anything.
     if (this.migration.newer) this.kv.readOnly = true;
+    this.daily = new DailyLog(this.kv);
     this.settings = loadSettings(this.kv);
     this.stats = loadStats(this.kv);
     // achievements after the stats: once per catalogue version, what the stats already prove is

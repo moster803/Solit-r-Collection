@@ -56,4 +56,7 @@ export const ICONS = {
   /** Erfolge: a medal on two ribbons. */
   medal: '<path d="M8.5 3.5 10.8 9M15.5 3.5 13.2 9"/><circle cx="12" cy="14.5" r="5.5"/><path d="m12 11.8.9 1.8 2 .3-1.4 1.4.3 2-1.8-1-1.8 1 .3-2-1.4-1.4 2-.3z"/>',
   chevron: '<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>',
+  /** Tagesaufgabe */
+  calendar: '<rect x="4" y="5.5" width="16" height="15" rx="2.5"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/><path d="M8.3 14h.1M12 14h.1M15.7 14h.1M8.3 17.2h.1M12 17.2h.1"/>',
+  check: '<path d="m5.5 12.5 4.3 4.3 8.7-9.6"/>',
 } as const;

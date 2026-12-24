@@ -9,6 +9,7 @@
  */
 
 import { GAMES, loadGame } from '../games/registry';
+import { loadDaily, loadForPlay, type DailyPlay } from './game/load';
 import type { AnyGameModule } from '../games/types';
 import { AppContext, IS_BETA } from './context';
 import { h } from './dom';
@@ -24,6 +25,10 @@ import { applyAppearance } from './theme';
 import { motionLevel, setAnimationSetting } from './motion';
 import { installFeedback, type FeedbackPlayer } from './feedback-player';
 import { EASE, MOTION } from '../render/motion';
+import { runningDaily } from '../daily/store';
+import { dayInfo } from '../daily/model';
+import { onNewDay, today } from './daily/today';
+import { refreshDailyCard } from './daily/card';
 
 interface RouteState {
   route?: true;
@@ -59,11 +64,13 @@ export class App {
     addEventListener('pageshow', (e) => {
       if ((e as PageTransitionEvent).persisted && this.current?.name === 'launcher') void this.show({ name: 'launcher' });
     });
+    // midnight, or a changed clock, while the start page is open: its card shows the new day
+    onNewDay(() => refreshDailyCard(this));
     const initial = parseRoute(location.hash);
-    if (initial.name === 'play') {
+    if (initial.name !== 'launcher') {
       history.replaceState({ route: true }, '', routeHash({ name: 'launcher' }));
       history.pushState({ route: true, fromLauncher: true } satisfies RouteState, '', routeHash(initial));
-      this.pendingStart = { deal: initial.deal };
+      if (initial.name === 'play') this.pendingStart = { deal: initial.deal };
     } else {
       history.replaceState({ route: true }, '', routeHash(initial));
     }
@@ -82,25 +89,41 @@ export class App {
   private async show(r: Route): Promise<void> {
     const token = ++this.showToken;
     this.current = r;
-    if (r.name === 'play') {
+    if (r.name !== 'launcher') {
+      const opts = this.pendingStart;
+      this.pendingStart = {};
       let game: AnyGameModule;
+      let daily: DailyPlay | null = null;
       try {
-        game = await loadGame(r.game);
+        if (r.name === 'daily') {
+          this.flushSave(); // a first move is saved with a delay
+          const running = runningDaily(this.ctx.kv);
+          // an address from the history or a bookmark: a day without a challenge (yet) …
+          const found = dayInfo(r.day, today(), running?.day ?? null, this.ctx.daily).state === 'future' ? null : await loadDaily(r.day);
+          // … or not the one that is running: never replaced without asking
+          const ask = found && running && running.day !== r.day && !opts.leave;
+          if (!found || ask) {
+            if (token !== this.showToken) return;
+            await this.showLauncherInstead();
+            if (ask) this.playDaily(r.day);
+            else toast(t.daily.none, 4000);
+            return;
+          }
+          ({ game, daily } = found);
+        } else game = await loadForPlay(r.game);
       } catch {
-        history.replaceState({ route: true }, '', routeHash({ name: 'launcher' }));
-        return this.show({ name: 'launcher' });
+        if (r.name === 'daily') toast(t.toast.viewFailed, 4000);
+        return this.showLauncherInstead();
       }
       if (token !== this.showToken) return;
       this.teardown();
       // the start page's one-time summary card ends with it
       this.ctx.endAchievementsSummary();
-      const screen = new GameScreen(this, game);
+      const screen = new GameScreen(this, game, daily);
       this.game = screen;
       this.mount(screen.root);
-      const opts = this.pendingStart;
-      this.pendingStart = {};
       screen.start(opts);
-      if (r.deal !== null) {
+      if (r.name === 'play' && r.deal !== null) {
         // don't re-deal on reload
         history.replaceState(history.state, '', routeHash({ name: 'play', game: r.game, deal: null }));
         this.current = { name: 'play', game: r.game, deal: null };
@@ -110,8 +133,14 @@ export class App {
       this.mount(renderLauncher(this));
     }
     const appTitle = IS_BETA ? t.appNameBeta : t.appName;
-    document.title = r.name === 'play' ? `${this.game?.game.meta.title ?? ''} · ${appTitle}` : appTitle;
+    document.title = r.name === 'play' ? `${this.game?.game.meta.title ?? ''} · ${appTitle}` : r.name === 'daily' ? `${t.daily.title} · ${appTitle}` : appTitle;
     this.markReady();
+  }
+
+  /** The address cannot be shown: the start page takes its place. */
+  private showLauncherInstead(): Promise<void> {
+    history.replaceState({ route: true }, '', routeHash({ name: 'launcher' }));
+    return this.show({ name: 'launcher' });
   }
 
   /**
@@ -150,10 +179,48 @@ export class App {
   /* ------------------------------------------------------------ navigation */
 
   playGame(id: string, o: StartOptions = {}): void {
+    this.go({ name: 'play', game: id, deal: null }, o);
+  }
+
+  /** Opens a game screen. From another game it takes that one's place, so Back always leads to the start page. */
+  private go(r: Route, o: StartOptions): void {
     this.pendingStart = o;
-    const r: Route = { name: 'play', game: id, deal: null };
-    history.pushState({ route: true, fromLauncher: true } satisfies RouteState, '', routeHash(r));
+    if (this.current?.name === 'launcher') history.pushState({ route: true, fromLauncher: true } satisfies RouteState, '', routeHash(r));
+    else history.replaceState(history.state, '', routeHash(r));
     void this.show(r);
+  }
+
+  /**
+   * "Tagesaufgabe": starts or continues the challenge of `day`, from the start page, the calendar or
+   * a sheet (all of them close). There is one running challenge at a time: another day is only
+   * begun after asking.
+   */
+  playDaily(day: string): void {
+    const start = async (leave: boolean): Promise<void> => {
+      await this.dialogs.closeAll();
+      // it is on the table already
+      if (this.current?.name === 'daily' && this.current.day === day && this.game && !this.game.session.state.won) return;
+      this.go({ name: 'daily', day }, { leave });
+    };
+    this.flushSave();
+    const running = runningDaily(this.ctx.kv);
+    if (!running || running.day === day) {
+      void start(false);
+      return;
+    }
+    const D = t.daily;
+    const other = D.fmtDay(running.day, today());
+    this.dialogs.open({
+      name: 'confirm-daily',
+      title: D.otherTitle,
+      body: [h('p', {}, D.otherText(other, !!this.ctx.daily.solved(running.day)))],
+      role: 'alertdialog',
+      kind: 'center',
+      actions: [
+        [{ label: D.otherKeep(other), id: 'daily-keep', onClick: () => this.playDaily(running.day) }],
+        [{ label: D.otherStart(D.fmtDay(day, today())), primary: true, id: 'confirm-yes', onClick: () => void start(true) }],
+      ],
+    });
   }
 
   async goLauncher(): Promise<void> {
@@ -191,6 +258,7 @@ export class App {
       game,
       moreGames,
       gameInProgress: !!running?.inProgress,
+      daily: !!running?.daily,
       onChange: () => {
         changed = true;
         applyAppearance(this.ctx.settings.global);
@@ -309,6 +377,30 @@ export class App {
     const handle = replace && !replace.closed ? this.dialogs.replace(replace, opts) : this.dialogs.open(opts);
     handle.el.querySelector('.ach-item.fresh')?.scrollIntoView({ block: 'center' });
     return handle;
+  }
+
+  /** The calendar of the "Tagesaufgabe" (lazy chunk, precached), on top of what is open; `day` is chosen first. */
+  async openCalendar(day = today()): Promise<void> {
+    let view: typeof import('./daily/calendar');
+    try {
+      view = await import('./daily/calendar');
+    } catch {
+      toast(t.toast.viewFailed, 4000);
+      return;
+    }
+    // a second tap while the chunk was loading
+    if (this.dialogs.top?.opts.name === 'calendar') return;
+    this.flushSave();
+    const cal = view.buildCalendar({ log: this.ctx.daily, running: runningDaily(this.ctx.kv), day, play: (d) => this.playDaily(d), close: () => void this.dialogs.close(handle) });
+    const handle: DialogHandle = this.dialogs.open({
+      name: 'calendar',
+      title: t.daily.title,
+      className: 'cal-panel',
+      body: cal.body,
+      onClose: cal.dispose,
+    });
+    cal.focus();
+    handle.el.scrollTop = 0;
   }
 
   /* ------------------------------------------------------------ update support */

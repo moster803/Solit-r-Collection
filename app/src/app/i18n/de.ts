@@ -27,6 +27,21 @@ export interface IntroText {
   bullets: readonly string[];
 }
 
+const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'] as const;
+const MONTHS_SHORT = ['Jan.', 'Feb.', 'März', 'Apr.', 'Mai', 'Juni', 'Juli', 'Aug.', 'Sept.', 'Okt.', 'Nov.', 'Dez.'] as const;
+/** Sunday first, as Date counts them. */
+const WEEKDAYS = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'] as const;
+/**
+ * Calendar days are text ('2026-12-24', src/daily/days.ts). Own names instead of Intl: the start page
+ * writes one on every render, and setting up a DateTimeFormat costs milliseconds on a phone.
+ */
+const month = (day: string): number => Number(day.slice(5, 7)) - 1;
+const dayNumber = (day: string): string => String(Number(day.slice(8, 10)));
+/** "24. Dezember", with the year when it is not `ref`'s. */
+const fmtDay = (day: string, ref: string): string => `${dayNumber(day)}.\u00a0${MONTHS[month(day)]}${day.slice(0, 4) === ref.slice(0, 4) ? '' : `\u00a0${day.slice(0, 4)}`}`;
+/** "Donnerstag, 24. Dezember". */
+const fmtWeekday = (day: string, ref: string): string => `${WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()]}, ${fmtDay(day, ref)}`;
+
 /** Best results on a game tile, as [text before, number, text after] ("Rekord ", "810", " Punkte"). */
 type Parts = readonly [string, string, string];
 const bestPointsParts = (n: number): Parts => ['Rekord ', fmtInt(n), ' Punkte'];
@@ -104,6 +119,82 @@ export const de = {
     version: (v: string): string => `Version ${v}`,
   },
 
+  /**
+   * "Tagesaufgabe" (src/daily, src/app/daily). No pressure: no streaks, nothing "missed" or "lost",
+   * a day that was not played is simply still open.
+   */
+  daily: {
+    title: 'Tagesaufgabe',
+    dayNumber,
+    /** "24. Dezember"; `ref` = the player's today (another year is named). */
+    fmtDay,
+    fmtWeekday,
+    /** "Do, 24. Dezember": the start page's card, on one line down to 320 px. */
+    fmtShort: (day: string): string => fmtWeekday(day, day).replace(/^(..).*?,/, '$1,'),
+    /** "Dezember 2026" from '2026-12'. */
+    fmtMonth: (m: string): string => `${MONTHS[month(m)]} ${m.slice(0, 4)}`,
+    monthShort: (day: string): string => MONTHS_SHORT[month(day)] ?? '',
+    /** Column heads of the calendar, Monday first: [short, spoken]. */
+    weekdays: [...WEEKDAYS.slice(1), WEEKDAYS[0]].map((d) => [d.slice(0, 2), d] as const),
+    /** The game's header ("24. Dez. · 1 Karte"). */
+    tag: (day: string): string => `${dayNumber(day)}. ${MONTHS_SHORT[month(day)]}`,
+    /** The menu and the win sheet ("Geschafft!") name the day in full. */
+    of: (day: string, ref: string): string => `Tagesaufgabe vom ${fmtDay(day, ref)}`,
+    /** State of a day on the start page. */
+    open: 'Offen',
+    /** … there with the game's name (a running or solved day needs no introduction). */
+    openCard: 'Klondike · Offen',
+    running: 'Läuft',
+    solved: 'Geschafft',
+    /** Start page: the card (its tap) and the button beside it. */
+    cardAria: (day: string, state: string): string => `Tagesaufgabe, ${fmtWeekday(day, day)}. ${state}.`,
+    calendar: 'Kalender',
+    calendarAria: 'Kalender der Tagesaufgaben',
+
+    /* calendar */
+    prevMonth: 'Vorheriger Monat',
+    nextMonth: 'Nächster Monat',
+    count: (done: number, all: number): string => `${done} von ${all} geschafft`,
+    today: 'heute',
+    future: 'noch nicht spielbar',
+    stateOpen: 'Noch offen',
+    stateFuture: 'Noch nicht spielbar',
+    stateRunning: (ms: number, moves: number): string => `Läuft: Zeit ${fmtTime(ms)}, ${moves === 1 ? '1 Zug' : `${fmtInt(moves)} Züge`}`,
+    /** The day's best time and fewest moves (0 = unknown). */
+    best: (ms: number, moves: number): string =>
+      ['Geschafft', ...(ms ? [`Bestzeit ${fmtTime(ms)}`] : []), ...(moves ? [moves === 1 ? '1 Zug' : `${fmtInt(moves)} Züge`] : [])].join(' · '),
+    play: 'Spielen',
+    resume: 'Weiterspielen',
+    again: 'Nochmal spielen',
+    note: 'Jeden Tag ein Klondike-Spiel, für alle dasselbe. Es ist immer lösbar: mit perfektem Spiel und Kenntnis aller Karten. Verlieren kannst du trotzdem.',
+    close: 'Schließen',
+
+    /* another day while one is running (one running challenge at a time) */
+    otherTitle: 'Andere Tagesaufgabe beginnen?',
+    /** `solved`: the running day has its tick already (it is played again). */
+    otherText: (running: string, solved: boolean): string =>
+      `Die Aufgabe vom ${running} läuft noch. Sie wird dann beendet und zählt als nicht gewonnen. ${solved ? 'Dein Häkchen bleibt, und du' : 'Du'} kannst sie später von vorn spielen.`,
+    otherKeep: (running: string): string => `${running} weiterspielen`,
+    otherStart: (day: string): string => `${day} beginnen`,
+    /** An address for a day without a challenge (before 2026, or still to come). */
+    none: 'Für diesen Tag gibt es keine Tagesaufgabe.',
+
+    /* "Neues Spiel" while a challenge is on the table (it has only this one deal) */
+    newTitle: 'Was möchtest du spielen?',
+    newText: 'Deine Tagesaufgabe bleibt gespeichert, bis du einen anderen Tag beginnst.',
+    newGame: 'Neues Klondike-Spiel',
+    newResume: 'Laufende Klondike-Partie',
+    newDay: 'Andere Tagesaufgabe',
+    newStay: 'Hier weiterspielen',
+
+    /* win sheet */
+    replay: 'Wiederholung – zählt für diesen Tag, aber nicht für Rekorde.',
+    monthCount: (m: string, done: number, all: number): string => `${MONTHS[month(m)]}: ${done} von ${all} geschafft`,
+    playDay: (day: string): string => `${day} spielen`,
+    /** Settings → Klondike, opened from a challenge. */
+    settingsNote: 'In der Tagesaufgabe gilt davon nur, ob du 1 oder 3 Karten ziehst und wie Punkte gezählt werden. Den Stapel darfst du dort immer beliebig oft umdrehen.',
+  },
+
   hud: {
     time: 'Zeit',
     moves: 'Züge',
@@ -111,6 +202,8 @@ export const de = {
     home: 'Alle Spiele',
     /** HUD tag of games with numbered deals ("Nr. 11.982"). */
     dealTag: (n: string): string => `Nr. ${n}`,
+    /** Added to the tag with "Nur lösbare Spiele" ("1 Karte · lösbar"); also in the menu's deal line. */
+    solvable: 'lösbar',
     /** Score label of games whose result is the cards left (Golf). */
     left: 'Rest',
     /** HUD tag in a round (Golf "Loch 3/9"). */
@@ -302,6 +395,8 @@ export const de = {
     /** TriPeaks, Golf: a stock tap with an empty stock. */
     stockEmpty: 'Der Stapel ist leer.',
     noSuchDeal: (min: string, max: string): string => `Diese Spielnummer gibt es nicht (${min} bis ${max}). Hier ist ein zufälliges Spiel.`,
+    /** "Nur lösbare Spiele" is on, but there is no list to choose from (it could not be loaded). */
+    noSolvable: 'Die Liste der lösbaren Spiele fehlt gerade. Dieses Spiel ist zufällig und vielleicht nicht lösbar.',
     nextGame: 'Gilt ab dem nächsten Spiel.',
     newerData:
       'Deine gespeicherten Daten stammen aus einer neueren Version. Diese Version ändert sie nicht – Spielstände und Einstellungen werden gerade nicht gespeichert.',

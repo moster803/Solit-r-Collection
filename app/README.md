@@ -3,7 +3,7 @@
 Strict TypeScript + Vite, no UI framework, zero runtime dependencies.
 Design docs: `../docs/analyse/architektur.md` (architecture) and `../docs/analyse/kritik-am-plan.md` (review).
 
-Status: **Phase 6: Schnelle Spiele** adds TriPeaks, Golf and Pyramide (`../docs/analyse/schnelle-spiele.md`): one deck each, numbered deals 1…1 000 000, tap first (`ownTap`), blind visible-state hints, an exact end test (`isOver` → sheet "Keine Züge mehr" with the result), results instead of win rates (points / cards left), chain sound and "Kette n" pill, Golf rounds over 9 holes with a scorecard; the start page groups "Klassiker" and "Schnelle Spiele". **Phase 5: Spider** is the third game (two decks, 1/2/4 suits through a face table, finished runs leave by themselves as forced follow-ups, numbered deals, visible-state lookahead hints; `../docs/analyse/spider.md`). **Phase 4: FreeCell** is the second game (numbered deals, solver hints in a worker). Before that, **step 2 done**: engine, Klondike rules, persistence and migration (step 1), plus the app shell,
+Status: **Phase 3 (part): "Nur lösbare Spiele" and "Tagesaufgabe"** for Klondike (see "Solvable deals and the daily list" and "Tagesaufgabe"). **Phase 6: Schnelle Spiele** adds TriPeaks, Golf and Pyramide (`../docs/analyse/schnelle-spiele.md`): one deck each, numbered deals 1…1 000 000, tap first (`ownTap`), blind visible-state hints, an exact end test (`isOver` → sheet "Keine Züge mehr" with the result), results instead of win rates (points / cards left), chain sound and "Kette n" pill, Golf rounds over 9 holes with a scorecard; the start page groups "Klassiker" and "Schnelle Spiele". **Phase 5: Spider** is the third game (two decks, 1/2/4 suits through a face table, finished runs leave by themselves as forced follow-ups, numbered deals, visible-state lookahead hints; `../docs/analyse/spider.md`). **Phase 4: FreeCell** is the second game (numbered deals, solver hints in a worker). Before that, **step 2 done**: engine, Klondike rules, persistence and migration (step 1), plus the app shell,
 board renderer, input, dialogs, settings, stats, PWA and E2E tests (step 2). Phase 1b part 1 (visual layer):
 theme system with "Kiefer" (dark) / "Salbei" (light), new card faces and back, self-hosted OFL fonts,
 card options (Beschriftung, Großdruck, 4 Farben), "Über & Lizenzen", new name and icon. Phase 1b part 2 (motion,
@@ -97,6 +97,9 @@ root (the assemble script refuses it).
 | `npm test` | Vitest unit and property tests (`tests/unit`, `src/**/*.test.ts`) |
 | `npm run build` | Production build to `dist/` (channel `next`; `APP_CHANNEL=stable npm run build` for the real app). `base: './'` makes it work under any sub-path (`/`, `/solit-r-collection/`) |
 | `npm run preview` | Serves `dist/` |
+| `npm run deals:generate` | Generates the shipped Klondike deal lists (about 1½ hours on 4 cores; see "Solvable deals and the daily list"). `-- --only=solvable` leaves the daily list alone, which must not change any more |
+| `npm run deals:fixture` | Writes the sample with solutions for the unit tests from the shipped lists |
+| `npm run deals:verify` | Solves every listed deal again and replays the solution through the real rules |
 | `npm run e2e` | Playwright tests (`tests/e2e`) on Galaxy S9+ portrait, 740×360 landscape and a Galaxy Tab S4, plus the project `upgrade` (`tests/e2e/upgrade.spec.ts`: legacy app → new app, builds both channels into a temp dir and serves its own sites). It builds and starts `vite preview` itself (a server already on :4173 is reused, so stop stale ones; `PW_PORT=4273` picks another port). Locally it uses `/opt/pw-browsers/chromium`; in CI, run `npx playwright install chromium` first |
 
 CI (`../.github/workflows/ci.yml`) runs: npm ci → check → test → build → stable build → assemble the Pages artifact.
@@ -114,13 +117,16 @@ src/engine/     DOM-free core (barrel: src/engine/index.ts)
   hints.ts      rankedMoves / bestHint / movesFrom
   autoplay.ts   policy off|safe|always, planAutoComplete, drainFollowUps (forced follow-ups, MAX_FOLLOW_UPS)
   scoring.ts    score counter helpers (modes none|standard|cash)
+  deal-list.ts  deal numbers as text, 6 bits per character: `bitPool` (which numbers of a range), `stepAt` (ordered list)
   session.ts    GameSession – the object the UI talks to
 src/games/
   types.ts      GameModule contract
   registry.ts   lazy-loaded game list; each entry carries a small sync `shelf` (GameShelf: description, tile art,
                 preview layout, variant label) so the launcher never loads a game module
   klondike/     rules.ts, analysis.ts (moves, hints, stuck, autoplay), layout.ts, options.ts (defaults,
-                normalizeOptions, variant key/label), shelf.ts (launcher data), index.ts
+                normalizeOptions, variant key/label), shelf.ts (launcher data), index.ts; play.ts (index.ts plus
+                the solvable deals, the chunk the game screen loads), daily.ts (the "Tagesaufgabe" as the game screen
+                plays it, its own chunk), deals/ (solvable.ts, daily.ts `dailyDeal(day)` and their generated lists)
   freecell/     (docs/analyse/freecell.md) rules.ts (piles, capacity), deal.ts (classic game numbers 1…1 000 000,
                 bit-exact LCG deal, `UNSOLVABLE_4`), analysis.ts (moves, tap priorities, `whyNot`, safe autoplay,
                 bounded `isStuck`, hint score), solver.ts (typed-array best-first solver with a 64-bit transposition
@@ -153,6 +159,7 @@ src/games/
                 corner), options.ts (Durchgänge 1/3/unbegrenzt), shelf.ts, index.ts
 src/persist/    kv.ts (namespaced, corruption-safe), savegame.ts, schema.ts (migrations), migrations/001-legacy-klondike.ts,
                 migrations/002-beta-import.ts (once: the retired /next/ beta's data)
+                recent-deals.ts (`recent/<game>`: the last 200 deals of "Nur lösbare Spiele")
 src/pwa/        takeover.ts (one-time takeover of the legacy app's service worker, DOM-free)
 src/achievements/  "Erfolge" (docs/analyse/yukon-erfolge.md §13–15), DOM-free (in tsconfig.engine.json): catalogue.ts
                 (22 defs, `ACHIEVEMENTS`, `visibleAchievements(games)` – a game's defs show only while it is registered),
@@ -166,7 +173,8 @@ src/settings/   typed settings with defaults
 src/app/        shell (DOM): app.ts (routes #/ and #/play/<id>, Back handling), context.ts (kv/settings/stats,
                 runs migrations), router.ts, game/game-screen.ts (one running game: HUD, thumb bar, timer,
                 autosave, win/stuck dialogs, solver hints, "Spiel wählen"), game/deal-numbers.ts (numbered deals,
-                HUD tag), shell/ (dialogs, toast, launcher + launcher-model, settings, stats),
+                new seeds, HUD tag), game/load.ts (a game with what only its screen needs),
+                shell/ (dialogs, toast, launcher + launcher-model, settings, stats),
                 update-prompt.ts (SW prompt), i18n/de.ts (ALL UI strings), achievements/ (badge.ts SVG badges,
                 strip.ts win/over strip, view.ts the "Erfolge" sheet – lazy chunk), intro/ (intro-model.ts the
                 `intro` Kv record and the show/skip decision, intro-sheet.ts "So geht’s: <Spiel>")
@@ -179,6 +187,7 @@ src/input/      board-input.ts (pointer → tap / drag, one pointer at a time, d
 src/solver/     generic solver worker for games with `solve` (hints): worker.ts (module worker, lazy-loads the game
                 via the registry), client.ts (one lazy worker, cancel = terminate, main-thread fallback with a small
                 budget), protocol.ts (messages + the request runner, unit-tested)
+src/daily/      DOM-free: the "Tagesaufgabe" (days, log, states; see that section); src/app/daily/ = card, calendar, today
 src/app/motion.ts  motion level (setting + prefers-reduced-motion, live) → <html data-motion>
 src/app/feedback.ts  hook for sound/haptics (who emits which event: see its header); feedback-player.ts plays them
 src/fx/         spec.ts (DOM-free: which event sounds/vibrates in which context, pitches, patterns, voice limit,
@@ -193,6 +202,8 @@ design/         icon sources (SVG), render-icons.mjs → public/icons/, quantize
 src/sw.ts       injectManifest service worker (precache everything, prompt-to-update; one-time legacy takeover)
 public/klondike/  redirect stub for the legacy deep link (precached)
 deploy/next/    the retired /next/ beta (page + self-removing sw.js), copied into the artifact by scripts/assemble-site.mjs
+scripts/klondike-deals/  node only: solver.ts, replay.ts (the proof with the real rules), playout.ts (blind player),
+                generate.ts, run.mjs (bundles and runs a script)
 scripts/assemble-site.mjs  puts the Pages artifact together (deploy.yml, CI, tests/e2e/upgrade.spec.ts); --legacy = rollback
 tests/unit/     Vitest; fixtures in tests/fixtures (captured from the legacy app, first and last live version)
 ```
@@ -207,7 +218,7 @@ tests/unit/     Vitest; fixtures in tests/fixtures (captured from the legacy app
 - **Storage keys are always namespaced.** Use `Kv` with prefix `solitaire/`, or
   `solitaire-beta/` for the `next` channel (the former `/next/` beta, now local only). The github.io origin is shared by all of the
   user's Pages repos. The legacy `klondike.*` keys are read-only.
-- **Saves:** `game/<id>` holds seed + options + move log + snapshot. Loading replays the
+- **Saves:** `game/<id>` (the running "Tagesaufgabe": `daily/game`) holds seed + options + move log + snapshot. Loading replays the
   log and falls back to the snapshot. Bump `rulesVersion` when the meaning of a stored
   `Move` changes.
 - **Rollback safety:** if the stored schema is newer than the build, the `Kv` is
@@ -263,6 +274,7 @@ Optional hooks (all generic, a game without them behaves like Klondike):
 |---|---|
 | `dealRange: { min, max }` | Numbered deals: the HUD tag shows "Nr. 11.982" (plus " · <variant>" for a non-default variant), Menu → "Spiel wählen …" opens a number dialog (`data-dialog="choose-deal"`), and a `?deal=` outside the range gives the toast "Diese Spielnummer gibt es nicht …" and a random deal |
 | `randomSeed(o, random)` | Seed for "Neues Spiel" and "Zufällige Nummer" (e.g. FreeCell skips its unsolvable deals); default: engine `randomSeed()` |
+| `dealPool(o)` | "Nur lösbare Spiele" (Klondike option `solvable`) is on: the listed deals `{ has(seed), pick(random) }` that random games come from, never one of the last 200 (`recent/<game>`). The HUD tag and the menu's deal line then add " · lösbar", but only if the running deal is in the list (a number from the address bar may not be). Null = any deal. The option is no rule: it is not part of `variantKey` (same statistics) and is left out of the options when off, so saves and settings of everybody else stay as they were. An unstarted game whose options change keeps its number only if that is listed, or after "Partie neu starten": then the player asked for this very deal (`redealSeed`). On, but no list: a toast says so (`t.toast.noSolvable`) |
 | `solve(s, o, budget)` | Pure, synchronous solver → `{ status: 'solved', moves } \| 'unsolvable' \| 'unknown'`. Hints then come from it: `src/solver/` runs it in a module worker (200k nodes / 3 s for a hint, a 50k / 1 s pre-solve 500 ms after the board settles, cached per board), the hint button shows a busy state after 150 ms, a solution is adopted as the hint plan (`GameSession.adoptPlan`, followed by `planHint()` after the player's own autoplay), "nicht lösbar" is only said when proved and asked for; `unknown` falls back to `hintScore`/`isStuck`. Without `Worker` it runs on the main thread with ≤ 20k nodes / 250 ms. `moves` must replay with `applyMove` and autoplay off (list automatic moves explicitly; follow-ups are re-derived, never listed). Games with hidden cards (Spider) return a plan to the next progress point (a revealed card, a finished run; with 2 and 4 suits also a deal) and never `unsolvable`; Spider caps its search at 40k nodes |
 | `whyNot(s, from, index, to \| null, o)` | A refused tap (`to` = null) or drop gets a reason toast and the run shakes. `MoveRefusal` codes (texts in `app/game/refusal.ts`): `{ code: 'capacity', max, toEmpty }` → "Nur 3 Karten auf einmal – …" (FreeCell); `{ code: 'mixedRun' }` → "Nur Karten einer Farbe lassen sich zusammen verschieben."; `{ code: 'dealBlocked' }` → "Erst alle leeren Spalten füllen – …". A tap on the stock that `tapAction` refuses asks `whyNot(s, stock, top, null)`: `dealBlocked` toasts and shakes the face-down stock top (`BoardView.shake(c, { faceDown: true })`) |
 | `followUp(s, o)` | A forced move the game makes by itself after every applied move (Spider: a finished K→A run goes to a foundation), independent of the autoplay setting. `drainFollowUps` (engine/autoplay.ts) applies it until null (≤ `MAX_FOLLOW_UPS` = 16) after the player move, each autoplay and auto-complete move, each simulated plan move and each replayed move, as uncounted steps (`applyMove(…, { count: false })`) marked `Step.follow`. One undo takes back the move with its follow-ups. Saves leave follow steps out (format v1 unchanged) and replay re-derives them; plans and `solve()` never list them. GameScreen animates a follow step after the previous flights landed plus `MOTION.collectPause`, as a collect (`RenderOptions.collect`: bottom card first, `collectStagger` 28 ms, `collectTravel` 320 ms, landing effects and one `suitComplete` only on the pile's top card) |
@@ -399,6 +411,81 @@ Layout and launcher extras:
   (win sheet without the rosette, stuck dialog) would otherwise be closed by that tap's own follow-up click.
 - Saved games: `resumeChoice()` (`app/game/deal-numbers.ts`) re-deals an unstarted save whose rules changed meanwhile
   (Settings on the start page) and starts anew when the saved seed is outside `dealRange`.
+
+## Solvable deals and the daily list
+
+"Lösbar" = a solution exists for a player who knows every card and plays perfectly; the note under the switch says so,
+and that one can still lose. Everything is computed beforehand (`scripts/klondike-deals/`, node only) and shipped as
+text, so it works offline. No solution is shipped, and the hints know nothing of any of this.
+
+- **What counts:** a deal is listed for a variant only if a concrete solution was played move by move through the real
+  module (`deal`, `isLegal`, `apply`, `isWon`) under exactly those rules (`replay.ts`). A solution for stricter rules is
+  replayed under the looser ones too, never assumed to fit. "Unknown" (budget used up) counts as not solvable.
+- **`deals/solvable-list.ts`:** one bit per deal number, one list per variant:
+
+  | Variant | Deals examined | Listed (solved and replayed) | Proved unsolvable | Unknown |
+  | --- | --- | --- | --- | --- |
+  | 1 card, unlimited | 18,000 | 16,045 (89.1 %) | 527 (2.9 %) | 1,428 (7.9 %) |
+  | 1 card, 3 passes | 18,000 | 14,420 (80.1 %) | 204 (1.1 %) | 3,376 (18.8 %) |
+  | 1 card, 1 pass | 18,000 | 3,275 (18.2 %) | 7,061 (39.2 %) | 7,664 (42.6 %) |
+  | 3 cards, unlimited | 18,000 | 14,333 (79.6 %) | 1,766 (9.8 %) | 1,901 (10.6 %) |
+  | 3 cards, 3 passes | 18,000 | 10,305 (57.3 %) | 4,925 (27.4 %) | 2,770 (15.4 %) |
+  | 3 cards, 1 pass | 60,000 | 1,579 (2.6 %) | 57,930 (96.6 %) | 491 (0.8 %) |
+
+- **`deals/daily-list.ts`:** `dailyDeal('2026-12-24')` → deal number. Pure, no "today", no time zone: pass the player's
+  local day (`localDay(new Date())`). 7,305 days, 1 January 2026 to 31 December 2045, then it starts again from the first
+  deal; null before the first day. Every deal can be won with 1 card and with 3 cards (unlimited passes), both replayed.
+  Not too hard: a simple **blind** player (`playout.ts`: sees only open cards, plays the obvious move, never undoes) wins
+  at least 20 % of 100 games with 1 card and 10 % with 3. 7,324 of the 34,248 deals from 100,001 on passed, 19 of those
+  were not solved; on the listed ones the blind player wins 56.6 % (1 card) and 28.7 % (3 cards) on average.
+  They are on the easy side: always taking the app's hint wins 293 of the first 300 days with 1 card and 195 with 3
+  (of 300 random deals: 170 and 53).
+  **A day's deal must never change**: never generate this list anew (`tests/unit/klondike-daily.test.ts` pins all of it);
+  it may only get longer, and only before it has run out.
+- **Chunks:** `games/klondike/index.ts` sits in the start bundle (the legacy migration needs it), so the lists hang on
+  `games/klondike/play.ts`, a chunk that `app/game/load.ts` loads when Klondike is opened, and the daily list on
+  `games/klondike/daily.ts`, loaded when a challenge is opened (`loadDaily`). Import `deals/daily.ts` only from lazy code;
+  the day arithmetic without the list is `src/daily/days.ts`. Do not put lists into the registry: the solver worker bundles it a second time.
+- **Checks:** `tests/fixtures/klondike-solutions.json` holds 20 solutions per variant and 25 days, replayed in
+  milliseconds by the unit tests; `npm run deals:verify` solves and replays every listed deal (about 22 minutes on 4
+  cores; December 2026: all 59,957 entries of the solvable lists and all 7,305 days with 1 and with 3 cards).
+
+## Tagesaufgabe
+
+One Klondike deal per calendar day, the same for everyone, always solvable, offline. No pressure by design: no streak, no
+countdown, no reminder, no word about days that were not played; every day since 1 January 2026 can be played at any time.
+
+- **Code:** `src/daily/` (DOM-free): `days.ts` (days and months as text, whole days counted in UTC), `store.ts`
+  (`DailyLog`, `runningDaily`), `model.ts` (state of a day, the most recent open day, the month's count).
+  `src/app/daily/`: `today.ts` (the player's day; `onNewDay`), `card.ts` (start page, in the start bundle), `calendar.ts`
+  (lazy chunk). `App.playDaily(day)` is the one way in, `App.openCalendar(day)` the way to the calendar;
+  `new GameScreen(app, game, daily)` plays it. Address `#/daily/2026-12-24` (an older build opens the start page).
+- **The day** is the device's local date, asked anew every time (`today()`). After that a day is text: no time zones, no
+  adding of 24 hours. An open start page or calendar moves on at midnight (checked every 20 s and when the app comes
+  back, `onNewDay`). A game belongs to the day it was started for, also when it is finished after midnight. With the
+  clock set back, a day that is running or solved stays playable; before 1 January 2026 the card is not shown.
+- **Rules:** the player's own draw mode (1 or 3 cards) and points, always unlimited passes: the only rule every deal is
+  proved solvable for. "Nur lösbare Spiele" has no say. A running challenge keeps its draw mode; a changed setting deals
+  a challenge without a move again at once, otherwise it counts from "Partie neu starten" (a normal game restarts by its
+  own old rules, but here there is no "Neues Spiel" that would take the new ones). Settings opened from a challenge say so.
+- **Slots:** the running challenge is `daily/game` (a normal save plus `day`), the normal game stays in
+  `game/klondike`; neither ever writes the other. One challenge runs at a time: beginning another day asks first
+  (`confirm-daily`), then the old one counts as played and not won, but it never ends the win streak (it is often one left
+  overnight; "Partie neu starten" ends it, as in any game). A day already solved keeps its tick. "Neues Spiel" in a challenge
+  asks what to play: the running normal Klondike game (or a new one if none is running), another day, or stay.
+- **Statistics and achievements:** a challenge is a normal Klondike game of its variant. A day whose cards were on the
+  table before (at least one move, `daily/<year>`) is a repetition, exactly like "Partie neu starten": a win counts,
+  but no best time, no fewest moves, no "Ohne Netz" and the like. The day itself keeps its best time and its fewest
+  moves of all its wins (each on its own, so they may come from two games).
+- **Storage:** `daily/<year>` = `{ v: 1, days: { "1224": [bestTimeMs, fewestMoves], "1223": 0 } }`, 0 = begun, never
+  solved; at most about 8 KB a year. Additive: `CURRENT_SCHEMA` is unchanged and older builds ignore the keys. Broken
+  entries go one by one, an unusable value is quarantined, a newer `v` is left alone. Without room or storage the ticks
+  count until the app is closed.
+- **Start page:** the card costs two small reads (the year, the running game) and no list; it is after "Weiterspielen" and
+  before the games. "Weiterspielen" itself shows whichever game was saved last, a challenge included
+  (`pickContinue(…, daily)`); the Klondike tile always means the normal game.
+- **Tests:** `tests/unit/daily.test.ts` (days in several time zones, over clock changes and a leap day; log, slot,
+  start page) and `tests/e2e/daily.spec.ts`.
 
 ## UI conventions
 

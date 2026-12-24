@@ -8,10 +8,25 @@ import { formatDealNumber, randomSeed } from '../../engine/rng';
 import type { AnyGameModule } from '../../games/types';
 import { t } from '../i18n';
 
-/** Seed for "Neues Spiel": the game's own `randomSeed` (e.g. skipping unsolvable deals), else the engine's. */
-export function newSeedFor(game: AnyGameModule, opts: object, random: () => number = Math.random): number {
+/**
+ * Seed for "Neues Spiel": from the solvable deals when that choice is on (`dealPool`; not one of the
+ * `recent` ones), else the game's own `randomSeed` (e.g. skipping unsolvable deals) or the engine's.
+ */
+export function newSeedFor(game: AnyGameModule, opts: object, random: () => number = Math.random, recent: readonly number[] = []): number {
+  const pool = game.dealPool?.(opts);
+  if (pool) {
+    let n = pool.pick(random);
+    for (let i = 0; i < 100 && recent.includes(n); i++) n = pool.pick(random);
+    return n;
+  }
   return game.randomSeed ? game.randomSeed(opts, random) : randomSeed(random);
 }
+
+/** "Nur lösbare Spiele" is on (Klondike). Whether there is a list for it says `dealPool`. */
+export const wantsSolvable = (opts: object): boolean => (opts as { solvable?: unknown }).solvable === true;
+
+/** "Nur lösbare Spiele" is on for the game, and its deal is one of them (a number typed into the URL may not be). */
+export const isSolvableDeal = (game: AnyGameModule, opts: object, seed: number): boolean => game.dealPool?.(opts)?.has(seed) === true;
 
 /** True if `n` is a deal the game can play (any seed, or within its `dealRange`). */
 export function dealInRange(game: AnyGameModule, n: number): boolean {
@@ -24,13 +39,15 @@ export function dealInRange(game: AnyGameModule, n: number): boolean {
  * " · <variant>" only for a non-default variant. In a round (Golf, `hole`) the hole instead of
  * the number: "Loch 3/9", "Loch 3/9 · Klassisch" (the deal number of a hole is on the sheets and in Menü → "Spiel wählen …"; a long
  * number beside the hole squeezed the HUD's words out on a 360 px phone, review D5).
+ * With "Nur lösbare Spiele" a solvable deal says so: "1 Karte · lösbar".
  */
 export function hudTag(game: AnyGameModule, opts: object, seed: number, hole?: { n: number; of: number }): string {
   const label = game.variantLabel(opts);
   if (hole) return t.hud.hole(hole.n, hole.of) + (isDefaultVariant(game, opts) ? '' : ` · ${label}`);
-  if (!game.dealRange) return label;
+  const solvable = isSolvableDeal(game, opts, seed) ? ` · ${t.hud.solvable}` : '';
+  if (!game.dealRange) return label + solvable;
   const tag = t.hud.dealTag(formatDealNumber(seed));
-  return isDefaultVariant(game, opts) ? tag : `${tag} · ${label}`;
+  return (isDefaultVariant(game, opts) ? tag : `${tag} · ${label}`) + solvable;
 }
 
 /**
@@ -43,7 +60,7 @@ export function tagParts(label: string): string[] {
   return label.split(' · ').map((x) =>
     x
       .replace(/(\d) (?=\p{L})/gu, '$1\u00a0')
-      .replace(/^(Nr\.|Loch) /, '$1\u00a0')
+      .replace(/^(Nr\.|Loch|\d+\.) /, '$1\u00a0')
       .replace(/Durchg(?=äng|ang)/g, 'Durch\u00adg'),
   );
 }
@@ -64,6 +81,15 @@ export function resumeChoice(game: AnyGameModule, saved: { seed: number; opts: o
   if (!dealInRange(game, saved.seed)) return 'new';
   if (!saved.counted && optionsKey(game, next) !== optionsKey(game, saved.opts)) return 'redeal';
   return 'resume';
+}
+
+/**
+ * The rules of a game that has not started changed: the same number is dealt with the new options,
+ * unless only solvable deals are wanted now and this one is not known to be (`next` picks another).
+ * After "Partie neu starten" (`restarted`) the player wants this very deal: it always stays.
+ */
+export function redealSeed(game: AnyGameModule, seed: number, opts: object, next: () => number, restarted = false): number {
+  return restarted || !wantsSolvable(opts) || isSolvableDeal(game, opts, seed) ? seed : next();
 }
 
 /** Compares two option sets of a game (variant key plus the normalized options). */

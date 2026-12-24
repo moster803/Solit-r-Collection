@@ -1,0 +1,417 @@
+/* "Tagesaufgabe": the card on the start page (src/app/daily/card.ts), the calendar leaf, the
+   calendar sheet (calendar.ts) and the win sheet's line. Colours only from theme tokens, text in rem. */
+
+/* ---------------------------------------------------------------- calendar leaf */
+.leaf {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  flex: 0 0 auto;
+  width: 2.85rem;
+  height: 3rem;
+  border-radius: 0.6rem;
+  background: var(--surface-2);
+  border: 1px solid var(--surface-line);
+  color: var(--text);
+  text-align: center;
+  line-height: 1;
+}
+.leaf-m {
+  padding: 0.2rem 0 0.18rem;
+  border-radius: 0.52rem 0.52rem 0 0;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: 700 0.66rem/1 var(--font-ui);
+}
+.leaf-d {
+  align-self: center;
+  font: 600 1.35rem/1 var(--font-head);
+  font-variation-settings: 'opsz' 48;
+}
+.leaf-tick {
+  position: absolute;
+  /* over the corner, clear of the number and of the text beside the leaf */
+  right: -0.75rem;
+  bottom: -0.65rem;
+  display: grid;
+  place-items: center;
+  width: 1.2rem;
+  height: 1.2rem;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.leaf-tick .icon {
+  width: 0.95rem;
+  height: 0.95rem;
+  stroke-width: 3;
+}
+
+/* ---------------------------------------------------------------- start page */
+/* one slim card, as high as its text (three short lines): never higher than the leaf plus padding */
+.daily {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--surface-line) 85%, transparent);
+  border-radius: 1.3rem;
+  box-shadow: 0 10px 28px rgba(var(--shadow-rgb), 0.22);
+  --focus: var(--accent);
+}
+.daily button {
+  margin: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.daily-main {
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  min-width: 0;
+  padding: 0.7rem 0.5rem 0.7rem 0.8rem;
+  border-radius: 1.3rem 0 0 1.3rem;
+  text-align: start;
+}
+.daily-text {
+  display: grid;
+  gap: 0.18rem;
+  min-width: 0;
+}
+.daily-title {
+  font: 600 1.2rem/1.1 var(--font-head);
+  font-variation-settings: 'opsz' 48;
+}
+.daily-date {
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+.daily-state {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.86rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.daily-state .icon {
+  flex: 0 0 auto;
+  width: 0.9rem;
+  height: 0.9rem;
+  margin-left: -0.15rem;
+  color: var(--accent);
+  fill: currentColor;
+  stroke-width: 1.2;
+}
+.daily-cal {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.2rem;
+  min-width: 4.4rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: 0 1.3rem 1.3rem 0;
+  position: relative;
+}
+.daily-cal::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.9rem;
+  bottom: 0.9rem;
+  width: 1px;
+  background: var(--surface-line);
+}
+.daily-cal .icon {
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--text);
+}
+.daily .daily-cal {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.daily button:active {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+/* very large text: the calendar button goes under the card's text instead of squeezing it */
+@container launcher (width < 17rem) {
+  .daily {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .daily-main {
+    border-radius: 1.3rem 1.3rem 0 0;
+  }
+  .daily-cal {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--touch);
+    gap: 0.5rem;
+    border-radius: 0 0 1.3rem 1.3rem;
+  }
+  .daily-cal::before {
+    inset: 0 0.9rem auto;
+    width: auto;
+    height: 1px;
+  }
+}
+/* the largest text on a phone: the words need the leaf's room (it only repeats the date) */
+@container launcher (width < 14rem) {
+  .daily .leaf {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------- calendar sheet */
+.cal-panel {
+  /* a finger moving sideways over the month must not become the browser's "back" (closes the sheet) */
+  touch-action: pan-y pinch-zoom;
+}
+.cal {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+}
+.cal > * {
+  min-width: 0;
+}
+.cal-head {
+  display: grid;
+  grid-template-columns: var(--touch) minmax(0, 1fr) var(--touch);
+  align-items: center;
+}
+.cal-title {
+  text-align: center;
+}
+.panel .cal-title h3 {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font: 600 1.2rem/1.2 var(--font-head);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text);
+}
+.panel .cal-count {
+  margin: 0.1rem 0 0;
+  font-size: 0.86rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.panel button.cal-nav {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--touch);
+  min-width: 0;
+  height: var(--touch);
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+}
+.cal-nav .icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+.cal-nav.prev .icon {
+  transform: scaleX(-1);
+}
+.cal-grid {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.cal-grid th {
+  padding: 0 0 0.2rem;
+  font: 600 0.78rem/1.2 var(--font-ui);
+  color: var(--muted);
+}
+/* as high as six weeks in every month */
+.cal-grid tbody {
+  --day-h: calc(var(--touch) * 6 / var(--weeks, 6));
+}
+.cal-grid td {
+  height: var(--day-h);
+  padding: 0;
+}
+.panel button.cal-day {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-width: 0;
+  height: var(--day-h);
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  /* the gap between the tiles belongs to the button: the whole cell can be tapped */
+  border: 1.5px solid transparent;
+  border-radius: 0.85rem;
+  background: none padding-box;
+  color: var(--text);
+  font-weight: 500;
+}
+.cal-day .n {
+  font-size: 1rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  /* room for the mark below, on every day: the numbers of a week stand on one line */
+  transform: translateY(-0.35rem);
+}
+.cal-day .m {
+  position: absolute;
+  top: calc(50% + 0.2rem);
+  color: var(--accent);
+}
+.cal-day .m .icon {
+  display: block;
+  width: 1rem;
+  height: 1rem;
+  stroke-width: 3.4;
+}
+/* solved: a tile of its own, so a good month shows at a glance */
+.panel button.cal-day.done {
+  background-color: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+/* today: a ring; the chosen day: filled (both can be the same) */
+.panel button.cal-day.today {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+  font-weight: 750;
+}
+.cal-grid td[aria-selected='true'] button.cal-day {
+  background-color: var(--accent);
+  color: var(--on-accent);
+}
+.cal-grid td[aria-selected='true'] .m {
+  color: var(--on-accent);
+}
+.cal-day.running .m .icon {
+  fill: currentColor;
+  stroke-width: 1.5;
+}
+/* not playable yet: thin and pale, no pointer */
+.panel button.cal-day.future {
+  color: var(--muted);
+  font-weight: 400;
+  opacity: 0.55;
+  cursor: default;
+}
+.cal-info {
+  /* two lines, three for a solved day that runs again: nothing below moves from day to day */
+  min-height: 3.6rem;
+  padding: 0.55rem 0.9rem;
+  border-radius: 1rem;
+  background: var(--surface-2);
+  border: 1px solid var(--surface-line);
+}
+.panel .cal-info p {
+  margin: 0;
+}
+.cal-date {
+  font-weight: 650;
+}
+.cal-state {
+  font-size: 0.88rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+/* large text, low screen: the day's button stays in view, the month scrolls behind it */
+.panel .cal .row {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 0.15rem -1.25rem -0.5rem;
+  padding: 0 1.25rem max(0.5rem, env(safe-area-inset-bottom));
+  background: var(--surface);
+}
+.panel .cal .row::before {
+  content: '';
+  position: absolute;
+  inset: -0.5rem 0 auto;
+  height: 0.5rem;
+  background: linear-gradient(transparent, var(--surface));
+  pointer-events: none;
+}
+/* two lines in a button, or one button under the other, rather than a word over its edge */
+.panel .cal .row button {
+  min-width: min-content;
+  padding-inline: 0.25rem;
+}
+.panel .cal > .note {
+  margin: 0.2rem 0 0;
+  font-size: 0.84rem;
+}
+
+/* phones held sideways: the month on the left, title, month and the chosen day beside it */
+@media (orientation: landscape) and (max-height: 540px) {
+  .sheet:has(.cal-panel) {
+    width: min(44rem, 100%);
+  }
+  .cal-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    grid-template-rows: repeat(5, auto) 1fr;
+    column-gap: 1.25rem;
+    row-gap: 0.45rem;
+    padding-bottom: 0.6rem;
+  }
+  .panel.cal-panel::before {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    margin-bottom: 0.1rem;
+  }
+  .panel.cal-panel h2 {
+    margin: 0;
+  }
+  .cal {
+    display: contents;
+  }
+  .cal-grid {
+    grid-column: 1;
+    grid-row: 2 / span 5;
+    align-self: start;
+  }
+  .cal-panel h2,
+  .cal-head,
+  .cal-info,
+  .cal > .row,
+  .cal > .note {
+    grid-column: 2;
+  }
+}
+
+/* ---------------------------------------------------------------- win sheet */
+.panel .win-day {
+  margin: 0 0 0.7rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  text-align: start;
+  line-height: 1.3;
+}
+.win-day small {
+  display: block;
+  font-size: 0.86rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* system colours (forced-colors): marks that are only a background get a border */
+@media (forced-colors: active) {
+  .cal-grid td[aria-selected='true'] button.cal-day,
+  .leaf-tick {
+    border: 2px solid Highlight;
+  }
+  .cal-day.today {
+    outline: 1px solid CanvasText;
+    outline-offset: -4px;
+  }
+}

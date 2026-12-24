@@ -47,6 +47,8 @@ export interface SettingsViewOptions {
   moreGames?: readonly AnyGameModule[];
   /** A game of type `game` is running and already counted (rule changes wait). */
   gameInProgress: boolean;
+  /** Opened from a "Tagesaufgabe": says which of the game's rules count there. */
+  daily?: boolean;
   onChange: () => void;
   /** Opens "Über & Lizenzen" on top of the settings. */
   openAbout?: () => void;
@@ -203,7 +205,8 @@ export function buildSettingsBody(o: SettingsViewOptions): HTMLElement[] {
     for (const spec of game.options) {
       label(spec.label);
       out.push(
-        segment(`game.${spec.key}`, spec.choices, opts[spec.key] as OptionValue, (v) => {
+        // an on/off option may be left out of the options when it is off (Klondike "Nur lösbare Spiele")
+        segment(`game.${spec.key}`, spec.choices, opts[spec.key] ?? false, (v) => {
           opts[spec.key] = v;
           ctx.setGameOptions(game.id, game.normalizeOptions(opts));
           o.onChange();
@@ -212,6 +215,7 @@ export function buildSettingsBody(o: SettingsViewOptions): HTMLElement[] {
       if (spec.note) out.push(h('p', { class: 'note' }, spec.note));
     }
     if (nextNote) out.push(nextNote);
+    if (first && o.daily) out.push(h('p', { class: 'note', 'data-note': 'daily' }, t.daily.settingsNote));
   }
 
   /* ---------------- Steuerung */

@@ -15,6 +15,12 @@ export interface KlondikeOptions {
   passes: 1 | 3 | 'unlimited';
   /** Score display: off, standard points, or "Kasse" (stake −52, +5 per foundation card). */
   scoring: 'none' | 'standard' | 'cash';
+  /**
+   * "Nur lösbare Spiele": random games come from the list of proven solvable deals (deals/solvable.ts).
+   * Not a rule: no part of the variant key, and left out when off (saves and settings then look as
+   * they always did; an older build drops it).
+   */
+  solvable?: true;
 }
 
 export const STOCK = 'stock';

@@ -654,6 +654,9 @@ dialog.sheet:not(.center) .panel::before,
   color: var(--muted);
   margin: 0.4rem 0 0;
 }
+.panel .note:has(+ .row) {
+  margin-bottom: 0.6rem;
+}
 /* text field (Spiel wählen): large digits, 48 px tall */
 .panel input[type='text'] {
   display: block;

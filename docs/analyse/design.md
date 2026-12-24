@@ -279,9 +279,20 @@ Game → Gewonnen sheet / "Keine Züge mehr" sheet
 - Top: the title "Solitär" in the heading font, with a gear icon at the right.
 - **Weiterspielen hero:** a full-width card with a live SVG thumbnail of the current position (rendered from the saved state with small rects), the game name and variant, time and moves, and a big "Weiterspielen" button. It is hidden when no game is running.
 - **Tagesaufgabe:**
-  - The deal is seeded from `YYYYMMDD`, so it works offline.
-  - Shows the date, a 7-day strip of ticks, and the current streak.
-  - It must be a winnable deal. Use a bounded solver, or pre-solve a list of seeds and commit it as JSON.
+  - Built (December 2026, `app/README.md` "Tagesaufgabe"). The deal of a calendar day comes from a list solved beforehand, so
+    it works offline and can always be won.
+  - One slim card after "Weiterspielen": a calendar leaf with the date (ticked when solved), "Tagesaufgabe", "Do, 24.
+    Dezember", the state (Klondike · Offen / Läuft · Zeit / Geschafft · Bestzeit). A tap starts or continues; a solved day opens the
+    calendar. A second button beside it, "Kalender". No yellow button: that stays with "Weiterspielen" and "Spielen".
+  - **No streak, no countdown, no reminder** (decided against the first draft, which had a 7-day strip and a streak): a day
+    that was not played is simply still open.
+  - **Calendar** (bottom sheet): month with arrows, Monday first, "12 von 31 geschafft", solved days with a
+    tick on a soft accent tile, a triangle under the running one, a ring for today, the chosen day filled; future days pale
+    and switched off. All numbers of a week stand on one line. Every month takes the height of six weeks (cells at least 44 px
+    high, higher in shorter months), so nothing moves under the finger. Below: the chosen day with its best time and moves,
+    then "Schließen" and "Spielen" / "Weiterspielen" (yellow) or "Nochmal spielen" (plain: a solved day is offered, not asked
+    for). With large text the two buttons stay in view at the bottom and the month scrolls behind them. Held sideways the
+    month is on the left, the rest beside it.
 - **Spiele grid:** 2 columns on phones. Each tile has a mini SVG table, the name, 1–3 difficulty dots, and "Gewonnen 42 %".
 - Unfinished games are not shown as "coming soon".
 - **Footer row:** Statistik · Anleitung · "Offline · Keine Werbung · Kein Konto".
@@ -325,7 +336,7 @@ Game → Gewonnen sheet / "Keine Züge mehr" sheet
 - Tabs per game and variant.
 - Tiles: Gespielt, Gewonnen, Quote, Bestzeit, Wenigste Züge, Ø Zeit, Serie, Beste Serie.
 - A sparkline of the last 30 results.
-- A daily-challenge month calendar heatmap.
+- The month calendar of the Tagesaufgabe is its own sheet (start page, win sheet), not part of the statistics.
 - Store a capped history of the last 200 games: `{d, game, var, won, t, m}`.
 
 **Onboarding (first start only)**
@@ -340,7 +351,8 @@ Game → Gewonnen sheet / "Keine Züge mehr" sheet
 - "Gewonnen!" in the heading font.
 - Time, moves, and badges such as "Neue Bestzeit", "Serie 5", "Schneller als dein Ø um 0:42".
 - Buttons: **Neues Spiel** (primary), Gleiche Partie nochmal, Übersicht.
-- For a daily challenge it shows the ticked calendar day.
+- For a daily challenge it shows the ticked calendar leaf, the day and the month's count ("Dezember: 13 von 31 geschafft"),
+  then "Kalender" (primary, opens on top), the most recent open day ("23. Dezember spielen") and "Alle Spiele".
 
 **Stuck sheet**
 - Shown when no move helps any more (`isStuck`): "Keine sinnvollen Züge mehr".

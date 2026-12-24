@@ -14,10 +14,17 @@ import { rankLabels, suitOf, type CardId, type Suit } from '../../engine/card';
 import type { AnyGameModule, SolveBudget, SolveResult } from '../../games/types';
 import { createSolverClient, type SolverClient } from '../../solver/client';
 import { refusalText } from './refusal';
-import { dealInRange, hudTag, isDefaultVariant, newSeedFor, nextDeal, optionsKey, resumeChoice, tagParts } from './deal-numbers';
+import { dealInRange, hudTag, isDefaultVariant, isSolvableDeal, newSeedFor, nextDeal, optionsKey, redealSeed, resumeChoice, tagParts, wantsSolvable } from './deal-numbers';
 import { ChainPill } from './chain-pill';
 import { ownTapDecision } from './tap-flow';
-import { clearSavedGame, loadSavedGame, saveGame } from '../../persist/savegame';
+import { loadRecentDeals, rememberDeal } from '../../persist/recent-deals';
+import { clearSavedGame, loadSavedGame, peekSavedGame, saveGame } from '../../persist/savegame';
+import { monthOf } from '../../daily/days';
+import { monthCount, newestOpenDay } from '../../daily/model';
+import { DAILY_SAVE_KEY } from '../../daily/store';
+import { leaf } from '../daily/card';
+import { today } from '../daily/today';
+import type { DailyPlay } from './load';
 import { beatsBest, bucket, recordAbandoned, recordFinished, recordRound, recordStarted, recordWin, totals } from '../../stats/stats';
 import { addHole, currentHole, loadRound, removeLastHole, roundComplete, roundTotal, saveRound, type RoundData } from '../../stats/round';
 import { findGame } from '../../games/registry';
@@ -107,6 +114,8 @@ export interface StartOptions {
   fresh?: boolean;
   /** Deal number from the URL. */
   deal?: number | null;
+  /** "Tagesaufgabe": the player agreed to end the running challenge of another day. */
+  leave?: boolean;
 }
 
 export class GameScreen implements InputHost {
@@ -167,11 +176,16 @@ export class GameScreen implements InputHost {
   backMaxMs = BACK_MAX_MS;
   /** The "draw now" nudge (armNudge): its pending check. */
   private nudgeTimer = 0;
+  /** Where this game is saved: undefined = the game's own slot. */
+  private readonly slot: { key: string; day: string } | undefined;
 
   constructor(
     private readonly app: App,
     readonly game: AnyGameModule,
+    /** The "Tagesaufgabe" this screen plays (fixed deal, own save slot); null = a normal game. */
+    readonly daily: DailyPlay | null = null,
   ) {
+    this.slot = daily ? { key: DAILY_SAVE_KEY, day: daily.day } : undefined;
     const L = t;
     const time = h('b', { 'data-hud': 'time' }, '0:00');
     const moves = h('b', { 'data-hud': 'moves' }, '0');
@@ -257,8 +271,10 @@ export class GameScreen implements InputHost {
 
   start(o: StartOptions = {}): void {
     const ctx = this.app.ctx;
-    const loaded = loadSavedGame(ctx.kv, this.game);
-    const resumable = loaded && !loaded.session.state.won ? loaded : null;
+    const loaded = loadSavedGame(ctx.kv, this.game, this.slot?.key);
+    const unfinished = loaded && !loaded.session.state.won ? loaded : null;
+    // the slot of the "Tagesaufgabe" may hold another day (App.playDaily asked, or it was not started)
+    const resumable = !this.daily || unfinished?.day === this.daily.day ? unfinished : null;
     // "Kurze Einführung": decided before dealing (the deal writes a save at once)
     const hadSave = !!loaded || ctx.kv.has(`game/${this.game.id}`);
     // a deal number the game does not have (`dealRange`): say so and deal a random game instead
@@ -272,7 +288,7 @@ export class GameScreen implements InputHost {
     const choice = resumable ? resumeChoice(this.game, { seed: resumable.session.seed, opts: resumable.session.opts, counted: resumable.session.flags.counted }, this.nextOptions()) : 'new';
     if (resumable && !o.fresh && o.deal == null && choice === 'redeal') {
       // not started yet, but the rules changed meanwhile (Settings on the start page): same number, new rules
-      this.deal(resumable.session.seed, this.nextOptions(), resumable.session.flags.restarted);
+      this.redeal(resumable.session);
     } else if (resumable && !o.fresh && o.deal == null && choice === 'resume') {
       this.session = resumable.session;
       resumed = true;
@@ -287,8 +303,10 @@ export class GameScreen implements InputHost {
       // a save of a board where nothing can move any more (never written normally): finish it now
       if (this.overNow()) this.onOver();
     } else {
-      if (resumable && resumable.session.flags.counted) {
-        recordAbandoned(ctx.stats, this.game.id, resumable.session.variantKey());
+      // another day of the "Tagesaufgabe" is begun: the old one stays played and not won, but leaving it
+      // (often just overnight) never ends the win streak
+      if (unfinished?.session.flags.counted && !this.daily) {
+        recordAbandoned(ctx.stats, this.game.id, unfinished.session.variantKey());
         ctx.saveStats();
       }
       const opts = this.nextOptions();
@@ -433,12 +451,22 @@ export class GameScreen implements InputHost {
 
   /** Options the next game will use (from settings). */
   private nextOptions(): object {
-    return this.game.normalizeOptions(this.app.ctx.gameOptions(this.game.id));
+    const raw = this.app.ctx.gameOptions(this.game.id);
+    return this.daily ? this.daily.options(raw) : this.game.normalizeOptions(raw);
   }
 
-  /** Seed for a new random game with these options (the game's `randomSeed`, else the engine's). */
+  /** The rules of "Partie neu starten": the same ones; a "Tagesaufgabe" takes the settings (it has no "Neues Spiel" that would). */
+  private restartOptions(): object {
+    return this.daily ? this.nextOptions() : this.session.opts;
+  }
+
+  /** Seed for a new random game with these options (see newSeedFor). */
   newSeed(opts: object): number {
-    return newSeedFor(this.game, opts);
+    if (this.daily) return this.daily.seed;
+    const pool = this.game.dealPool?.(opts);
+    // the lists are a chunk of their own (load.ts): never pass a random game off as a solvable one
+    if (!pool && wantsSolvable(opts)) toast(t.toast.noSolvable, 5000);
+    return newSeedFor(this.game, opts, Math.random, pool ? loadRecentDeals(this.app.ctx.kv, this.game.id) : []);
   }
 
   /* ================================================================ InputHost */
@@ -690,6 +718,7 @@ export class GameScreen implements InputHost {
     if (res.startedNow) {
       recordStarted(ctx.stats, this.game.id, this.session.variantKey());
       ctx.saveStats();
+      if (this.daily) ctx.daily.markBegun(this.daily.day);
       ctx.requestPersistence();
     }
     this.changed(res.entry, 'play', via);
@@ -1336,10 +1365,12 @@ export class GameScreen implements InputHost {
     this.hud.scoreWrap.hidden = score === null;
     // a score can be negative (Golf's cleared board, Klondike's "Kasse"): "−52" with a real minus, like the sheets
     if (score !== null) this.hud.score.textContent = t.fmtSigned(score);
-    const label = hudTag(this.game, this.session.opts, this.session.seed, this.hole ?? undefined);
-    if (label !== this.hud.tag.title) {
+    const day = this.daily?.day;
+    const label = day ? `${t.daily.tag(day)} · ${this.game.variantLabel(this.session.opts)}` : hudTag(this.game, this.session.opts, this.session.seed, this.hole ?? undefined);
+    const title = day ? `${t.daily.of(day, day)}, ${this.game.variantLabel(this.session.opts)}` : label;
+    if (title !== this.hud.tag.title) {
       this.hud.tag.replaceChildren(...tagParts(label).flatMap((x, i) => (i ? [h('span', { class: 'sep' }, ' · '), h('span', {}, x)] : [h('span', {}, x)])));
-      this.hud.tag.title = label; // the tag may be shortened with "…" on narrow screens
+      this.hud.tag.title = title; // the tag may be shortened with "…" on narrow screens
       this.hudLengths = '';
     }
     this.fitHudIfGrown();
@@ -1405,6 +1436,10 @@ export class GameScreen implements InputHost {
   requestNewGame(seed?: number, restarted = false): void {
     this.input.cancel();
     this.finishAnimations();
+    if (this.daily) {
+      this.leaveDaily();
+      return;
+    }
     if (!this.inProgress) {
       this.newGame(seed, undefined, restarted);
       return;
@@ -1419,6 +1454,27 @@ export class GameScreen implements InputHost {
     });
   }
 
+  /**
+   * "Neues Spiel" in a "Tagesaufgabe": it has only this one deal, so ask what to play. Nothing is
+   * lost either way: the challenge stays in its slot, and a running normal game is offered, not replaced.
+   */
+  private leaveDaily(): void {
+    const D = t.daily;
+    const own = peekSavedGame(this.app.ctx.kv, this.game.id);
+    const running = !!own && own.started && !own.won;
+    this.app.dialogs.open({
+      name: 'leave-daily',
+      title: D.newTitle,
+      body: this.inProgress ? [h('p', {}, D.newText)] : [],
+      kind: 'center',
+      actions: [
+        [{ label: running ? D.newResume : D.newGame, primary: true, id: 'daily-normal', onClick: () => this.app.playGame(this.game.id, { fresh: !running }) }],
+        [{ label: D.newDay, id: 'daily-other', onClick: () => void this.app.openCalendar(newestOpenDay(today(), this.app.ctx.daily, this.daily?.day) ?? today()) }],
+        [{ label: this.session.state.won ? D.close : D.newStay, id: 'daily-stay' }],
+      ],
+    });
+  }
+
   requestRestart(): void {
     this.input.cancel();
     this.finishAnimations();
@@ -1428,7 +1484,7 @@ export class GameScreen implements InputHost {
     const go = (): void =>
       ended && (this.game.holes?.(this.session.opts) ?? 0) > 0
         ? this.retryDeal(loadRound(this.app.ctx.kv, this.game.id))
-        : this.newGame(this.session.seed, this.session.opts, this.session.flags.counted || this.session.flags.restarted);
+        : this.newGame(this.session.seed, this.restartOptions(), this.session.flags.counted || this.session.flags.restarted);
     if (!this.inProgress) {
       go();
       return;
@@ -1452,6 +1508,13 @@ export class GameScreen implements InputHost {
     this.deal(seed ?? this.newSeed(opts), opts, restarted);
   }
 
+  /** An unstarted game whose rules changed: the same number again, or a new one if it must be solvable now. */
+  private redeal(old: Session): void {
+    const opts = this.nextOptions();
+    const seed = redealSeed(this.game, old.seed, opts, () => this.newSeed(opts), old.flags.restarted);
+    this.deal(seed, opts, seed === old.seed && old.flags.restarted);
+  }
+
   private deal(seed: number, opts: object, restarted: boolean): void {
     this.input.cancel();
     this.celebration?.stop();
@@ -1464,7 +1527,10 @@ export class GameScreen implements InputHost {
     this.pendingCollect = [];
     this.finished = false;
     this.chainPill.clearPops();
+    // a day that was begun before, in whatever way, is a repetition (never a record)
+    if (this.daily && this.app.ctx.daily.begun(this.daily.day)) restarted = true;
     this.session = GameSession.deal(this.game, seed, opts, { restarted });
+    if (this.game.dealPool?.(opts)) rememberDeal(this.app.ctx.kv, this.game.id, seed);
     this.syncFaces();
     this.hole = this.holeFor();
     this.ver++;
@@ -1538,7 +1604,10 @@ export class GameScreen implements InputHost {
     const round = kind ? this.finishHole(winScore ?? 0) : null;
     ctx.saveStats();
     const achieved = this.recordAchievements('won');
-    clearSavedGame(ctx.kv, this.game.id);
+    clearSavedGame(ctx.kv, this.game.id, this.slot?.key);
+    const day = this.daily?.day;
+    // after the slot is free: a full storage has room for the tick now
+    if (day) ctx.daily.recordWin(day, s.timeMs, s.moves);
     clearTimeout(this.saveTimer);
     this.saveTimer = 0;
     this.updateUi();
@@ -1556,6 +1625,11 @@ export class GameScreen implements InputHost {
       await this.noDialogOpen();
       if (v !== this.ver || this.disposed || !this.session.state.won) return;
       const lines: (Node | string)[] = [];
+      if (day) {
+        const n = monthCount(monthOf(day), ctx.daily);
+        const text = h('span', {}, h('span', { 'data-win': 'day' }, t.daily.of(day, today())), h('small', { 'data-win': 'month' }, t.daily.monthCount(monthOf(day), n.done, n.all)));
+        lines.push(h('p', { class: 'win-day' }, leaf(day, true), text));
+      }
       // numbered deals: which one was solved, and the next number one tap away
       const numbered = !!this.game.dealRange;
       if (numbered) {
@@ -1571,7 +1645,7 @@ export class GameScreen implements InputHost {
       if (kind && score !== null) lines.push(h('p', { class: 'result', 'data-win': 'result' }, kind === 'left' ? t.win.cleared(-score) : t.win.score(score)));
       lines.push(h('p', { class: 'big', 'data-win': 'summary' }, t.win.summary(s.timeMs, s.moves)));
       if (!kind && score !== null) lines.push(h('p', {}, t.win.score(score)));
-      if (restarted) lines.push(h('p', { class: 'note' }, t.win.restarted));
+      if (restarted) lines.push(h('p', { class: 'note' }, day ? t.daily.replay : t.win.restarted));
       else if (firstWin) lines.push(h('p', { 'data-win': 'first' }, t.win.firstWin(this.game.meta.title)));
       else if (!kind) {
         // score games are played for their result: a faster time or fewer moves is no record there
@@ -1595,13 +1669,22 @@ export class GameScreen implements InputHost {
         // leaving the rosette frozen over the empty slots.
         onClose: () => this.settleWonBoard(v),
         actions: [
-          [{ label: round ? this.roundNextLabel(round) : t.win.newGame, primary: true, id: 'win-new', onClick: () => this.newGame() }],
+          ...(day ? this.winDaily(day) : [[{ label: round ? this.roundNextLabel(round) : t.win.newGame, primary: true, id: 'win-new', onClick: () => this.newGame() }]]),
           ...(next !== null ? [[{ label: t.win.nextDeal(formatDealNumber(next)), id: 'win-next', onClick: () => this.newGame(next) }]] : []),
           [{ label: t.win.home, onClick: () => this.app.goLauncher() }],
         ],
       });
       if (strip) feedback('achievement');
     });
+  }
+
+  /** The win sheet of a "Tagesaufgabe": the calendar (on top, closing it leads back), and the latest day still open. */
+  private winDaily(day: string): DialogAction[][] {
+    const open = newestOpenDay(today(), this.app.ctx.daily);
+    return [
+      [{ label: t.daily.calendar, primary: true, id: 'win-calendar', keepOpen: true, onClick: () => void this.app.openCalendar(day) }],
+      ...(open ? [[{ label: t.daily.playDay(t.daily.fmtDay(open, today())), id: 'win-open-day', onClick: () => this.app.playDaily(open) }]] : []),
+    ];
   }
 
   /** Resolves at once if no dialog is open, else when the last one closes. */
@@ -1651,7 +1734,7 @@ export class GameScreen implements InputHost {
     const round = kind ? this.finishHole(score) : null;
     ctx.saveStats();
     const achieved = this.recordAchievements('over');
-    clearSavedGame(ctx.kv, g.id);
+    clearSavedGame(ctx.kv, g.id, this.slot?.key);
     clearTimeout(this.saveTimer);
     this.saveTimer = 0;
     this.clearSelection();
@@ -1716,7 +1799,7 @@ export class GameScreen implements InputHost {
   private retryDeal(round: RoundData | null): void {
     // only the hole this deal just finished (never another round's last hole)
     if (round && !roundComplete(round) && round.results.at(-1)?.seed === this.session.seed) saveRound(this.app.ctx.kv, this.game.id, removeLastHole(round));
-    this.newGame(this.session.seed, this.session.opts, true);
+    this.newGame(this.session.seed, this.restartOptions(), true);
   }
 
   /** Cards still on tableau piles (quick games: what was not cleared). */
@@ -1793,8 +1876,8 @@ export class GameScreen implements InputHost {
     const back = !noWay && this.session.canGoBack;
     const L = t.stuck;
     const again: DialogAction[] = [
-      { label: L.restart, onClick: () => this.newGame(this.session.seed, this.session.opts, true) },
-      { label: L.newGame, onClick: () => this.newGame() },
+      { label: L.restart, onClick: () => this.newGame(this.session.seed, this.restartOptions(), true) },
+      { label: L.newGame, onClick: () => (this.daily ? this.requestNewGame() : this.newGame()) },
     ];
     const undo: DialogAction = { label: L.undo, primary: !back, disabled: !this.session.canUndo, onClick: () => this.undo() };
     const look: DialogAction = { label: L.look };
@@ -1872,10 +1955,11 @@ export class GameScreen implements InputHost {
     this.finishAnimations();
     this.clearSelection();
     const d = this.app.dialogs;
+    const deal = t.menu.dealNumber(formatDealNumber(this.session.seed)) + (isSolvableDeal(this.game, this.session.opts, this.session.seed) ? ` · ${t.hud.solvable}` : '');
     const handle = d.open({
       name: 'menu',
       title: this.game.meta.title,
-      body: [h('p', { class: 'note', 'data-deal': String(this.session.seed) }, t.menu.dealNumber(formatDealNumber(this.session.seed)))],
+      body: [h('p', { class: 'note', 'data-deal': String(this.session.seed) }, this.daily ? t.daily.of(this.daily.day, today()) : deal)],
       actions: [
         [
           { label: t.menu.newGame, primary: true, id: 'menu-new', onClick: () => this.requestNewGame() },
@@ -1989,7 +2073,9 @@ export class GameScreen implements InputHost {
     // Not started yet: re-deal the same number with the new rules right away.
     const next = this.nextOptions();
     if (!this.session.flags.counted && optionsKey(this.game, next) !== optionsKey(this.game, this.session.opts)) {
-      this.session = GameSession.deal(this.game, this.session.seed, next, { restarted: this.session.flags.restarted });
+      const seed = redealSeed(this.game, this.session.seed, next, () => this.newSeed(next), this.session.flags.restarted);
+      this.session = GameSession.deal(this.game, seed, next, { restarted: seed === this.session.seed && this.session.flags.restarted });
+      if (this.game.dealPool?.(next)) rememberDeal(this.app.ctx.kv, this.game.id, seed);
       this.syncFaces();
       this.hole = this.holeFor();
       this.ver++;
@@ -2113,7 +2199,7 @@ export class GameScreen implements InputHost {
     this.tick();
     // a won or finished ("Keine Züge mehr") game is never saved: the launcher must not offer it
     if (this.session.state.won || this.finished) return;
-    saveGame(this.app.ctx.kv, this.session);
+    saveGame(this.app.ctx.kv, this.session, Date.now(), this.slot);
   }
 
   /** True when no drag, animation or celebration is in progress (safe to reload). */

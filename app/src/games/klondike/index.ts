@@ -47,6 +47,15 @@ export { DEFAULT_OPTIONS, normalizeOptions };
 
 const OPTIONS: OptionSpec[] = [
   {
+    key: 'solvable',
+    label: 'Nur lösbare Spiele',
+    choices: [
+      { value: true, label: 'An' },
+      { value: false, label: 'Aus' },
+    ],
+    note: 'Neue Spiele sind dann immer lösbar. Das heißt: mit perfektem Spiel und Kenntnis aller Karten. Verlieren kannst du trotzdem.',
+  },
+  {
     key: 'draw',
     label: 'Vom Stapel ziehen',
     choices: [

@@ -23,7 +23,7 @@ Die ausführlichen Analysen, auf denen dieser Plan beruht, liegen in [`docs/anal
 | 1a | Neues Fundament: Spielkern, Klondike darauf, Tests, Testversion unter `/next/` | fertig, live an der Hauptadresse (bis zum Umstieg unter `/next/`) |
 | 1b | Neues Design und Animationen | fertig, live an der Hauptadresse (mit Bildkarten Variante A) |
 | 2 | Komfort, Feinschliff von Bedienung und Optik, Umstieg auf die Hauptadresse | Umstieg fertig, live an der Hauptadresse: die installierte App wird beim nächsten Öffnen von selbst zur neuen Solitär Kollektion, mit laufender Klondike-Partie, Statistik und Karten-ziehen-Einstellung der alten App; `klondike/` leitet weiter, `/next/` ist abgemeldet, was in der Testversion gespielt wurde, wird einmalig übernommen; den Handy-Test machst du direkt in der installierten App. Töne, Vibration, neue Startseite, App-Symbol und Feinschliff ebenfalls live. Offen: Sicherung als Datei, Bildschirm bleibt an |
-| 3 | Lösbare Spiele, Tagesaufgabe, Punkte-Modi, Statistik, weitere Designs | offen |
+| 3 | Lösbare Spiele, Tagesaufgabe, Punkte-Modi, Statistik, weitere Designs | „Nur lösbare Spiele“ (Klondike) und Tagesaufgabe mit Kalender live an der Hauptadresse; Test auf dem Handy steht aus. Offen: Partie per Link teilen, Kassen-Modus über mehrere Spiele, Verlauf in der Statistik, weitere Designs |
 | 4 | FreeCell | live an der Hauptadresse (klassische Spielnummern 1–1.000.000 mit "Spiel wählen", 4/3/2 freie Zellen, Mehrfachzüge, Tipps vom Löser im Hintergrund, "nicht lösbar"-Hinweis mit "Zurück bis lösbar", Tipps, die zuerst wie ein Mensch spielen statt die Zellen zu füllen); Test auf dem Handy steht aus |
 | 5 | Spider (1, 2 oder 4 Farben) | live an der Hauptadresse (Spielnummern 1–1.000.000, 1/2/4 Farben, fertige Folgen wandern von selbst auf die Ablage, Austeilen Spalte für Spalte, Hinweise wenn Austeilen oder ein gemischter Lauf nicht geht, Tipps ohne Blick auf verdeckte Karten, große Kartenecken auf schmalen Handys, optional Punkte); Test auf dem Handy steht aus |
 | 6 | Schnelle Spiele: TriPeaks, Golf, Pyramide | live an der Hauptadresse (Spielnummern 1–1.000.000, ein Tippen spielt die Karte, Ketten mit Anzeige "Kette n" und Punkten, Paare zu 13 in der Pyramide mit Auswahl bei zwei Partnern, Tipps ohne Blick auf verdeckte Karten, genaues Spielende mit "Keine Züge mehr", Ergebnisse und Bestwerte in der Statistik, Rundlauf König–Ass als Standard, klassische Regeln wählbar, Golf auf Wunsch als Runde über 9 Löcher mit Wertungskarte, Startseite mit den Bereichen "Klassiker" und "Schnelle Spiele"); Test auf dem Handy steht aus |
@@ -118,14 +118,17 @@ Noch offen:
 
 ## Phase 3: Fair spielen und Motivation (größere Phase)
 
-### Nur lösbare Spiele
+### Nur lösbare Spiele (fertig, für Klondike)
+- Ein Schalter in den Klondike-Einstellungen, am Anfang aus. Für jede Einstellung (1 oder 3 Karten, 1, 3 oder beliebig viele Durchgänge) gibt es eine eigene Liste.
 - Die Spielnummern werden vorab berechnet und mitgeliefert, deshalb funktioniert das offline.
 - „Lösbar“ heißt: mit perfektem Spiel und Kenntnis aller Karten. Verlieren kannst du trotzdem.
 - Stufen wie leicht, mittel und schwer sind optional.
 
-### Tagesaufgabe
-- Monatskalender mit Häkchen und Serie.
-- Das komplette Archiv ist frei spielbar.
+### Tagesaufgabe (fertig)
+- Jeden Tag ein Klondike-Spiel, für alle dasselbe, immer lösbar, ganz ohne Internet. Auf der Startseite steht, ob es offen ist, läuft oder geschafft ist.
+- Monatskalender mit Häkchen und einer Zahl wie „12 von 31 geschafft“, dazu Bestzeit und Züge für jeden geschafften Tag.
+- **Keine Serie, kein Countdown, keine Erinnerung.** Ein Tag, den du nicht gespielt hast, ist einfach noch offen. Alle Tage seit dem 1. Januar 2026 sind jederzeit spielbar.
+- Die Tagesaufgabe hat ihren eigenen Speicherplatz: Eine laufende Klondike-Partie bleibt, wie sie ist.
 
 ### Spielnummern
 - Eine Spielnummer eingeben, um eine bestimmte Partie zu spielen.
@@ -141,7 +144,7 @@ Noch offen:
 ### Zusätzliche Designs
 - Zwei weitere Designs, jeweils hell, dunkel oder wie das System.
 
-Der Löser für Klondike ist der aufwendigste Teil. Er wird eventuell zuerst an FreeCell erprobt, weil dort das Lösen einfach und schnell ist.
+Der Löser für Klondike war der aufwendigste Teil. Er läuft nur beim Erstellen der Listen auf dem Rechner, nie in der App: Er kennt alle Karten, und Tipps dürfen nichts über verdeckte Karten verraten.
 
 ## Phase 4–7: Weitere Spiele
 

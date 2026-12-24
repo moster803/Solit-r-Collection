@@ -6,6 +6,7 @@ import './styles/tokens.css';
 import './styles/app.css';
 import './styles/board.css';
 import './styles/launcher.css';
+import './styles/daily.css';
 import { App } from './app/app';
 import { TEST_MODE } from './app/context';
 import { setupUpdates } from './app/update-prompt';

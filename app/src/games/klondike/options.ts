@@ -13,6 +13,7 @@ export function normalizeOptions(raw: unknown): KlondikeOptions {
     draw: r.draw === 3 ? 3 : r.draw === 1 ? 1 : DEFAULT_OPTIONS.draw,
     passes: r.passes === 1 || r.passes === 3 || r.passes === 'unlimited' ? r.passes : DEFAULT_OPTIONS.passes,
     scoring: r.scoring === 'standard' || r.scoring === 'cash' || r.scoring === 'none' ? r.scoring : DEFAULT_OPTIONS.scoring,
+    ...(r.solvable === true ? { solvable: true as const } : {}),
   };
 }
 

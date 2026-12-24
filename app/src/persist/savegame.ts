@@ -1,5 +1,5 @@
 /**
- * Saved games: one slot per game under 'game/<id>'.
+ * Saved games: one slot per game under 'game/<id>'; the "Tagesaufgabe" has its own (src/daily/store.ts).
  *
  * Format (v1), kept small (a few KB) because it is written after every move:
  *
@@ -63,6 +63,8 @@ export interface SavedGame {
   deadEnds?: string[][];
   goal?: { at: number; tried: string[]; plan?: Move[] };
   seen?: number[];
+  /** "Tagesaufgabe" only (its own key, src/daily/store.ts): the calendar day this game belongs to. */
+  day?: string;
   savedAt: number;
 }
 
@@ -177,6 +179,8 @@ export interface LoadedGame<O extends object> {
   session: GameSession<O>;
   /** How the game was restored ('snapshot' = undo history was lost). */
   outcome: LoadOutcome;
+  /** SavedGame.day ("Tagesaufgabe"). */
+  day?: string;
 }
 
 /**
@@ -284,16 +288,20 @@ function replay<O extends object>(
 
 /* ------------------------------------------------------------------ slot API */
 
-export function saveGame<O extends object>(kv: Kv, session: GameSession<O>, now = Date.now()): boolean {
-  return kv.set(gameKey(session.game.id), encodeSession(session, now));
+/** `daily`: the slot of the "Tagesaufgabe" instead of the game's own, with the day the game belongs to. */
+export function saveGame<O extends object>(kv: Kv, session: GameSession<O>, now = Date.now(), daily?: { key: string; day: string }): boolean {
+  const save = encodeSession(session, now);
+  return daily ? kv.set(daily.key, { ...save, day: daily.day }) : kv.set(gameKey(session.game.id), save);
 }
 
-export function loadSavedGame<O extends object>(kv: Kv, game: GameModule<O>): LoadedGame<O> | null {
+export function loadSavedGame<O extends object>(kv: Kv, game: GameModule<O>, key = gameKey(game.id)): LoadedGame<O> | null {
   let loaded: LoadedGame<O> | null = null;
   kv.get(
-    gameKey(game.id),
+    key,
     (raw) => {
       loaded = decodeSession(game, raw);
+      const day = (raw as Partial<SavedGame> | null)?.day;
+      if (loaded && typeof day === 'string') loaded.day = day;
       return loaded ? true : null; // null → Kv quarantines the unusable value
     },
     { version: SAVE_VERSION }, // a save from a newer app version is left untouched
@@ -301,8 +309,8 @@ export function loadSavedGame<O extends object>(kv: Kv, game: GameModule<O>): Lo
   return loaded;
 }
 
-export function clearSavedGame(kv: Kv, gameId: string): void {
-  kv.remove(gameKey(gameId));
+export function clearSavedGame(kv: Kv, gameId: string, key = gameKey(gameId)): void {
+  kv.remove(key);
 }
 
 export interface SaveSummary {
@@ -319,6 +327,8 @@ export interface SaveSummary {
    * well-formed: pile arrays of card ids, a '0'/'1' faceUp string. Not checked against the rules.
    */
   board: { piles: Record<string, number[]>; faceUp: string } | null;
+  /** SavedGame.day ("Tagesaufgabe"). */
+  day?: string;
 }
 
 function peekBoard(snap: Partial<SerializedState>): SaveSummary['board'] {
@@ -334,8 +344,8 @@ function peekBoard(snap: Partial<SerializedState>): SaveSummary['board'] {
 }
 
 /** Cheap look at a slot for the launcher ("Weiterspielen") without loading the game module. */
-export function peekSavedGame(kv: Kv, gameId: string): SaveSummary | null {
-  const raw = kv.getRaw(gameKey(gameId));
+export function peekSavedGame(kv: Kv, gameId: string, key = gameKey(gameId)): SaveSummary | null {
+  const raw = kv.getRaw(key);
   if (!raw) return null;
   try {
     const x = JSON.parse(raw) as Partial<SavedGame>;
@@ -353,6 +363,7 @@ export function peekSavedGame(kv: Kv, gameId: string): SaveSummary | null {
       savedAt: typeof x.savedAt === 'number' ? x.savedAt : 0,
       opts: x.opts,
       board: peekBoard(snap),
+      ...(typeof x.day === 'string' ? { day: x.day } : {}),
     };
   } catch {
     return null;

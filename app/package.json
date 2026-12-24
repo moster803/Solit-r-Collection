@@ -14,7 +14,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.engine.json && tsc --noEmit -p tsconfig.sw.json",
-    "e2e": "playwright test --trace off"
+    "e2e": "playwright test --trace off",
+    "deals:generate": "node scripts/klondike-deals/run.mjs scripts/klondike-deals/generate.ts",
+    "deals:fixture": "npm run deals:generate -- --fixture",
+    "deals:verify": "npm run deals:generate -- --verify"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",

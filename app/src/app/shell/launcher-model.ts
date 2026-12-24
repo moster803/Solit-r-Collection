@@ -5,6 +5,7 @@
 
 import type { GameEntry } from '../../games/registry';
 import type { GameShelf } from '../../games/types';
+import type { DailySave } from '../../daily/store';
 import type { SaveSummary } from '../../persist/savegame';
 import { totals, type StatsData } from '../../stats/stats';
 import { formatDealNumber } from '../../engine/rng';
@@ -29,11 +30,12 @@ export interface TileStats {
  * Totals over all variants of a game (incl. games taken over from the old app). The
  * statistics count a game from its first move, so a running game is already in `played`
  * as "not won": without `running` the very first game would show "0 % gewonnen" while it
- * is still being played.
+ * is still being played. `running` may be a number: Klondike can have a game of its own and a
+ * "Tagesaufgabe" running.
  */
-export function tileStats(data: StatsData, gameId: string, running = false, result?: GameShelf['result']): TileStats {
+export function tileStats(data: StatsData, gameId: string, running: boolean | number = false, result?: GameShelf['result']): TileStats {
   const t = totals(data, gameId, result === 'left');
-  const played = Math.max(0, t.played - (running ? 1 : 0));
+  const played = Math.max(0, t.played - Number(running));
   const won = Math.min(t.won, played);
   return {
     played,
@@ -120,28 +122,36 @@ export interface ContinueInfo {
    * numbered deals the deal like the HUD tag ("Nr. 617", "Nr. 617 · 3 Zellen").
    */
   variant: string;
+  /** The game is the "Tagesaufgabe" of this day (then `entry` is its game, whose own game may run too). */
+  day?: string;
 }
 
-/** The game for the "Weiterspielen" card: the most recently saved resumable game. */
-export function pickContinue(entries: readonly GameEntry[], peek: (id: string) => SaveSummary | null): ContinueInfo | null {
+function savedVariant(entry: GameEntry, save: SaveSummary): string {
+  try {
+    const variant = entry.shelf.variantLabel(save.opts);
+    const n = entry.shelf.numbered;
+    if (!n) return variant;
+    const tag = t.hud.dealTag(formatDealNumber(save.seed));
+    return n.isDefaultVariant(save.opts) ? tag : `${tag} · ${variant}`;
+  } catch {
+    return ''; // broken options: no label
+  }
+}
+
+/**
+ * The game for the "Weiterspielen" card: the most recently saved resumable game, be it a game's own
+ * or the running "Tagesaufgabe" (`daily`, src/daily/store.ts runningDaily).
+ */
+export function pickContinue(entries: readonly GameEntry[], peek: (id: string) => SaveSummary | null, daily: DailySave | null = null): ContinueInfo | null {
   let best: ContinueInfo | null = null;
   for (const entry of entries) {
     const save = peek(entry.id);
     if (!isResumable(save)) continue;
     if (best && best.save.savedAt >= save.savedAt) continue;
-    let variant = '';
-    try {
-      variant = entry.shelf.variantLabel(save.opts);
-      const n = entry.shelf.numbered;
-      if (n) {
-        const tag = t.hud.dealTag(formatDealNumber(save.seed));
-        variant = n.isDefaultVariant(save.opts) ? tag : `${tag} · ${variant}`;
-      }
-    } catch {
-      /* broken options: no label */
-    }
-    best = { entry, save, variant };
+    best = { entry, save, variant: savedVariant(entry, save) };
   }
+  const entry = daily && entries.find((e) => e.id === daily.game);
+  if (entry && !(best && best.save.savedAt >= daily.savedAt)) best = { entry, save: daily, variant: savedVariant(entry, daily), day: daily.day };
   return best;
 }
 

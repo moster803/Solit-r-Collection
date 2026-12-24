@@ -17,6 +17,7 @@
  */
 
 import type { CardId, FaceTable, Suit } from '../engine/card';
+import type { DealPool } from '../engine/deal-list';
 import type { Effect, Move } from '../engine/moves';
 import type { LayoutSpec, Orientation } from '../engine/pile';
 import type { GameState, PileId } from '../engine/state';
@@ -248,6 +249,12 @@ export interface GameModule<O extends object = Record<string, OptionValue>> {
   /** Seed for "Neues Spiel" (default: engine `randomSeed()`). Must lie in `dealRange` if set. */
   randomSeed?(o: O, random: () => number): number;
   /**
+   * "Nur lösbare Spiele" is on for these options: the deals that random games come from (instead of
+   * `randomSeed`), each proved solvable for exactly this variant. Null = any deal: the choice is off,
+   * or there is no list for these rules.
+   */
+  dealPool?(o: O): DealPool | null;
+  /**
    * Pure, synchronous solver (DOM-free). Runs in the solver worker (src/solver/), or on the
    * main thread with a small budget when workers are missing. Gives the hints.
    */
@@ -269,8 +276,6 @@ export interface GameModule<O extends object = Record<string, OptionValue>> {
     heuristic(s: GameState): number;
     expand?(s: GameState, o: O): Iterable<Move>;
   };
-  /** variantKey → precomputed solvable seed list (Phase 3). */
-  deals?: Record<string, () => Promise<Uint32Array>>;
 }
 
 /** One card of a launcher tile's artwork. Positions in card widths from the art's top-left. */

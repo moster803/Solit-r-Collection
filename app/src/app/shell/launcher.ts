@@ -6,6 +6,8 @@
  *   ask         once: "Töne einschalten?" (design.md §3, sound is off by default); or once, for
  *               existing players, "Neu: Erfolge" (what earlier games already reached); never both
  *               at a time (the sound question comes first, the card waits for the next start page)
+ *   Aufgabe     "Tagesaufgabe": today's challenge in one slim card (app/daily/card.ts): state, a tap
+ *               starts or continues it, a button opens the calendar
  *   Spiele      one tile per registry entry: real card art, description, win rate of the
  *               finished games, games played, best time, streak (result games: best result,
  *               best round). Two sections by `GameEntry.group` once there are quick games:
@@ -31,6 +33,9 @@ import { APP_VERSION, BUILD_ID, IS_BETA, SHOW_ACHIEVEMENTS, gameRefs } from '../
 import { achievementCount } from '../../achievements';
 import { boardFits, heroProgress, isResumable, launcherSections, pickContinue, tileExtras, tileLead, tileStats, type ContinueInfo } from './launcher-model';
 import { toast } from './toast';
+import { dailyCard } from '../daily/card';
+import { today } from '../daily/today';
+import { runningDaily } from '../../daily/store';
 import type { App } from '../app';
 
 /** Virtual size of the mini board (SVG units ≈ CSS px on a phone); the box keeps this aspect ratio. */
@@ -101,12 +106,13 @@ function heroPicture(app: App, info: ContinueInfo): { pv: HTMLElement; progress:
 
 function hero(app: App, info: ContinueInfo): HTMLElement {
   const L = t.launcher;
-  const { entry, save, variant } = info;
+  const { entry, save, variant, day } = info;
   const { pv, progress } = heroPicture(app, info);
+  const date = day && t.daily.fmtDay(day, today());
   const body = h(
     'span',
     { class: 'hero-body' },
-    h('span', { class: 'eyebrow' }, L.running),
+    h('span', { class: 'eyebrow' }, date ? `${t.daily.title} · ${date}` : L.running),
     h('span', { class: 'hero-title' }, h('span', { class: 'hero-name' }, entry.title), variant ? h('span', { class: 'chip', 'data-variant': '' }, variant) : null),
     h(
       'span',
@@ -124,8 +130,9 @@ function hero(app: App, info: ContinueInfo): HTMLElement {
       class: 'hero',
       'data-action': 'resume',
       'data-game': entry.id,
-      'aria-label': L.resumeLabel(entry.title, variant, save.timeMs, save.moves),
-      onclick: () => app.playGame(entry.id),
+      'data-day': day,
+      'aria-label': L.resumeLabel(day ? `${t.daily.of(day, today())}, ${entry.title}` : entry.title, variant, save.timeMs, save.moves),
+      onclick: () => (day ? app.playDaily(day) : app.playGame(entry.id)),
     },
     h('span', { class: 'hero-in' }, pv, body),
   );
@@ -231,11 +238,12 @@ function tileStatsEl(entry: GameEntry, st: ReturnType<typeof tileStats>, running
 /**
  * One game tile. `inHero`: this game's running deal is the "Weiterspielen" card above, so the
  * tile offers only "Neues Spiel" (a second yellow button for the same thing would compete).
+ * `daily`: a "Tagesaufgabe" of this game runs too (its statistics count it as played already).
  */
-function tile(app: App, entry: GameEntry, labels: readonly string[], inHero: boolean): HTMLElement {
+function tile(app: App, entry: GameEntry, labels: readonly string[], inHero: boolean, daily: boolean): HTMLElement {
   const L = t.launcher;
   const running = isResumable(peekSavedGame(app.ctx.kv, entry.id));
-  const st = tileStats(app.ctx.stats, entry.id, running, entry.shelf.result);
+  const st = tileStats(app.ctx.stats, entry.id, Number(running) + Number(daily), entry.shelf.result);
   const newBtn = h(
     'button',
     {
@@ -252,7 +260,7 @@ function tile(app: App, entry: GameEntry, labels: readonly string[], inHero: boo
   const playBtn = (label: string): HTMLElement =>
     h('button', { type: 'button', class: 'btn pri play', 'data-action': 'play', onclick: () => app.playGame(entry.id) }, svg(ICONS.play), h('span', {}, label));
   const actions = !running ? [playBtn(L.play)] : inHero ? [newBtn] : [playBtn(L.resume), newBtn];
-  const body = h('div', { class: 'tile-body' }, h('h3', {}, entry.title), h('p', { class: 'desc' }, entry.shelf.description), tileStatsEl(entry, st, running), h('div', { class: 'tile-actions' }, ...actions));
+  const body = h('div', { class: 'tile-body' }, h('h3', {}, entry.title), h('p', { class: 'desc' }, entry.shelf.description), tileStatsEl(entry, st, running || daily), h('div', { class: 'tile-actions' }, ...actions));
   // the hero's game: a tap on the tile continues it, like the card above (pointer only: for
   // screen readers and keyboards the "Weiterspielen" card is that action, not a second copy)
   const hit = inHero ? h('span', { class: 'tile-hit', 'aria-hidden': 'true', onclick: () => app.playGame(entry.id) }) : null;
@@ -350,14 +358,15 @@ function achievementsAsk(app: App): HTMLElement | null {
 export function renderLauncher(app: App): HTMLElement {
   const L = t.launcher;
   const labels = rankLabels(app.ctx.settings.global.cardLabels);
-  const cont = pickContinue(GAMES, (id) => peekSavedGame(app.ctx.kv, id));
+  const daily = runningDaily(app.ctx.kv);
+  const cont = pickContinue(GAMES, (id) => peekSavedGame(app.ctx.kv, id), daily);
   const focusGame = cont?.entry.id ?? GAMES[0]?.id ?? 'klondike';
   const sections = launcherSections(GAMES);
   // one group only (no quick games installed): the plain "Spiele" section as before
   const grouped = sections.length > 1;
   const games = sections.map((sec, i) => {
     const tiles = h('div', { class: 'tiles' });
-    for (const g of sec.entries) tiles.append(tile(app, g, labels, cont?.entry.id === g.id));
+    for (const g of sec.entries) tiles.append(tile(app, g, labels, cont?.entry.id === g.id && !cont.day, daily?.game === g.id));
     // the first section keeps the id `games-h` (links, tests)
     const hid = i === 0 ? 'games-h' : `games-h-${sec.group}`;
     const title = !grouped ? L.games : sec.group === 'quick' ? L.groupQuick : L.groupClassic;
@@ -373,6 +382,7 @@ export function renderLauncher(app: App): HTMLElement {
     header(app, focusGame),
     cont ? hero(app, cont) : null,
     ask,
+    dailyCard(app, daily),
     ...games,
     achievementsRow(app),
     h(
