@@ -14,7 +14,7 @@
  *               "Klassiker" and "Schnelle Spiele". One clear action per state:
  *               nothing running → "Spielen"; running (shown in the hero) → only "Neues Spiel",
  *               a tap on the tile continues; running but not in the hero → "Weiterspielen" + "Neues Spiel"
- *   Erfolge     one slim row "Erfolge · 2 von 22" (the achievements view, lazy chunk)
+ *   Erfolge     one slim row "Erfolge · 2 von 25" (the achievements view, lazy chunk)
  *   footer      offline note, beta note, version
  *
  * Built synchronously from data that is already in memory or one localStorage read per game
@@ -305,7 +305,7 @@ function soundAsk(app: App): HTMLElement | null {
   return card;
 }
 
-/** "Erfolge · 2 von 22": one slim row under the games (fixed height; reads the store in memory). */
+/** "Erfolge · 2 von 25": one slim row under the games (fixed height; reads the store in memory). */
 function achievementsRow(app: App): HTMLElement {
   const A = t.achievements;
   const { have, total } = achievementCount(app.ctx.achievements, gameRefs());
@@ -320,7 +320,7 @@ function achievementsRow(app: App): HTMLElement {
 }
 
 /**
- * Once, for existing players: "Neu: Erfolge – Mit deinen bisherigen Spielen hast du schon 2 von 22
+ * Once, for existing players: "Neu: Erfolge – Mit deinen bisherigen Spielen hast du schon 2 von 25
  * Erfolgen erreicht." [Ansehen] [Schließen]. On at most two app starts until answered
  * (AppContext.takeAchievementsSummary); within one it stays until answered or a game is opened.
  */

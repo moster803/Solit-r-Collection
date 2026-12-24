@@ -18,6 +18,7 @@ import { GameScreen, type StartOptions } from './game/game-screen';
 import { parseRoute, routeHash, sameRoute, type Route } from './router';
 import { Dialogs, type DialogHandle } from './shell/dialogs';
 import { renderLauncher } from './shell/launcher';
+import { launcherSections } from './shell/launcher-model';
 import { noticeToast, toast } from './shell/toast';
 import { buildSettingsBody } from './shell/settings-view';
 import { buildStatsBody } from './shell/stats-view';
@@ -309,27 +310,31 @@ export class App {
     if (!game) return;
     const variant = this.game && this.game.game.id === gameId ? this.game.session.variantKey() : game.variantKey(game.normalizeOptions(this.ctx.gameOptions(gameId)));
     let handle: DialogHandle | undefined;
-    // with more than one game: a switch between the games' statistics on top
+    // with more than one game: a switch between the games' statistics on top, one block of rows per
+    // launcher section (Klassiker, then Schnelle Spiele)
     const games =
       GAMES.length > 1
         ? [
             h(
               'div',
               { class: 'seg', role: 'group', 'aria-label': t.stats.game, 'data-setting': 'stats-game' },
-              ...GAMES.map((g) =>
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    'data-value': g.id,
-                    'aria-pressed': String(g.id === gameId),
-                    onclick: () => {
-                      if (g.id !== gameId) void this.openStats(g.id, handle);
+              ...launcherSections(GAMES).flatMap((sec, i) => [
+                ...(i > 0 ? [h('span', { class: 'seg-break', 'aria-hidden': 'true' })] : []),
+                ...sec.entries.map((g) =>
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      'data-value': g.id,
+                      'aria-pressed': String(g.id === gameId),
+                      onclick: () => {
+                        if (g.id !== gameId) void this.openStats(g.id, handle);
+                      },
                     },
-                  },
-                  g.title,
+                    g.title,
+                  ),
                 ),
-              ),
+              ]),
             ),
           ]
         : [];

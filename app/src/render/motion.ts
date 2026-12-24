@@ -42,6 +42,8 @@ export const MOTION = {
   tiltBackMs: 160,
   /** Stack drag: per-frame lerp of child cards toward their place. */
   stackLerp: 0.6,
+  /** Stack drag: the trail deepens for this many cards; the ones above all follow like the last of them (20-card Yukon groups stay together). */
+  stackTrailCap: 4,
   /** Magnet radius in card widths. */
   magnet: 0.45,
   /** Valid drop travel. */
@@ -399,6 +401,14 @@ export function particleAt(p: Particle, t: number, life: number = MOTION.winPart
   const fadeIn = clamp(tt / 120, 0, 1);
   const fadeOut = 1 - tt / life;
   return { x, y, alpha: Math.min(fadeIn, fadeOut), rot: p.spin * tt, alive: true };
+}
+
+/**
+ * Per-frame lerp of the j-th card above the grabbed one (j ≥ 1; `k` = the frame's `stackLerp`):
+ * each card trails the one below it a little more, up to `stackTrailCap`.
+ */
+export function stackTrailK(k: number, j: number): number {
+  return Math.pow(k, 1 + Math.min(j - 1, MOTION.stackTrailCap) * 0.35);
 }
 
 /** Small deterministic PRNG for effects (mulberry32). */

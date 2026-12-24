@@ -293,8 +293,11 @@ export class GameSession<O extends object> {
     return taken;
   }
 
-  /** The hint towards `goal` when the plan was left before its end (autoplay, a move of the player's own). */
-  private goalHint(): Move | null {
+  /**
+   * The hint towards `goal` when the plan was left before its end (autoplay, a move of the player's
+   * own). Part of `hint()`; a game with a solver asks for it before it solves.
+   */
+  goalHint(): Move | null {
     const rules = this.game.wayBack;
     const g = this.goal;
     if (!rules || !g) return null;

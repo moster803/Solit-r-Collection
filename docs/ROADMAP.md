@@ -27,7 +27,7 @@ Die ausführlichen Analysen, auf denen dieser Plan beruht, liegen in [`docs/anal
 | 4 | FreeCell | live an der Hauptadresse (klassische Spielnummern 1–1.000.000 mit "Spiel wählen", 4/3/2 freie Zellen, Mehrfachzüge, Tipps vom Löser im Hintergrund, "nicht lösbar"-Hinweis mit "Zurück bis lösbar", Tipps, die zuerst wie ein Mensch spielen statt die Zellen zu füllen); Test auf dem Handy steht aus |
 | 5 | Spider (1, 2 oder 4 Farben) | live an der Hauptadresse (Spielnummern 1–1.000.000, 1/2/4 Farben, fertige Folgen wandern von selbst auf die Ablage, Austeilen Spalte für Spalte, Hinweise wenn Austeilen oder ein gemischter Lauf nicht geht, Tipps ohne Blick auf verdeckte Karten, große Kartenecken auf schmalen Handys, optional Punkte); Test auf dem Handy steht aus |
 | 6 | Schnelle Spiele: TriPeaks, Golf, Pyramide | live an der Hauptadresse (Spielnummern 1–1.000.000, ein Tippen spielt die Karte, Ketten mit Anzeige "Kette n" und Punkten, Paare zu 13 in der Pyramide mit Auswahl bei zwei Partnern, Tipps ohne Blick auf verdeckte Karten, genaues Spielende mit "Keine Züge mehr", Ergebnisse und Bestwerte in der Statistik, Rundlauf König–Ass als Standard, klassische Regeln wählbar, Golf auf Wunsch als Runde über 9 Löcher mit Wertungskarte, Startseite mit den Bereichen "Klassiker" und "Schnelle Spiele"); Test auf dem Handy steht aus |
-| 7 | Weitere Spiele, Erfolge, Bedienung mit Screenreader und Tastatur | Erfolge und Einführung fertig: 22 Erfolge für die sechs Spiele (Startseite „Erfolge · n von 22“, Statistik → „Erfolge“, ein ruhiger Hinweis im Gewonnen- bzw. „Keine Züge mehr“-Fenster mit leisem Ton; was deine bisherigen Spiele schon zeigen, auch die übernommene Klondike-Statistik der alten App, zählt sofort und wird einmal zusammengefasst; keine Serien, kein Zeitdruck außer dem freiwilligen „Flinke Finger“), dazu „So geht’s: <Spiel>“ beim ersten Start jedes Spiels (nie für Spiele, die du schon gespielt hast, jederzeit im Menü, in den Einstellungen abschaltbar). Yukon verschoben (der Entwurf liegt auf dem Branch `claude/phase7-yukon`). Offen: Bedienung mit Screenreader und Tastatur |
+| 7 | Weitere Spiele, Erfolge, Bedienung mit Screenreader und Tastatur | Erfolge und Einführung fertig: 25 Erfolge für die sieben Spiele (Startseite „Erfolge · n von 25“, Statistik → „Erfolge“, ein ruhiger Hinweis im Gewonnen- bzw. „Keine Züge mehr“-Fenster mit leisem Ton; was deine bisherigen Spiele schon zeigen, auch die übernommene Klondike-Statistik der alten App, zählt sofort und wird einmal zusammengefasst; keine Serien, kein Zeitdruck außer dem freiwilligen „Flinke Finger“), dazu „So geht’s: <Spiel>“ beim ersten Start jedes Spiels (nie für Spiele, die du schon gespielt hast, jederzeit im Menü, in den Einstellungen abschaltbar). Yukon live an der Hauptadresse (siebtes Spiel, Spielnummern 1–1.000.000, Spielart Klassisch oder Russisch, jede offene Karte zieht mit allem um, was auf ihr liegt, Tipps ohne Blick auf verdeckte Karten, „Zurück, bis es weitergeht“, drei eigene Erfolge); Test auf dem Handy steht aus. Offen: Bedienung mit Screenreader und Tastatur |
 
 ---
 
@@ -96,7 +96,7 @@ Die Klondike-Regeln selbst sind korrekt. Die Analyse hat aber echte Fehler gefun
 - **Entschieden:** Kein Umweg über die Testversion; der Test auf deinem Samsung (Samsung Internet, installierte App, Zurück-Wischgeste, Dunkelmodus) passiert direkt in der installierten App. Name „Solitär Kollektion“ und Kurzname „Solitär“ bleiben wie bisher.
 
 ### Feinschliff (nach dem Handy-Test von Klondike)
-Alle sechs Spiele sollen sich fertig und hochwertig anfühlen. Erledigt:
+Alle Spiele sollen sich fertig und hochwertig anfühlen. Erledigt:
 - **Meldungen:** Kurze Hinweise verschwinden mit dem nächsten Zug oder sobald sich ein Fenster öffnet und verdecken nie dessen Knöpfe. Hinweise mit Knopf („Zug zurücknehmen“, „Zurück bis lösbar“) bleiben stehen, bis du weiterspielst, statt nach ein paar Sekunden zu verschwinden. Die Warnung „Daten aus einer neueren Version“ geht nicht mehr unter.
 - **Tipps:** Was leuchtet, lässt sich antippen und spielt den Zug, auch eine Karte, die von der Ablage zurück in eine Spalte soll (Klondike). In der Pyramide leuchtet bei einem König nur der König. FreeCell: „Zurück bis lösbar“ und Tipps, die zuerst wie ein Mensch spielen. Spider: Tipps räumen öfter vor dem Austeilen auf, halten leere Spalten frei und sagen ehrlich, wenn es nicht mehr weitergeht.
 - **Rückmeldung:** Spider und FreeCell sagen schon beim Ziehen, warum sich Karten nicht zusammen bewegen lassen. Ein leicht verrutschtes Antippen zählt weiter als Antippen, auch im Modus „Auswählen, dann Ziel antippen“.
@@ -153,7 +153,15 @@ Der Löser für Klondike war der aufwendigste Teil. Er läuft nur beim Erstellen
 | 4 | **FreeCell** | Freie Zellen, Mehrfachzüge. Fast jedes Spiel ist lösbar, der Löser läuft direkt auf dem Handy. |
 | 5 | **Spider** (1, 2 oder 4 Farben) | Zwei Kartendecks, 10 Reihen, fertige Folgen verschwinden automatisch. Lösbare Listen für 4 Farben sind ein Zusatzziel. |
 | 6 | **TriPeaks, Golf, Pyramide** | Schnelle Spiele für 2–5 Minuten. Golf mit klassischer 9-Loch-Wertung. |
-| 7 | **Yukon, Skorpion oder Spiderette** | Dazu Erfolge, Bedienung mit Screenreader und Tastatur und eine kurze Einführung beim ersten Start. Erfolge und Einführung sind fertig, Yukon ist verschoben. |
+| 7 | **Yukon, Skorpion oder Spiderette** | Dazu Erfolge, Bedienung mit Screenreader und Tastatur und eine kurze Einführung beim ersten Start. Erfolge, Einführung und Yukon sind fertig. |
+
+### Yukon (fertig)
+- Wie Klondike, aber ohne Stapel: Du darfst jede offene Karte bewegen, auch mitten aus einer Spalte. Alles, was auf ihr liegt, zieht mit.
+- Zwei Spielarten: „Klassisch“ (rot auf schwarz) und „Russisch“ (nur dieselbe Farbe, deutlich schwerer), jede mit eigener Statistik.
+- Tipps schauen nie unter verdeckte Karten. Wer nur den Tipps folgt, gewinnt klassisch 594 von 1.000 Partien, bei Russisch 40 von 1.000. Mit „Zurück, bis es weitergeht“ in jeder Sackgasse sind es 756 und 50.
+- „Automatisch ablegen“ erscheint, sobald alle Karten offen liegen und bis zum Gewinn höchstens noch drei Züge zwischen den Spalten nötig sind.
+- Ein Stand aus der neuen Version stört nicht, falls die App einmal auf die vorige Version zurückgestellt wird: Sie lässt ihn unberührt, danach geht die Partie weiter.
+- Bekannte Grenze: Liegen in einer Spalte sehr viele Karten, werden die Zahlen unten angeschnitten. Auf dem Handy im Querformat ab 30 Karten (Großdruck ab 27), hochkant erst ab etwa 40. So lange Spalten sind selten.
 
 Später möglich: Canfield, Easthaven, Simple Simon, Aces Up, Baker's Dozen und weitere, siehe `analyse/spielekatalog.md`.
 

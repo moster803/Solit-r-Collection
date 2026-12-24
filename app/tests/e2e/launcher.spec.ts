@@ -432,6 +432,7 @@ const ALL_STATS = {
     klondike: { draw1: v({ played: 25, won: 11, streak: 1, bestStreak: 3, bestTimeMs: 200_000, fewestMoves: 90, totalWinTimeMs: 2_200_000, timedWins: 11 }), draw3: v({ played: 2, won: 1, bestScore: 640, bestTimeMs: 300_000, fewestMoves: 99, totalWinTimeMs: 300_000, timedWins: 1 }) },
     freecell: { cells4: v({ played: 8, won: 6, streak: 3, bestStreak: 4, bestTimeMs: 250_000, fewestMoves: 95, totalWinTimeMs: 1_600_000, timedWins: 6 }) },
     spider: { suits1: v({ played: 4, won: 2, bestStreak: 1, bestTimeMs: 600_000, fewestMoves: 140, totalWinTimeMs: 1_300_000, timedWins: 2, bestScore: 1200 }) },
+    yukon: { classic: v({ played: 9, won: 4, streak: 2, bestStreak: 2, bestTimeMs: 412_000, fewestMoves: 88, totalWinTimeMs: 2_000_000, timedWins: 4 }), russian: v({ played: 3, won: 0 }) },
     tripeaks: { wrap: v({ played: 6, won: 3, streak: 2, bestStreak: 2, results: 6, resultSum: 4000, bestResult: 1470, bestScore: 1470 }) },
     golf: { wrap: v({ played: 5, won: 0, results: 5, resultSum: 35, bestResult: 7, rounds: 1, bestRound: 40 }) },
     pyramid: { p3: v({ played: 4, won: 0, results: 4, resultSum: 2000, bestResult: 810 }) },
@@ -453,7 +454,7 @@ test.describe('launcher: compact full-width tile, result-led quick tiles', () =>
         await page.goto('/?test=1#/');
         await expect(page.locator('[data-screen=launcher]')).toBeVisible();
         await page.evaluate(() => document.fonts.ready);
-        for (const id of ['spider', 'pyramid']) {
+        for (const id of ['pyramid']) {
           const tile = page.locator(`.tile[data-game=${id}]`);
           await tile.scrollIntoViewIfNeeded();
           const r = await tile.evaluate((el) => {
@@ -477,7 +478,7 @@ test.describe('launcher: compact full-width tile, result-led quick tiles', () =>
           expect(r.btn.height).toBeGreaterThanOrEqual(47.5);
         }
         // tiles in a two-column row are unchanged: half the row, the art above the text
-        for (const id of ['klondike', 'freecell', 'tripeaks', 'golf']) {
+        for (const id of ['klondike', 'freecell', 'spider', 'yukon', 'tripeaks', 'golf']) {
           const r = await page.locator(`.tile[data-game=${id}]`).evaluate((el) => ({
             w: el.getBoundingClientRect().width,
             gridW: (el.parentElement as HTMLElement).getBoundingClientRect().width,
@@ -561,6 +562,76 @@ test.describe('launcher: compact full-width tile, result-led quick tiles', () =>
   });
 });
 
+test.describe('seven games: tile columns and the Statistik switch', () => {
+  // eslint-disable-next-line no-empty-pattern
+  test.beforeEach(async ({}, info) => {
+    test.skip(info.project.name !== 'galaxy-portrait', 'sizes are set per test');
+  });
+
+  test('both sections have equally wide tiles; the four Klassiker stand four in a row, two by two or one by one', async ({ page }) => {
+    await presetSettings(page, { autoPlay: 'off', soundAsked: true });
+    for (const [width, height, cols] of [
+      [320, 640, 1],
+      [360, 740, 2],
+      [412, 915, 2],
+      [600, 960, 2],
+      [740, 360, 4],
+      [800, 1280, 4],
+      [1138, 712, 2],
+      [1280, 800, 2],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto('/?test=1#/');
+      await expect(page.locator('[data-screen=launcher]')).toBeVisible();
+      const r = await page.evaluate(() =>
+        [...document.querySelectorAll('.tiles')].map((g) => {
+          const b = [...g.querySelectorAll('.tile')].map((t) => t.getBoundingClientRect());
+          return { cols: new Set(b.map((x) => Math.round(x.left))).size, rows: new Set(b.map((x) => Math.round(x.top))).size, w: b.map((x) => x.width), full: g.clientWidth };
+        }),
+      );
+      const at = `${width}×${height}`;
+      expect(r.map((x) => x.w.length), at).toEqual([4, 3]);
+      expect([r[0]!.cols, r[0]!.rows], at).toEqual([cols, 4 / cols]);
+      const w0 = r[0]!.w[0]!;
+      for (const w of r[0]!.w) expect(w, at).toBeCloseTo(w0, 0);
+      // two columns: the odd third quick game takes a full row, else all are as wide as the Klassiker
+      r[1]!.w.forEach((w, i) => expect(w, at).toBeCloseTo(cols === 2 && i === 2 ? r[1]!.full : w0, 0));
+    }
+  });
+
+  test('the Statistik switch: four Klassiker over three Schnelle Spiele, at 320 px two and two over three', async ({ page }) => {
+    await presetSettings(page, { autoPlay: 'off', soundAsked: true });
+    for (const [width, rows] of [
+      [320, [2, 2, 3]],
+      [360, [4, 3]],
+      [412, [4, 3]],
+      [800, [4, 3]],
+    ] as const) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto('about:blank');
+      await page.goto('/?test=1#/');
+      await page.locator('.lhead [data-action=stats]').click();
+      const seg = page.locator('dialog[data-dialog=stats] [data-setting=stats-game]');
+      await expect(seg).toBeVisible();
+      const m = await seg.evaluate((el) => {
+        const by = new Map<number, number[]>();
+        const cut: string[] = [];
+        for (const b of el.querySelectorAll('button')) {
+          const k = b.offsetTop;
+          by.set(k, [...(by.get(k) ?? []), b.offsetWidth]);
+          if (b.scrollWidth > b.clientWidth || b.offsetHeight < 48) cut.push(b.textContent ?? '');
+        }
+        return { rows: [...by.values()], tops: [...by.keys()], cut };
+      });
+      expect(m.rows.map((r) => r.length), `${width} px`).toEqual(rows);
+      expect(m.cut, `${width} px`).toEqual([]);
+      // calm: even gaps between the rows
+      const gaps = m.tops.slice(1).map((t, i) => t - (m.tops[i] as number));
+      expect(Math.max(...gaps) - Math.min(...gaps), `${width} px`).toBeLessThanOrEqual(6);
+    }
+  });
+});
+
 test.describe('Statistik: the number grid has no empty cell', () => {
   const SIZES = [
     { project: 'galaxy-portrait', width: 320, height: 640 },
@@ -580,11 +651,11 @@ test.describe('Statistik: the number grid has no empty cell', () => {
       const dlg = page.locator('dialog[data-dialog=stats]');
       await expect(dlg).toBeVisible();
       const games = await dlg.locator('[data-setting=stats-game] button').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.value as string));
-      expect(games.length).toBe(6);
+      expect(games.length).toBe(7);
       const counts = new Set<number>();
       for (const game of games) {
         await dlg.locator(`[data-setting=stats-game] [data-value=${game}]`).click();
-        await expect(dlg.locator('h2')).toContainText(game === 'pyramid' ? 'Pyramide' : game === 'klondike' ? 'Klondike' : game === 'freecell' ? 'FreeCell' : game === 'spider' ? 'Spider' : game === 'tripeaks' ? 'TriPeaks' : 'Golf');
+        await expect(dlg.locator('h2')).toContainText(game === 'pyramid' ? 'Pyramide' : game === 'klondike' ? 'Klondike' : game === 'freecell' ? 'FreeCell' : game === 'spider' ? 'Spider' : game === 'yukon' ? 'Yukon' : game === 'tripeaks' ? 'TriPeaks' : 'Golf');
         const variants = await dlg.locator('[data-setting=variant] button').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.value as string));
         for (const variant of variants) {
           await dlg.locator(`[data-setting=variant] [data-value="${variant}"]`).click();

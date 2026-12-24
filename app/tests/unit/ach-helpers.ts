@@ -2,7 +2,7 @@
 import { emptyStats, normalizeVariant, type StatsData, type VariantStats } from '../../src/stats/stats';
 import type { GameEndEvent, GameRef } from '../../src/achievements';
 
-/** The six registered games. */
+/** The six games of the build before Yukon. */
 export const SIX: GameRef[] = [
   { id: 'klondike', group: 'classic' },
   { id: 'freecell', group: 'classic' },
@@ -11,6 +11,8 @@ export const SIX: GameRef[] = [
   { id: 'golf', group: 'quick' },
   { id: 'pyramid', group: 'quick' },
 ];
+/** The seven registered games (registry order: Yukon is the fourth Klassiker). */
+export const SEVEN: GameRef[] = [...SIX.slice(0, 3), { id: 'yukon', group: 'classic' }, ...SIX.slice(3)];
 /** Without Pyramide: its defs are hidden (a game that is not registered). */
 export const FIVE: GameRef[] = SIX.filter((g) => g.id !== 'pyramid');
 

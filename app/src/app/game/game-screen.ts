@@ -74,6 +74,18 @@ const HINT_BUSY_DELAY = 150;
 const BACK_SLICE_MS = 12;
 /** After that search, taps rest this long: the second tap of a double tap must hit neither the next sheet nor the board. */
 const BACK_REST_MS = 400;
+/**
+ * Games with a quick way back (`WayBackRules.quick`): the "stuck" sheet waits at most this long for
+ * that search, so that it only offers a way there is. Then it opens anyway and says "vielleicht".
+ */
+const BACK_LOOK_MS = 150;
+
+/** A search for the way back from the dead end of board `ver`; `found`: its answer (null = no way). */
+interface BackLook {
+  ver: number;
+  search: Generator<void, WayBack | null>;
+  found?: WayBack | null;
+}
 /** The message after going back stays this long (or until the next move or hint). */
 const BACK_TOAST_MS = 5_000;
 const PRESOLVE_DELAY = 500;
@@ -174,6 +186,10 @@ export class GameScreen implements InputHost {
   private backSearch: object | null = null;
   /** Cap of the whole "Zurück bis lösbar" search (E2E tests lower it to see the "nothing found" answer). */
   backMaxMs = BACK_MAX_MS;
+  /** How long the "stuck" sheet waits for a quick way back (E2E tests set it to 0). */
+  backLookMs = BACK_LOOK_MS;
+  /** The search begun before the "stuck" sheet opened: its button goes on with it. */
+  private backLook: BackLook | null = null;
   /** The "draw now" nudge (armNudge): its pending check. */
   private nudgeTimer = 0;
   /** Where this game is saved: undefined = the game's own slot. */
@@ -342,7 +358,7 @@ export class GameScreen implements InputHost {
       .then(() => {
         if (v !== this.ver || this.disposed || this.session.state.moves !== 0 || this.app.dialogs.anyOpen) return;
         this.input.cancel();
-        if (openIntro(this.app, this.game, { first: true })) markIntroSeen(ctx.kv, id);
+        if (openIntro(this.app, this.game, this.session.variantKey(), { first: true })) markIntroSeen(ctx.kv, id);
       });
   }
 
@@ -561,7 +577,10 @@ export class GameScreen implements InputHost {
     // Otherwise a game with its own tap rules (`tapAction`) decides alone: null means "no
     // sensible move" (e.g. a whole column never moves into another empty column).
     const m = this.hintedMove(pile, index) ?? (this.game.tapAction ? this.session.tapAction(pile, index) : this.bestMoveFrom(pile, index));
-    if (!m || !this.play(m, 'tap')) this.refuse(pile, index, null, true);
+    // Only a strip of a covered card shows (3 mm on a phone, Yukon): a tap that just missed the hinted
+    // card, on a neighbour with no move of its own, means the hint.
+    const near = m ?? this.hintedMove(pile, index + 1) ?? this.hintedMove(pile, index - 1);
+    if (!near || !this.play(near, 'tap')) this.refuse(pile, index, null, true);
   }
 
   /** The shown hint, if it moves exactly pile[index…] and is still legal. */
@@ -802,11 +821,14 @@ export class GameScreen implements InputHost {
       // the player asked: a longer, still bounded check may prove that nothing helps any more
       if (this.session.isStuck(true)) {
         this.stuckShownAt = this.ver;
-        this.showStuck();
-      } else if (this.nothingLeftToDraw()) {
+        void this.openStuck();
+      } else {
+        const takeBack = this.session.canUndo ? { label: t.hint.undoMove, primary: true, onClick: () => this.undo() } : undefined;
         // no proof either way, but nothing new comes from the stock: offer the way back
-        hintToast(t.hint.noWayForward, this.session.canUndo ? { label: t.hint.undoMove, primary: true, onClick: () => this.undo() } : undefined);
-      } else hintToast(t.hint.none);
+        if (this.nothingLeftToDraw()) hintToast(t.hint.noWayForward, takeBack);
+        // a way-back game without any stock (Yukon): the search only gave up, so the plain message
+        else hintToast(t.hint.none, this.game.wayBack && !this.pileOfKind('stock') ? takeBack : undefined);
+      }
       return;
     }
     this.showHint(m);
@@ -821,11 +843,12 @@ export class GameScreen implements InputHost {
 
   /**
    * Solver hint (docs/analyse/freecell.md §9.2): the adopted plan if the board is still on
-   * it, else a cached result for this board, else a search in the worker (busy state after
-   * 150 ms). A proof of "unsolvable" is only told here, when the player asks.
+   * it, else the way the player was sent back for (`goalHint`), else a cached result for this
+   * board, else a search in the worker (busy state after 150 ms). A proof of "unsolvable" is only
+   * told here, when the player asks.
    */
   private async solverHint(): Promise<void> {
-    const planned = this.session.planHint();
+    const planned = this.session.planHint() ?? this.session.goalHint();
     if (planned) {
       this.showHint(planned);
       return;
@@ -1154,7 +1177,7 @@ export class GameScreen implements InputHost {
       void anim.then(() => {
         if (v === this.ver && !this.disposed && !this.session.state.won && this.stuckShownAt !== v && this.session.isStuck()) {
           this.stuckShownAt = v;
-          this.showStuck();
+          void this.openStuck();
         }
       });
     }
@@ -1543,7 +1566,7 @@ export class GameScreen implements InputHost {
     // arrival. Cards come from the stock, or without one from the bottom centre of the
     // board. Any press skips to the end.
     const s = this.session.state;
-    const L = this.board.computeLayout(s);
+    const L = this.board.computeLayout(s, true);
     const stock = [...L.piles.values()].find((g) => g.spec.kind === 'stock')?.spec.id;
     const tableau = [...L.piles.values()].filter((g) => g.spec.kind === 'tableau').map((g) => g.spec.id);
     const dealt: DealCard[] = [];
@@ -1866,33 +1889,69 @@ export class GameScreen implements InputHost {
   }
 
   /**
-   * "Keine sinnvollen Züge mehr". Games with a way back (`GameModule.wayBack`, Klondike) lead with
-   * "Zurück, bis es weitergeht"; `noWay` is the sheet after that search found nothing. Both keep
-   * what loses the game's progress in the last row: a second, slower tap where the first button was
-   * must do no harm.
+   * Opens the "stuck" sheet; with a quick way back (Yukon) the search for it comes first, so the sheet
+   * only offers a way there is (in "Russisch" there mostly is none). Any move meanwhile ends it.
+   */
+  private async openStuck(): Promise<void> {
+    const v = this.ver;
+    if (this.game.wayBack?.quick && this.session.canGoBack) {
+      const look = this.backLook?.ver === v ? this.backLook : { ver: v, search: this.session.searchBack() };
+      this.backLook = look;
+      await this.searchOn(look, this.backLookMs, () => this.disposed || this.ver !== v);
+      if (this.disposed || this.ver !== v) return;
+      this.scheduleSave(); // the dead end is remembered with the game
+    }
+    this.showStuck();
+  }
+
+  /** Goes on with `look` in slices until it has its answer, `ms` are over (`found` stays undefined) or `stop()`. */
+  private async searchOn(look: BackLook, ms: number, stop: () => boolean): Promise<void> {
+    let slice = performance.now();
+    const end = slice + ms;
+    while (look.found === undefined) {
+      const r = look.search.next();
+      const now = performance.now();
+      if (r.done) look.found = r.value;
+      else if (now > end) return;
+      else if (now - slice > BACK_SLICE_MS) {
+        await new Promise((next) => setTimeout(next));
+        if (stop()) return;
+        slice = performance.now();
+      }
+    }
+  }
+
+  /**
+   * "Keine sinnvollen Züge mehr". Games with a way back (`GameModule.wayBack`) lead with
+   * "Zurück, bis es weitergeht", unless `openStuck` already knows that there is none; `noWay` is the
+   * sheet after that search found nothing. Both keep what loses the game's progress in the last row: a
+   * second, slower tap where the first button was must do no harm.
    */
   private showStuck(noWay?: DialogHandle): void {
     if (this.app.dialogs.anyOpen && !noWay) return;
-    const back = !noWay && this.session.canGoBack;
+    const look = this.backLook?.ver === this.ver ? this.backLook : null;
+    const none = !noWay && look?.found === null;
+    const back = !noWay && !none && this.session.canGoBack;
     const L = t.stuck;
+    const text = noWay ? L.noWayBack : none ? L.textNone : !back ? L.text : look && !look.found ? L.textMaybe : L.textBack;
     const again: DialogAction[] = [
       { label: L.restart, onClick: () => this.newGame(this.session.seed, this.restartOptions(), true) },
       { label: L.newGame, onClick: () => (this.daily ? this.requestNewGame() : this.newGame()) },
     ];
     const undo: DialogAction = { label: L.undo, primary: !back, disabled: !this.session.canUndo, onClick: () => this.undo() };
-    const look: DialogAction = { label: L.look };
+    const leave: DialogAction = { label: L.look };
     const opts: DialogOptions = {
       name: 'stuck',
       title: L.title,
-      body: [h('p', {}, noWay ? L.noWayBack : back ? L.textBack : L.text)],
+      body: [h('p', {}, text)],
       role: 'alertdialog',
       kind: 'center',
       // three rows at most: the sheet fits in landscape
       actions: back
-        ? [[{ label: L.back, primary: true, keepOpen: true, id: 'stuck-back', onClick: () => void this.backToWayOn(handle) }], [undo, look], again]
-        : noWay
-          ? [[undo], [look], again]
-          : [[undo], again, [look]],
+        ? [[{ label: L.back, primary: true, keepOpen: true, id: 'stuck-back', onClick: () => void this.backToWayOn(handle) }], [undo, leave], again]
+        : noWay || none
+          ? [[undo], [leave], again]
+          : [[undo], again, [leave]],
       ...(noWay ? { restMs: BACK_REST_MS } : {}),
     };
     const handle = noWay ? this.app.dialogs.replace(noWay, opts) : this.app.dialogs.open(opts);
@@ -1912,20 +1971,14 @@ export class GameScreen implements InputHost {
     btn.setAttribute('aria-busy', 'true');
     btn.textContent = t.hint.backSearching;
     const v = this.ver;
-    const end = performance.now() + this.backMaxMs;
-    const search = this.session.searchBack();
-    let found: WayBack | null = null;
-    for (let slice = -1; ; ) {
-      if (performance.now() - slice > BACK_SLICE_MS) {
-        await new Promise((r) => setTimeout(r));
-        if (sheet.closed || this.disposed || this.ver !== v) return;
-        slice = performance.now();
-      }
-      const r = search.next();
-      if (r.done) found = r.value;
-      if (r.done || performance.now() > end) break;
-    }
+    const gone = (): boolean => sheet.closed || this.disposed || this.ver !== v;
+    const look: BackLook = this.backLook?.ver === v ? this.backLook : { ver: v, search: this.session.searchBack() };
+    await new Promise((r) => setTimeout(r)); // first the busy button
+    if (gone()) return;
+    await this.searchOn(look, this.backMaxMs, gone);
+    if (gone()) return;
     this.scheduleSave(); // the dead end is remembered with the game
+    const found = look.found;
     if (!found) {
       this.showStuck(sheet);
       return;
@@ -1969,7 +2022,7 @@ export class GameScreen implements InputHost {
         ...(this.game.dealRange ? [[{ label: t.menu.chooseDeal, id: 'menu-choose-deal', onClick: () => this.openChooseDeal() }]] : []),
         // the game's short introduction, any time
         ...(t.intro.games[this.game.id]
-          ? [[{ label: t.menu.howTo, id: 'menu-howto', keepOpen: true, onClick: () => void openIntro(this.app, this.game, { first: false, replace: handle }) }]]
+          ? [[{ label: t.menu.howTo, id: 'menu-howto', keepOpen: true, onClick: () => void openIntro(this.app, this.game, this.session.variantKey(), { first: false, replace: handle }) }]]
           : []),
         [
           { label: t.menu.settings, id: 'menu-settings', keepOpen: true, onClick: () => this.app.openSettings(this.game.id, handle) },

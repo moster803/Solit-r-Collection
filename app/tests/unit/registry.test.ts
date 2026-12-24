@@ -49,8 +49,8 @@ describe('game registry', () => {
   });
 
   it('registers Klondike, FreeCell and Spider in launcher order; Spider counts progress in runs and has faces', async () => {
-    expect(GAMES.map((g) => g.id)).toEqual(['klondike', 'freecell', 'spider', 'tripeaks', 'golf', 'pyramid']);
-    expect(GAMES.map((g) => g.group ?? 'classic')).toEqual(['classic', 'classic', 'classic', 'quick', 'quick', 'quick']);
+    expect(GAMES.map((g) => g.id)).toEqual(['klondike', 'freecell', 'spider', 'yukon', 'tripeaks', 'golf', 'pyramid']);
+    expect(GAMES.map((g) => g.group ?? 'classic')).toEqual(['classic', 'classic', 'classic', 'classic', 'quick', 'quick', 'quick']);
     const sp = findGame('spider');
     expect(sp?.title).toBe('Spider');
     expect(sp?.shelf.progressUnit).toBe('run');
@@ -65,6 +65,21 @@ describe('game registry', () => {
       expect(g.followUp).toBeUndefined();
       expect(findGame(id)?.shelf.progressUnit ?? 'card').toBe('card');
     }
+  });
+
+  it('registers Yukon as the fourth Klassiker: numbered, progress in cards, solver and way back', async () => {
+    const e = findGame('yukon');
+    expect(e?.title).toBe('Yukon');
+    expect(e?.shelf.progressUnit ?? 'card').toBe('card');
+    expect(e?.shelf.numbered).toBeDefined();
+    expect(e?.shelf.variantLabel({ variant: 'russian' })).toBe('Russisch');
+    expect(e?.shelf.art.length).toBeLessThanOrEqual(8);
+    const m = await loadGame('yukon');
+    expect(m.dealRange).toEqual({ min: 1, max: 1_000_000 });
+    expect(m.solve).toBeTypeOf('function');
+    expect(m.wayBack).toBeDefined();
+    expect(m.pileIds(m.defaultOptions).some((p) => /stock|waste/.test(p))).toBe(false);
+    for (const k of ['faces', 'followUp', 'result', 'isOver', 'chain', 'ownTap'] as const) expect(m[k]).toBeUndefined();
   });
 
   it('registers TriPeaks, Golf and Pyramide as quick games with results and cleared-card progress', async () => {

@@ -3,7 +3,7 @@
 Strict TypeScript + Vite, no UI framework, zero runtime dependencies.
 Design docs: `../docs/analyse/architektur.md` (architecture) and `../docs/analyse/kritik-am-plan.md` (review).
 
-Status: **Phase 3 (part): "Nur lösbare Spiele" and "Tagesaufgabe"** for Klondike (see "Solvable deals and the daily list" and "Tagesaufgabe"). **Phase 6: Schnelle Spiele** adds TriPeaks, Golf and Pyramide (`../docs/analyse/schnelle-spiele.md`): one deck each, numbered deals 1…1 000 000, tap first (`ownTap`), blind visible-state hints, an exact end test (`isOver` → sheet "Keine Züge mehr" with the result), results instead of win rates (points / cards left), chain sound and "Kette n" pill, Golf rounds over 9 holes with a scorecard; the start page groups "Klassiker" and "Schnelle Spiele". **Phase 5: Spider** is the third game (two decks, 1/2/4 suits through a face table, finished runs leave by themselves as forced follow-ups, numbered deals, visible-state lookahead hints; `../docs/analyse/spider.md`). **Phase 4: FreeCell** is the second game (numbered deals, solver hints in a worker). Before that, **step 2 done**: engine, Klondike rules, persistence and migration (step 1), plus the app shell,
+Status: **Phase 3 (part): "Nur lösbare Spiele" and "Tagesaufgabe"** for Klondike (see "Solvable deals and the daily list" and "Tagesaufgabe"). **Phase 6: Schnelle Spiele** adds TriPeaks, Golf and Pyramide (`../docs/analyse/schnelle-spiele.md`): one deck each, numbered deals 1…1 000 000, tap first (`ownTap`), blind visible-state hints, an exact end test (`isOver` → sheet "Keine Züge mehr" with the result), results instead of win rates (points / cards left), chain sound and "Kette n" pill, Golf rounds over 9 holes with a scorecard; the start page groups "Klassiker" and "Schnelle Spiele". **Phase 7 (part): Yukon** is the seventh game (one deck, no stock, any face-up card moves with everything on it; variant Russisch; numbered deals, hints that never read a face-down card, way back out of a dead end; `../docs/analyse/yukon-erfolge.md`), next to Erfolge and Kurze Einführung. **Phase 5: Spider** is the third game (two decks, 1/2/4 suits through a face table, finished runs leave by themselves as forced follow-ups, numbered deals, visible-state lookahead hints; `../docs/analyse/spider.md`). **Phase 4: FreeCell** is the second game (numbered deals, solver hints in a worker). Before that, **step 2 done**: engine, Klondike rules, persistence and migration (step 1), plus the app shell,
 board renderer, input, dialogs, settings, stats, PWA and E2E tests (step 2). Phase 1b part 1 (visual layer):
 theme system with "Kiefer" (dark) / "Salbei" (light), new card faces and back, self-hosted OFL fonts,
 card options (Beschriftung, Großdruck, 4 Farben), "Über & Lizenzen", new name and icon. Phase 1b part 2 (motion,
@@ -144,6 +144,15 @@ src/games/
                 circles; `solve` never says "unsolvable"),
                 layout.ts (8 foundations + grouped stock above 10 columns; landscape stock left, foundations 2 × 4
                 right; `fanGroup`, `bigIndex`), shelf.ts (tile art, preview faces, progress in runs), index.ts
+  yukon/        (docs/analyse/yukon-erfolge.md, Status first) rules.ts (4 any-suit foundations, 7 columns, no stock; a
+                face-up card moves with everything on it, `HOLD` as in Klondike, validateState), deal.ts (numbers
+                1…1 000 000, the first 28 cards as in Klondike's deal), options.ts (Spielart Klassisch/Russisch), search.ts
+                (visible-board search to the next face-down card: `cheapest`, `lookahead`, `guided`; open boards:
+                `openSolve`, `openWin`; `solve` never says "unsolvable"), analysis.ts (`tapAction`, `whyNot`
+                notFree/kingOnly/sameSuit, safe autoplay, auto-complete along the open plan once it has at most
+                `AUTO_COLUMN_MOVES` = 3 moves between columns, `isStuck` = a proof), way-back.ts
+                (event = a face-down card turned over), layout.ts (landscape: foundations 2 × 2 at the side), shelf.ts,
+                index.ts
   tripeaks/     (docs/analyse/schnelle-spiele.md §3) rules.ts (28 single-card positions `p0…p27` with a static
                 coverage table, deal, chain/peak/stock scoring, `isOver`, validateState), analysis.ts (`tapAction`,
                 `whyNot` stockEmpty, blind DFS `hintPlan` over face-up free cards, stops at the first reveal),
@@ -162,7 +171,7 @@ src/persist/    kv.ts (namespaced, corruption-safe), savegame.ts, schema.ts (mig
                 recent-deals.ts (`recent/<game>`: the last 200 deals of "Nur lösbare Spiele")
 src/pwa/        takeover.ts (one-time takeover of the legacy app's service worker, DOM-free)
 src/achievements/  "Erfolge" (docs/analyse/yukon-erfolge.md §13–15), DOM-free (in tsconfig.engine.json): catalogue.ts
-                (22 defs, `ACHIEVEMENTS`, `visibleAchievements(games)` – a game's defs show only while it is registered),
+                (25 defs, `ACHIEVEMENTS`, `visibleAchievements(games)` – a game's defs show only while it is registered),
                 store.ts (`achievements` in the Kv, v1, field-by-field repair, a newer `v` is left alone = locked),
                 engine.ts (`evaluateEnd`, `retroGrant`, `bootAchievements`, `progressOf`, `achievementCount`,
                 `localDay`), boot.ts (`startAchievements`: load + retroactive grant + save, used by AppContext),
@@ -251,10 +260,12 @@ tests/unit/     Vitest; fixtures in tests/fixtures (captured from the legacy app
    pick the new game up from the registry. Keep `launcherRenderMs()` < 50 ms at 4× CPU throttling: tile art cards
    drop their hidden big-card picture group (`.ctr .cn`) and face-down cards their front, the built art is cached per
    (game, labels) and cloned, and tiles below the fold are laid out only when they come near the screen
-   (`content-visibility: auto`). With an odd number of games, the last tile spans the row on 2-column phone grids.
+   (`content-visibility: auto`). Both sections always have the same number of columns (1, 2 or 4, never 3; launcher.css,
+   container `launcher`), so all tiles are equally wide; with two columns an odd last tile spans the row.
 6. Erfolge and Kurze Einführung:
    - Intro: add `t.intro.games['<id>'] = { goal, bullets }` in `src/app/i18n/de.ts` (goal one sentence, 3–4 short
-     bullets, U+2019 apostrophes). That is all: the first-start sheet and Menü → "So geht’s" pick it up;
+     bullets, U+2019 apostrophes). That is all: the first-start sheet and Menü → "So geht’s" pick it up. A variant
+     with a rule of its own gets a line in `variants: { '<variantKey>': '…' }` (Yukon `russian`; `classic` names the harder one), shown only while it is played;
      `tests/unit/intro-model.test.ts` checks that exactly the registered games have a text.
    - Achievements: add 2–3 defs with `game: '<id>'` to `ACHIEVEMENTS` in `src/achievements/catalogue.ts` (a win, plus
      one or two goals that need no grinding) and their `{ title, desc }` in `t.achievements.items`. Prefer a `stats`
@@ -265,7 +276,8 @@ tests/unit/     Vitest; fixtures in tests/fixtures (captured from the legacy app
      A def whose game is not registered stays hidden and is not counted, and the general "Rundreise" grows by one
      game by itself. Ids are stored: never rename or reuse one. Raise `CATALOGUE_VERSION` with new `stats` defs so that
      existing players get what their stats already prove at the next start (silently, no second card); without it
-     those defs unlock only at the next game end. Update the counts in
+     those defs unlock only at the next game end. The defs of a NEW game need no raise (nobody has stats for it).
+     An unlock is never taken back: "Rundreise" stays with everyone who had won all the games there were. Update the counts in
      `tests/unit/achievements-catalogue.test.ts` and `tests/e2e/achievements.spec.ts`.
 
 Optional hooks (all generic, a game without them behaves like Klondike):
@@ -276,13 +288,13 @@ Optional hooks (all generic, a game without them behaves like Klondike):
 | `randomSeed(o, random)` | Seed for "Neues Spiel" and "Zufällige Nummer" (e.g. FreeCell skips its unsolvable deals); default: engine `randomSeed()` |
 | `dealPool(o)` | "Nur lösbare Spiele" (Klondike option `solvable`) is on: the listed deals `{ has(seed), pick(random) }` that random games come from, never one of the last 200 (`recent/<game>`). The HUD tag and the menu's deal line then add " · lösbar", but only if the running deal is in the list (a number from the address bar may not be). Null = any deal. The option is no rule: it is not part of `variantKey` (same statistics) and is left out of the options when off, so saves and settings of everybody else stay as they were. An unstarted game whose options change keeps its number only if that is listed, or after "Partie neu starten": then the player asked for this very deal (`redealSeed`). On, but no list: a toast says so (`t.toast.noSolvable`) |
 | `solve(s, o, budget)` | Pure, synchronous solver → `{ status: 'solved', moves } \| 'unsolvable' \| 'unknown'`. Hints then come from it: `src/solver/` runs it in a module worker (200k nodes / 3 s for a hint, a 50k / 1 s pre-solve 500 ms after the board settles, cached per board), the hint button shows a busy state after 150 ms, a solution is adopted as the hint plan (`GameSession.adoptPlan`, followed by `planHint()` after the player's own autoplay), "nicht lösbar" is only said when proved and asked for; `unknown` falls back to `hintScore`/`isStuck`. Without `Worker` it runs on the main thread with ≤ 20k nodes / 250 ms. `moves` must replay with `applyMove` and autoplay off (list automatic moves explicitly; follow-ups are re-derived, never listed). Games with hidden cards (Spider) return a plan to the next progress point (a revealed card, a finished run; with 2 and 4 suits also a deal) and never `unsolvable`; Spider caps its search at 40k nodes |
-| `whyNot(s, from, index, to \| null, o)` | A refused tap (`to` = null) or drop gets a reason toast and the run shakes. `MoveRefusal` codes (texts in `app/game/refusal.ts`): `{ code: 'capacity', max, toEmpty }` → "Nur 3 Karten auf einmal – …" (FreeCell); `{ code: 'mixedRun' }` → "Nur Karten einer Farbe lassen sich zusammen verschieben."; `{ code: 'dealBlocked' }` → "Erst alle leeren Spalten füllen – …". A tap on the stock that `tapAction` refuses asks `whyNot(s, stock, top, null)`: `dealBlocked` toasts and shakes the face-down stock top (`BoardView.shake(c, { faceDown: true })`) |
+| `whyNot(s, from, index, to \| null, o)` | A refused tap (`to` = null) or drop gets a reason toast and the run shakes. `MoveRefusal` codes (texts in `app/game/refusal.ts`): `{ code: 'capacity', max, toEmpty }` → "Nur 3 Karten auf einmal – …" (FreeCell); `{ code: 'mixedRun' }` → "Nur Karten einer Farbe lassen sich zusammen verschieben."; `{ code: 'dealBlocked' }` → "Erst alle leeren Spalten füllen – …". A tap on the stock that `tapAction` refuses asks `whyNot(s, stock, top, null)`: `dealBlocked` toasts and shakes the face-down stock top (`BoardView.shake(c, { faceDown: true })`). `{ code: 'kingOnly' }` → "Auf eine leere Spalte passt nur ein König." and `{ code: 'sameSuit' }` → "Bei Russisch passt nur dieselbe Farbe, …" and `{ code: 'notFree' }` (the next card of a foundation with others on it) → "Auf die Ablage geht nur die unterste Karte einer Spalte." (Yukon) |
 | `followUp(s, o)` | A forced move the game makes by itself after every applied move (Spider: a finished K→A run goes to a foundation), independent of the autoplay setting. `drainFollowUps` (engine/autoplay.ts) applies it until null (≤ `MAX_FOLLOW_UPS` = 16) after the player move, each autoplay and auto-complete move, each simulated plan move and each replayed move, as uncounted steps (`applyMove(…, { count: false })`) marked `Step.follow`. One undo takes back the move with its follow-ups. Saves leave follow steps out (format v1 unchanged) and replay re-derives them; plans and `solve()` never list them. GameScreen animates a follow step after the previous flights landed plus `MOTION.collectPause`, as a collect (`RenderOptions.collect`: bottom card first, `collectStagger` 28 ms, `collectTravel` 320 ms, landing effects and one `suitComplete` only on the pile's top card) |
 | `faces(o)` | Face table (`FaceTable`, `suitFaces(nCards, suits)`, `faceOf`): the face each card id shows, e.g. all ♠ in 1-suit Spider. Ids stay unique (state, undo, saves, animation); the rules, BoardView (`setFaces`, called on every session change: new game, resume, rules change, `debugLoadState`), card titles, the win particles and the launcher preview (`GameShelf.faces`) use the face. Must return the same array for equal options |
 | `Move { t: 'dealRow' }` | A dealt row (Spider) flies column by column (`MOTION.dealRowStagger` 40 ms, `dealTravel`, turning over on arrival) with one riffle (`feedback('deal', { count })`, no vibration); a `dealRow` hint outlines the stock top and says "Teile neue Karten aus – tippe auf den Stapel." |
 | (`dealRange`, HUD) | A deal number in the HUD tag is never the first thing cut: when it does not fit (320 px, large text, a counter that gains a digit), the HUD climbs its fit ladder (`app/game/hud-fit.ts`, unit-tested): closer gaps (`.hud.tight`); where it shows points (quick games, Spider with "Punkte") no move counter (`.hud.lean`); no word "Zeit" (`.hud.clock`, "4:05" reads as a time); then no words at all (`.hud.bare`). Hidden parts stay for screen readers; only then the tag gets "…" (`GameScreen.fitHud`, re-run when the tag, the size or a counter's length changes). Klondike, without a deal number, climbs the same ladder for its variant tag ("3 Karten · 3 Durchgänge" with "Kasse" points). The tag's parts are spans (`tagParts` in deal-numbers.ts): the landscape rail stacks them one per line without the dot, a number keeps its word (no-break space) and "Durch-gänge" may break with a soft hyphen. Scores are always written with `fmtSigned` ("−52", a real minus) |
 | `isStuck(s, o, thorough?)` | Runs synchronously after every move: keep it under ~5 ms (bounded search, answer false when the budget runs out). `thorough` = the player asked for a hint and none was found: a few hundred ms are fine, and a proof opens the stuck sheet instead of "Kein Tipp gefunden" (Spider: 20k states / 300 ms) |
-| `wayBack: { events, search }` ("Zurück, bis es weitergeht") | For games with hidden cards, where nothing can be proved lost (today Klondike): the stuck sheet leads with this button (`#stuck-back`). `events(before, after)` names the game's progress (Klondike: a face-down card turned over, a stock card played); `search(o, seen)` looks blindly (face-down cards opaque, stock cards only when seen in this game) for the shortest way to an event outside `tried`. `engine/way-back.ts` walks the undo history newest first to the first board with a way that no dead end so far contains; the screen runs it in 12 ms slices (`GameScreen.backMaxMs` = 4 s in all, busy button), undoes to it as ordinary undo entries (`GameSession.goBack` → `undoMany`), says "n Züge zurückgenommen. „Tipp“ zeigt dir den anderen Weg." (n as the "Züge" counter shows it) and shows the first move of the other way as the hint; later hints keep leading there. Nothing found → the sheet says "… kein neuer Weg mehr zu finden" and leads with "Zug zurücknehmen"; what loses the game's progress is always in the last row, and taps rest for 400 ms after the search (double taps). Dead ends and offered ways are remembered (at most `MAX_DEAD_ENDS` = 150) and saved with the game (`deadEnds`, `goal`, `seen`, format v1, additive, only once the game met a dead end), so the same way is not offered twice. Never promises that the game can be won |
+| `wayBack: { quick?, events, search }` ("Zurück, bis es weitergeht") | For games with hidden cards, where nothing can be proved lost (Klondike, Yukon): the stuck sheet leads with this button (`#stuck-back`). `events(before, after)` names the game's progress (Klondike: a face-down card turned over, a stock card played; Yukon: a face-down card turned over); `search(o, seen)` looks blindly (face-down cards opaque, stock cards only when seen in this game) for the shortest way to an event outside `tried`. `engine/way-back.ts` walks the undo history newest first to the first board with a way that no dead end so far contains; the screen runs it in 12 ms slices (`GameScreen.backMaxMs` = 4 s in all, busy button), undoes to it as ordinary undo entries (`GameSession.goBack` → `undoMany`), says "n Züge zurückgenommen. „Tipp“ zeigt dir den anderen Weg." (n as the "Züge" counter shows it) and shows the first move of the other way as the hint; later hints keep leading there, also after a move of the player's own (`GameSession.goalHint()`; a game with `solve` asks for it before it solves). Nothing found → the sheet says "… kein neuer Weg mehr zu finden" and leads with "Zug zurücknehmen". With `quick` (Yukon: the walk mostly takes a few ms) this search starts before the sheet opens and holds it back at most `GameScreen.backLookMs` = 150 ms: no way → the sheet has no such button and says so at once, time up → "Vielleicht war in einer früheren Stellung …" and the button goes on with the same search; what loses the game's progress is always in the last row, and taps rest for 400 ms after the search (double taps). Dead ends and offered ways are remembered (at most `MAX_DEAD_ENDS` = 150) and saved with the game (`deadEnds`, `goal`, `seen`, format v1, additive, only once the game met a dead end), so the same way is not offered twice. Never promises that the game can be won |
 | `solve` → `unsolvable` ("Zurück bis lösbar") | Generic, for any game whose `solve` can prove a board lost (today FreeCell): when a hint proves the current board unsolvable, the deal itself is not (`knownUnsolvable`, a cached proof of the dealt board, move 0) and there is something to undo, the hint toast "… nimm ein paar Züge zurück" gets the button "Zurück bis lösbar" (`#hint-back`, `ToastAction.keep`: the toast stays while it works, the button shows "Suche …" with `aria-busy`). It solves the boards of the undo history newest first in the worker (`BACK_BUDGET` = the 50k / 1 s pre-solve budget each, results cached per board, `GameScreen.backMaxMs` = 4 s in all) and undoes to the newest solvable one as ordinary undo entries (`GameSession.undoMany`: "Vor" replays them one by one), says "n Züge zurückgenommen – von hier aus ist die Partie lösbar." and shows that board's hint. Nothing within the cap → "Auf die Schnelle keine lösbare Stellung gefunden – …", nothing undone; the start board proved lost → "Diese Verteilung ist nicht lösbar …". A board change, a new hint, a sheet (it closes the toast) or leaving the game ends the search (`stopSolver`); nothing is taken back late (`tests/e2e/freecell.spec.ts`) |
 | `knownUnsolvable(seed, o)` | Deals lost from the start (FreeCell #11982 with 4 cells): a later "unsolvable" proof then says "Diese Verteilung ist nicht lösbar" instead of "nimm ein paar Züge zurück" (also when a cached solve proved the dealt board), and the win sheet's "Nächstes Spiel (Nr. …)" skips them |
 | `tapAction` | If a game has it, it decides alone: `null` means "refuse" (shake + `whyNot` toast), never "any legal move". Without it the shell plays the best-scoring legal move. Either way, a tap on the run of the hint move just shown (until the board changes) plays that hint |
@@ -395,11 +407,22 @@ Layout and launcher extras:
   held 250 ms) shakes and says why at once (`whyNot` toast, one "nope"); the release then does nothing. Until then, and
   always while a card is selected ("Antippen: auswählen": the press is the tap on a target), the release is a tap.
   Games with `ownTap` keep their tap flow.
+- Long columns (Yukon): `LayoutSpec.fill.minPx` is a floor in px beside the relative `minScale` (the larger wins, never above
+  the grid width). `fill.sizes` (fractions of the grid width, Yukon landscape) allows only these card widths above the floor,
+  and the cards grow again only with `GROW_ROOM` (15 %) to spare: the layout then depends on the width on the screen
+  (`LayoutTuning.keepCw`, set by `BoardView.computeLayout`; a deal starts afresh). When the card width changes, every card
+  glides from its old size (`BoardView.zoomed`); only cards that change piles are lifted (`Flight.lifted`). The lifted shadow
+  of each card in a group of more than five is weaker (`--lift`), so twenty of them do not add up to a dark halo.
+  While dragging, only the first `MOTION.stackTrailCap` (4) cards above the grabbed one trail ever more;
+  the others follow like the last of them (`stackTrailK`), so a group of 20 stays together. The "Weiterspielen" preview
+  leaves out the index of a card that shows less than `BARE_STEP` (0.26 card widths; `MiniCard.bare`).
 - Hints: what glows is what plays. A tap on the lit card of the shown hint plays it, also when it lies on a foundation
-  (Klondike: a card back onto a column; otherwise a tap never takes a card from a foundation). A discard pile
+  (Klondike: a card back onto a column; otherwise a tap never takes a card from a foundation). So does a near miss: a tap on
+  the card right above or below it in the fan, if that one has no move of its own. A discard pile
   (`PileSpec.spent`, Pyramide "Abgeräumt") is never lit as the hint's partner: a King goes there alone.
 - No hint, no proof of "stuck", and nothing left in the stock (or waste): the hint answers "Kein Weg mehr gefunden – der
-  Stapel ist leer." with a button "Zug zurücknehmen" (`hintToast(message, action)`), not "Kein Tipp gefunden". Hint
+  Stapel ist leer." with a button "Zug zurücknehmen" (`hintToast(message, action)`), not "Kein Tipp gefunden". A game
+  with a way back and no stock at all (Yukon) keeps "Kein Tipp gefunden – …" (the search only gave up) and gets the same button. Hint
   answers with a button have no time-out (no decision against the clock): the next board change, hint, sheet or
   leaving the game closes them. The "newer data" warning (nothing is saved) is a `noticeToast`: a sheet does not close
   it (it moves into the sheet) and short messages do not replace it; it goes after 8 s.
@@ -539,7 +562,9 @@ countdown, no reminder, no word about days that were not played; every day since
   buttons of a row line up at the bottom; tile buttons never wrap (narrow tiles below 11rem: smaller padding and icon).
 - Statistik (`stats-view.ts`, `.stats-grid` in app.css): three tiles per row on a six-column track; a last row of two
   (8 or 11 tiles) is two halves, 10 tiles end in two rows of two (`:nth-child(3n + 1):nth-last-child(2 | 4)`), so no
-  cell is ever empty whatever the game shows (8 classic, 9 with a points best, 10 result games, 12 with rounds).
+  cell is ever empty whatever the game shows (8 classic, 9 with a points best, 10 result games, 12 with rounds). The game
+  switch on top breaks between the launcher's sections (`.seg-break`): Klassiker above, Schnelle Spiele below; on the
+  narrowest screens the Klassiker take two rows of two.
 - Test hook: open the app with `?test=1` to get `window.__solitaire` (state, load, idle, layout, `fx()` = AudioContexts
   created, context state and the last sound/vibration events with what they did; `achievements()` = the achievement
   store, `lastEnd()` = the last game-end event evaluated). Under `?test=1` achievements are recorded silently (no strip,
@@ -557,7 +582,7 @@ countdown, no reminder, no word about days that were not played; every day since
   sheet's buttons (≤ 3 badges, "Neuer Erfolg: …" / "n neue Erfolge", "Erfolge ›" opens the view over the sheet with
   the new ones tagged "Neu" and the first scrolled into view; not "Ansehen", the over sheet's look-at-the-board) with
   one soft chime and a light buzz ('achievement', player context only). Abandoned and stuck games are no event; an
-  unlocked id never unlocks again. The view (launcher row "Erfolge · n von 22", Statistik → "Erfolge", the strip) is
+  unlocked id never unlocks again. The view (launcher row "Erfolge · n von 25", Statistik → "Erfolge", the strip) is
   a lazy chunk (`app/achievements/view.ts`, precached): count + meter, "Allgemein", then the registered games; locked
   items show their goal and, once there is any, a quiet progress line (never "0 von 100"). Every save first merges
   what another tab saved meanwhile (`mergeAchievements`: union of unlocks, the later win day), so two open tabs never
@@ -568,7 +593,7 @@ countdown, no reminder, no word about days that were not played; every day since
   inline SVG (`badge.ts`: ring, line glyph, mark pill, theme tokens only), locked ones dashed and faded,
   forced-colors safe.
 - Kurze Einführung (`app/intro/`): on a game's first start, after the deal, the sheet "So geht’s: <Spiel>" (goal,
-  3–4 bullets, "Los geht’s") opens once; never with stats or a save for that game (those mark it seen silently),
+  3–4 bullets, in Yukon a line about the variant, "Los geht’s") opens once; never with stats or a save for that game (those mark it seen silently),
   never on resume, never over another sheet, never after the first move. Menü → "So geht’s" shows it any time.
   Setting "Kurze Einführung beim ersten Start" (Steuerung, `GlobalSettings.intros`, default on). Seen games live in
   `intro` in the Kv (`{ v: 1, seen: [...] }`).

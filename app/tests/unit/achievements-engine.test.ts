@@ -17,7 +17,7 @@ import {
 } from '../../src/achievements';
 import { PASS } from '../../src/games/pyramid/rules';
 import { emptyStats, type StatsData } from '../../src/stats/stats';
-import { FIVE, SIX, ev, stats } from './ach-helpers';
+import { FIVE, SEVEN, SIX, ev, stats } from './ach-helpers';
 
 const def = (id: string): AchievementDef => findAchievement(id) as AchievementDef;
 const holds = (id: string, s: StatsData, games = SIX, store = emptyAchievements()): boolean => !!def(id).stats?.({ stats: s, games, store });
@@ -34,6 +34,7 @@ describe('stats rules', () => {
     expect(holds('wins-100', stats({ spider: { suits1: { won: 100 } } }))).toBe(true);
     // a game that is not registered does not count
     expect(holds('first-win', stats({ yukon: { classic: { won: 3 } } }))).toBe(false);
+    expect(holds('first-win', stats({ yukon: { classic: { won: 3 } } }), SEVEN)).toBe(true);
     expect(holds('first-win', stats({ pyramid: { p3: { won: 3 } } }), FIVE)).toBe(false);
     const five = stats({ klondike: { draw1: { won: 1 } }, freecell: { cells4: { won: 1 } }, spider: { suits1: { won: 1 } }, tripeaks: { wrap: { won: 1 } }, golf: { x: { won: 1 } } });
     expect(holds('all-games', five)).toBe(false);
@@ -41,6 +42,20 @@ describe('stats rules', () => {
     // the registered games decide: without Pyramide five games are all
     expect(holds('all-games', five, FIVE)).toBe(true);
     expect(progressOf(def('all-games'), { stats: five, games: SIX, store: emptyAchievements() })).toEqual({ have: 5, need: 6 });
+    expect(progressOf(def('all-games'), { stats: five, games: SEVEN, store: emptyAchievements() })).toEqual({ have: 5, need: 7 });
+  });
+
+  it('Yukon: any win, ten wins over both kinds, a win in "Russisch"', () => {
+    const y = (id: string, v: Parameters<typeof stats>[0][string]): boolean => holds(id, stats({ yukon: v }), SEVEN);
+    expect(y('yukon-win', { classic: { played: 5, won: 0 } })).toBe(false);
+    expect(y('yukon-win', { classic: { won: 1 } })).toBe(true);
+    expect(y('yukon-win', { russian: { won: 1 } })).toBe(true);
+    expect(y('yukon-10', { classic: { won: 9 } })).toBe(false);
+    expect(y('yukon-10', { classic: { won: 8 }, russian: { won: 2 } })).toBe(true);
+    expect(y('yukon-russian', { classic: { won: 30 }, russian: { played: 9, won: 0 } })).toBe(false);
+    expect(y('yukon-russian', { russian: { won: 1 } })).toBe(true);
+    const x: EvalContext = { stats: stats({ yukon: { classic: { won: 3 }, russian: { won: 1 } } }), games: SEVEN, store: emptyAchievements() };
+    expect(progressOf(def('yukon-10'), x)).toEqual({ have: 4, need: 10 });
   });
 
   it('Klondike: legacy counts for klondike-win, not for draw3; fast = best time under 3 minutes', () => {
@@ -93,6 +108,11 @@ describe('event rules', () => {
     expect(on('no-help', ev({ assisted: false, game: 'freecell' }))).toBe(true);
     // a game that is not registered is no Klassiker
     expect(on('no-help', ev({ assisted: false, game: 'yukon' }))).toBe(false);
+    // Yukon is one (group 'classic')
+    const seven: EvalContext = { stats: emptyStats(), games: SEVEN, store: emptyAchievements() };
+    expect(def('no-help').event?.(ev({ assisted: false, game: 'yukon' }), seven)).toBe(true);
+    expect(def('no-help').event?.(ev({ assisted: true, game: 'yukon' }), seven)).toBe(false);
+    expect(def('no-help').event?.(ev({ assisted: false, game: 'yukon', restarted: true }), seven)).toBe(false);
   });
 
   it('TriPeaks chain ≥ 10, won or over, never a restarted deal', () => {
@@ -222,8 +242,9 @@ describe('evaluateEnd', () => {
   it('counts: n visible, a unlocked', () => {
     const r = evaluateEnd(emptyAchievements(), ev(), stats({ klondike: { draw1: { won: 1 } } }), SIX);
     expect(achievementCount(r.store, SIX)).toEqual({ have: 2, total: 22 });
-    // ids the catalogue does not know (a newer build) are kept but not counted
-    expect(achievementCount({ ...r.store, unlocked: { ...r.store.unlocked, 'yukon-win': 1 } }, SIX)).toEqual({ have: 2, total: 22 });
+    // ids the catalogue does not know (a newer build) are kept but not counted, nor those of a hidden game
+    expect(achievementCount({ ...r.store, unlocked: { ...r.store.unlocked, 'from-the-future': 1, 'yukon-win': 1 } }, SIX)).toEqual({ have: 2, total: 22 });
+    expect(achievementCount({ ...r.store, unlocked: { ...r.store.unlocked, 'from-the-future': 1, 'yukon-win': 1 } }, SEVEN)).toEqual({ have: 3, total: 25 });
   });
 });
 
@@ -263,5 +284,33 @@ describe('retroactive grant and the one-time card', () => {
     expect(silent.store.pending).toEqual([]);
     expect(silent.store.unlocked['first-win']).toBe(77);
     expect(silent.granted).not.toContain('first-win');
+  });
+});
+
+describe('the update that brings Yukon', () => {
+  const six = { klondike: { draw1: { won: 20 } }, freecell: { cells4: { won: 1 } }, spider: { suits1: { won: 1 } }, tripeaks: { wrap: { won: 1 } }, golf: { x: { won: 1 } }, pyramid: { p3: { won: 1 } } };
+
+  it('"Rundreise" stays with its time for whoever had won all six; nothing is granted, no card, no unlock at the next win', () => {
+    const s = stats(six);
+    const old: AchievementStore = { ...bootAchievements(emptyAchievements(), true, s, SIX).store, pending: [] };
+    old.unlocked['all-games'] = 1234;
+    const up = bootAchievements(old, false, s, SEVEN);
+    expect(up).toEqual({ store: old, granted: [], changed: false });
+    const r = evaluateEnd(up.store, ev(), stats({ ...six, klondike: { draw1: { won: 21 } } }), SEVEN);
+    expect(r.unlocked).toEqual([]);
+    expect(r.store.unlocked['all-games']).toBe(1234);
+    expect(achievementCount(up.store, SEVEN).total).toBe(25);
+  });
+
+  it('without it: the way there is one game longer, and the first Yukon win completes it', () => {
+    const five = stats({ ...six, pyramid: { p3: { played: 4, won: 0 } } });
+    const store = bootAchievements(emptyAchievements(), true, five, SIX).store;
+    expect(store.unlocked['all-games']).toBeUndefined();
+    // the sixth game is won: six of seven
+    const sixth = evaluateEnd(store, ev({ game: 'pyramid', variant: 'p3', counters: { [PASS]: 3 } }), stats(six), SEVEN);
+    expect(sixth.unlocked).toEqual(['wins-25', 'pyramid-win']);
+    expect(progressOf(def('all-games'), { stats: stats(six), games: SEVEN, store })).toEqual({ have: 6, need: 7 });
+    const all = evaluateEnd(sixth.store, ev({ game: 'yukon', variant: 'classic' }), stats({ ...six, yukon: { classic: { won: 1 } } }), SEVEN);
+    expect(all.unlocked).toEqual(['all-games', 'yukon-win']);
   });
 });

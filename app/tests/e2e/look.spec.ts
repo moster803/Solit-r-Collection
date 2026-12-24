@@ -1,6 +1,7 @@
 /** Phase 1b visual layer: name, theme/scheme, card options, fonts, About screen. */
 import { expect, test, type Page } from '@playwright/test';
-import { serializeState, type SerializedState } from '../../src/engine/state';
+import { createState, serializeState, type SerializedState } from '../../src/engine/state';
+import { PILE_IDS as YUKON_PILES } from '../../src/games/yukon/rules';
 import { c } from '../unit/helpers';
 import { sp } from '../unit/spider-helpers';
 import { load, openGame, position, presetSettings, settle, state } from './helpers';
@@ -166,6 +167,7 @@ async function centreClearance(page: Page): Promise<{ card: string; gap: number 
           if (getComputedStyle(g).display === 'none') continue;
           for (const n of g.querySelectorAll('rect, use, circle, path')) {
             if (n.closest('g[transform]') && n.parentElement !== g) continue; // inside a turned picture half: the panel is above it
+            if (!n.getClientRects().length) continue; // not drawn (the ace of spades' ring in Großdruck)
             top = Math.min(top, n.getBoundingClientRect().top);
           }
         }
@@ -482,6 +484,110 @@ test.describe('Spider look', () => {
       for (const gap of tens) expect(gap).toBeGreaterThanOrEqual(1);
     });
   }
+});
+
+/**
+ * Yukon: `n` open cards in no order in one column (about 7 % of the boards met with the hints have
+ * 26 or more, tests/unit/yukon-layout.test.ts), face-down cards and short columns beside it.
+ */
+function yukonLong(n: number): SerializedState {
+  const all = Array.from({ length: 52 }, (_, i) => (i * 23) % 52); // courts, tens and aces all over the column
+  const s = createState(52, YUKON_PILES);
+  s.piles.t3 = all.slice(0, n);
+  const rest = all.slice(n);
+  const cols = ['t0', 't1', 't2', 't4', 't5'];
+  rest.forEach((k, i) => (s.piles[cols[i % cols.length] as string] as number[]).push(k));
+  for (const k of s.piles.t3) s.faceUp[k] = 1;
+  for (const t of cols) s.faceUp[(s.piles[t] as number[]).at(-1) as number] = 1;
+  return { ...serializeState(s), started: true, moves: 40, timeMs: 300_000 };
+}
+
+test.describe('Yukon look', () => {
+  // eslint-disable-next-line no-empty-pattern
+  test.beforeEach(async ({}, info) => {
+    test.skip(info.project.name !== 'galaxy-portrait', 'the sizes are set per test');
+  });
+  test.use({ deviceScaleFactor: 2 });
+
+  for (const [w, h, n, minCw] of [
+    [320, 640, 28, 33],
+    [360, 740, 28, 38],
+    [412, 869, 28, 43],
+    [740, 360, 16, 43], // the second of the card sizes in landscape (LayoutSpec.fill.sizes)
+    [740, 360, 24, 34],
+    [640, 360, 24, 34],
+    [800, 1280, 28, 80],
+  ] as const) {
+    for (const [scheme, large] of [
+      ['light', false],
+      ['dark', false],
+      ['light', true],
+      ['dark', true],
+    ] as const) {
+      test(`${w}×${h} ${scheme}${large ? ' Großdruck' : ''}: a column of ${n} open cards shows every index whole; a tap on a strip lifts from that card on`, async ({ page }, info) => {
+        await page.setViewportSize({ width: w, height: h });
+        await page.emulateMedia({ colorScheme: scheme });
+        await presetSettings(page, { autoPlay: 'off', scheme: 'system', largePrint: large, tapToMove: false });
+        await openGame(page, 1, 'yukon');
+        const board = yukonLong(n);
+        await load(page, board);
+        await page.evaluate(() => document.fonts.ready);
+        const r = await page.evaluate(() => {
+          const hook = (window as unknown as { __solitaire: { layout(): { cw: number }; state(): { piles: Record<string, number[]> } } }).__solitaire;
+          const ids = hook.state().piles.t3 as number[];
+          const els = ids.map((id) => document.querySelector(`.board [data-card="${id}"]`) as HTMLElement);
+          const cut: string[] = [];
+          const strips: number[] = [];
+          els.forEach((el, i) => {
+            const top = el.getBoundingClientRect().top;
+            const next = els[i + 1]?.getBoundingClientRect().top ?? el.getBoundingClientRect().bottom;
+            // the baseline of the rank: an empty inline box stands on it
+            const rk = el.querySelector('.ix:not(.ix2) .rk') as HTMLElement;
+            const mark = document.createElement('span');
+            mark.style.cssText = 'display:inline-block;width:0;height:0';
+            rk.append(mark);
+            const base = mark.getBoundingClientRect().bottom;
+            mark.remove();
+            if (base > next + 0.5) cut.push(`${rk.textContent}: ${(base - next).toFixed(1)} px`);
+            strips.push((top + next) / 2);
+          });
+          return { cw: hook.layout().cw, cut, strips, x: els[0]!.getBoundingClientRect().left + els[0]!.getBoundingClientRect().width / 2, low: els.at(-1)!.getBoundingClientRect().bottom, board: document.querySelector('.board')!.getBoundingClientRect().bottom };
+        });
+        expect(r.cw).toBeGreaterThanOrEqual(minCw);
+        expect(r.cut).toEqual([]);
+        expect(r.low).toBeLessThanOrEqual(r.board);
+        // no art peeks out of a fanned card
+        expect((await centreClearance(page)).filter((x) => x.gap < 1)).toEqual([]);
+        // the kings of the column (t6 is empty): a tap on the middle of the strip picks that card and all above it
+        const t3 = board.piles.t3 as number[];
+        const kings = t3.map((k, i) => ({ k, i })).filter((x) => x.k % 13 === 12 && x.i > 0);
+        expect(kings.length).toBeGreaterThan(0);
+        for (const { i } of kings) {
+          await page.touchscreen.tap(r.x, r.strips[i] as number);
+          await expect(page.locator('.card.selected')).toHaveCount(n - i);
+          await page.touchscreen.tap(r.x, r.strips[i] as number);
+          await expect(page.locator('.card.selected')).toHaveCount(0);
+        }
+        await info.attach(`yukon-${w}x${h}-${n}-${scheme}${large ? '-gross' : ''}.png`, { body: await page.screenshot(), contentType: 'image/png' });
+      });
+    }
+  }
+
+  test('court pictures and the big suit symbols keep clear of the index on Yukon’s cards', async ({ page }) => {
+    for (const large of [false, true]) {
+      await presetSettings(page, { autoPlay: 'off', largePrint: large });
+      await openGame(page, 1, 'yukon');
+      const tops = ['Kh', 'Qs', '10d', 'As', 'Jc'].map((x) => c(x));
+      const s = createState(52, YUKON_PILES);
+      const rest = Array.from({ length: 52 }, (_, i) => i).filter((k) => !tops.includes(k));
+      rest.forEach((k, i) => (s.piles[`t${i % 5}`] as number[]).push(k));
+      tops.forEach((k, i) => ((s.piles[`t${i}`] as number[]).push(k), (s.faceUp[k] = 1)));
+      await load(page, { ...serializeState(s), started: true });
+      await page.evaluate(() => document.fonts.ready);
+      expect((await indexOverlap(page, tops)).filter((x) => x.px > 0)).toEqual([]);
+      await page.evaluate(() => localStorage.clear());
+    }
+  });
 });
 
 /**

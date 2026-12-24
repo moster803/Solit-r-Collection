@@ -54,6 +54,44 @@ test.describe('Kurze Einführung', () => {
     expect(await seen(page)).toEqual(['golf', 'klondike']);
   });
 
+  test('Yukon after the update: shown once to a player who knows the other six; "Russisch" shows its rule', async ({ page }) => {
+    await page.addInitScript(
+      ([ik, sk]) => {
+        if (!localStorage.getItem(ik as string)) localStorage.setItem(ik as string, JSON.stringify({ v: 1, seen: ['klondike', 'freecell', 'spider', 'tripeaks', 'golf', 'pyramid'] }));
+        if (!localStorage.getItem(sk as string)) localStorage.setItem(sk as string, JSON.stringify({ v: 1, games: { klondike: { draw1: { played: 30, won: 12 } } } }));
+      },
+      [PREFIX + 'intro', PREFIX + 'stats'] as const,
+    );
+    await open(page, 'klondike');
+    await expectNone(page);
+    await open(page, 'yukon');
+    await expect(sheet(page)).toBeVisible();
+    await expect(sheet(page).locator('h2')).toHaveText('So geht’s: Yukon');
+    await expect(sheet(page).locator('[data-intro=goal]')).toHaveText('Ziel: Lege alle Karten nach Farben geordnet von Ass bis König auf die vier Ablagen.');
+    await expect(sheet(page).locator('[data-intro=bullets] li')).toHaveText([
+      'Du darfst jede offene Karte bewegen, auch mitten aus einer Spalte. Alles, was auf ihr liegt, zieht mit – egal in welcher Reihenfolge.',
+      'Sie passt auf die nächsthöhere Karte, abwechselnd rot und schwarz, etwa eine rote 9 auf eine schwarze 10.',
+      'Auf eine leere Spalte passt nur ein König, mit allem, was auf ihm liegt.',
+      'Einen Stapel gibt es nicht. Verdeckte Karten drehen sich um, sobald sie frei liegen.',
+    ]);
+    await expect(sheet(page).locator('[data-intro=variant]')).toHaveText('Schwerer ist die Spielart Russisch: im Menü unter „Einstellungen“.');
+    expect((await seen(page)).at(-1)).toBe('yukon');
+    await page.locator('#intro-ok').click();
+    await page.reload();
+    await page.waitForFunction(() => !!(window as unknown as { __solitaire?: unknown }).__solitaire);
+    await settle(page);
+    await expectNone(page);
+    // Menü → "So geht’s" with "Russisch": its rule instead
+    await page.locator('[data-action=menu]').click();
+    await page.locator('#menu-settings').click();
+    await page.locator('[data-setting="game.variant"] [data-value=russian]').click();
+    await page.locator('#settings-close').click();
+    await settle(page);
+    await page.locator('[data-action=menu]').click();
+    await page.locator('#menu-howto').click();
+    await expect(sheet(page).locator('[data-intro=variant]')).toHaveText('Spielart Russisch: Hier passt statt rot auf schwarz nur dieselbe Farbe, zum Beispiel Herz 9 auf Herz 10.');
+  });
+
   test('without &intro=1 (other e2e specs) it never opens', async ({ page }) => {
     await open(page, 'golf', '');
     await expectNone(page);
@@ -124,15 +162,23 @@ test.describe('Kurze Einführung', () => {
     expect(bgs[0]).not.toBe(bgs[1]);
   });
 
-  for (const [game, text] of [
-    ['freecell', 100],
-    ['pyramid', 130],
+  for (const [game, width, height, text] of [
+    ['freecell', 740, 360, 100],
+    ['pyramid', 740, 360, 130],
+    ['yukon', 740, 360, 130],
+    // portrait: a small phone, "Russisch" with its longer note, large text
+    ['yukon', 320, 640, 100],
+    ['russian', 320, 640, 100],
+    ['russian', 360, 640, 100],
+    ['russian', 360, 740, 130],
+    ['klondike', 360, 740, 130],
   ] as const) {
-    test(`a low landscape phone (740 × 360, ${text} % text): "Los geht’s" is in view at once, the text scrolls (${game})`, async ({ page }, info) => {
+    test(`${width} × ${height}, ${text} % text: "Los geht’s" is in view at once, a longer text scrolls (${game})`, async ({ page }, info) => {
       test.skip(info.project.name !== 'galaxy-portrait', 'sizes are set per test');
-      await page.setViewportSize({ width: 740, height: 360 });
+      await page.setViewportSize({ width, height });
       await page.addInitScript((pct) => document.addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = `${pct}%`)), text);
-      await open(page, game, '&intro=1', 12);
+      if (game === 'russian') await page.addInitScript((key) => localStorage.setItem(key, '{"v":1,"global":{},"games":{"yukon":{"variant":"russian"}}}'), PREFIX + 'settings');
+      await open(page, game === 'russian' ? 'yukon' : game, '&intro=1', 12);
       await expect(sheet(page)).toBeVisible();
       await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
       const hits = (): Promise<boolean> =>
@@ -143,6 +189,7 @@ test.describe('Kurze Einführung', () => {
       expect(await hits()).toBe(true);
       // the bullets are reachable by scrolling, the button stays
       await sheet(page).locator('[data-intro=bullets] li').last().scrollIntoViewIfNeeded();
+      if (game === 'russian') await expect(sheet(page).locator('[data-intro=variant]')).toContainText('Herz 9 auf Herz 10');
       expect(await hits()).toBe(true);
       await page.locator('#intro-ok').click();
       await expect(sheet(page)).toHaveCount(0);

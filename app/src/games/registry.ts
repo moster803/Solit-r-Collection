@@ -10,6 +10,7 @@ import { klondikeShelf } from './klondike/shelf';
 import { pyramidShelf } from './pyramid/shelf';
 import { spiderShelf } from './spider/shelf';
 import { tripeaksShelf } from './tripeaks/shelf';
+import { yukonShelf } from './yukon/shelf';
 
 /**
  * A new game appears on the launcher with one entry here: its tile (art, description, win
@@ -30,6 +31,7 @@ export const GAMES: readonly GameEntry[] = [
   { id: 'klondike', title: 'Klondike', shelf: klondikeShelf, load: () => import('./klondike').then((m) => m.klondike) },
   { id: 'freecell', title: 'FreeCell', shelf: freecellShelf, load: () => import('./freecell').then((m) => m.freecell) },
   { id: 'spider', title: 'Spider', shelf: spiderShelf, load: () => import('./spider').then((m) => m.spider) },
+  { id: 'yukon', title: 'Yukon', shelf: yukonShelf, load: () => import('./yukon').then((m) => m.yukon) },
   { id: 'tripeaks', title: 'TriPeaks', shelf: tripeaksShelf, group: 'quick', load: () => import('./tripeaks').then((m) => m.tripeaks) },
   { id: 'golf', title: 'Golf', shelf: golfShelf, group: 'quick', load: () => import('./golf').then((m) => m.golf) },
   { id: 'pyramid', title: 'Pyramide', shelf: pyramidShelf, group: 'quick', load: () => import('./pyramid').then((m) => m.pyramid) },

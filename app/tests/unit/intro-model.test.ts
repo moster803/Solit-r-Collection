@@ -32,6 +32,13 @@ describe('shouldShowIntro', () => {
     expect(show({ testMode: true, forced: true, resumed: true })).toBe(false);
   });
 
+  it('the update that brings Yukon: whoever knows the six games sees its intro once', () => {
+    const seen = ['klondike', 'freecell', 'spider', 'tripeaks', 'golf', 'pyramid'];
+    expect(show({ game: 'yukon', seen })).toBe(true);
+    expect(show({ game: 'yukon', seen: [...seen, 'yukon'] })).toBe(false);
+    for (const game of seen) expect(show({ game, seen })).toBe(false);
+  });
+
   it('stats or a save mark the game seen without a sheet', () => {
     expect(seenSilently({ game: 'golf', seen: [], played: 3, hasSave: false })).toBe(true);
     expect(seenSilently({ game: 'golf', seen: [], played: 0, hasSave: true })).toBe(true);
@@ -89,6 +96,9 @@ describe('intro texts', () => {
       expect(x?.bullets.length, id).toBeGreaterThanOrEqual(3);
       expect(x?.bullets.length, id).toBeLessThanOrEqual(4);
     }
+    // notes for one kind of a game name kinds that exist
+    for (const g of GAMES) for (const v of Object.keys(t.intro.games[g.id]?.variants ?? {})) expect(g.shelf.variantLabel({ variant: v }), `${g.id} ${v}`).toBeTruthy();
+    expect(Object.keys(t.intro.games.yukon?.variants ?? {})).toEqual(['classic', 'russian']);
     expect(t.intro.title('Golf')).toBe('So geht’s: Golf');
     expect(t.intro.ok).toBe('Los geht’s');
     expect(t.menu.howTo).toBe('So geht’s');

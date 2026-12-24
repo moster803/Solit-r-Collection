@@ -28,6 +28,8 @@ export interface MiniCard {
   x: number;
   y: number;
   up: boolean;
+  /** So little of it shows under the next card that it gets no index (BARE_STEP). */
+  bare?: boolean;
   /** Last card of its pile and not lying under another pile's card: fully visible (gets the big centre pip). */
   top: boolean;
 }
@@ -63,6 +65,9 @@ export interface MiniBoard {
   /** Top of the highest tableau slot (height when there is none). */
   tableauTop: number;
 }
+
+/** A card with less of it showing than this (in card widths) gets no index: half a number reads worse than none (long Yukon columns). */
+const BARE_STEP = 0.26;
 
 /** The index needs less room at this size than on the real board (only the rank is drawn). */
 const MINI_TUNING: Partial<LayoutTuning> = { maxCardWidth: 1000, minCardWidth: 4, minUpStep: 0.2, minDownStep: 0.06, indexCap: 0.3, bigIndexCap: 0.3, indexPad: 1 };
@@ -102,7 +107,9 @@ export function miniBoard(spec: LayoutSpec, board: SavedBoard, width: number, he
       const next = g.cards[j + 1];
       // hidden under the next card of the same pile (stock, foundations, the waste's buried part)
       if (next && Math.abs(next.x - p.x) < 0.25 && Math.abs(next.y - p.y) < 0.25) return;
-      cards.push({ card: c, face: faceOf(faces, c), x: p.x, y: p.y, up: faceUp[c] === 1, top: j === ids.length - 1 && !covered.has(c) });
+      const card: MiniCard = { card: c, face: faceOf(faces, c), x: p.x, y: p.y, up: faceUp[c] === 1, top: j === ids.length - 1 && !covered.has(c) };
+      if (next && next.x === p.x && next.y - p.y < BARE_STEP * L.cw) card.bare = true;
+      cards.push(card);
     });
   }
   let bottom = 0;
@@ -173,8 +180,9 @@ export function miniBoardSvg(m: MiniBoard, labels: readonly string[], id = 'mb')
     }
     const s = suitOf(c.face);
     const label = labels[rankOf(c.face)] ?? '?';
+    out += `<rect class="mc" x="${f(c.x)}" y="${f(c.y)}" width="${f(cw)}" height="${f(ch)}" rx="${f(r)}"/>`;
+    if (c.bare) continue;
     out +=
-      `<rect class="mc" x="${f(c.x)}" y="${f(c.y)}" width="${f(cw)}" height="${f(ch)}" rx="${f(r)}"/>` +
       `<text class="i${s}${label.length > 1 ? ' t' : ''}" x="${f(c.x + cw * 0.07)}" y="${f(c.y + cw * 0.06 + rk * 0.72)}" font-size="${f(rk)}">${label}</text>` +
       `<use class="i${s}" href="#s${s}" x="${f(c.x + cw - pip - cw * 0.07)}" y="${f(c.y + cw * 0.09)}" width="${f(pip)}" height="${f(pip)}"/>`;
     if (c.top) out += `<use class="i${s}" href="#s${s}" x="${f(c.x + (cw - big) / 2)}" y="${f(c.y + ch * 0.58 - big / 2)}" width="${f(big)}" height="${f(big)}"/>`;

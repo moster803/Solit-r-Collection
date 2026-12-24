@@ -32,6 +32,8 @@ const GAME_GLYPHS: Readonly<Record<string, string>> = {
   spider:
     '<path d="M12 3.4v17.2M4.55 7.7l14.9 8.6M19.45 7.7l-14.9 8.6"/>' +
     '<path d="M12 3.4l7.45 4.3v8.6L12 20.6l-7.45-4.3V7.7zM12 7.6l3.81 2.2v4.4L12 16.4l-3.81-2.2V9.8z"/>',
+  // a river under a mountain
+  yukon: '<path d="M3 15.4 8.8 6.6l3.8 5 2.2-2.6 6.2 6.4"/><path d="M3 19.6c2.4-1.4 4.4 1 6.8 0s4.6-1.4 7 0c1.4.8 2.8.6 4.2 0"/>',
   // three peaks
   tripeaks: '<path d="M2.6 19.4 7 11.2l2.4 4.2L12 5.8l2.6 9.6L17 11.2l4.4 8.2z"/>',
   golf: GLYPHS.flag,

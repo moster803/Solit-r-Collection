@@ -25,6 +25,8 @@ const fmtSigned = (n: number): string => (n < 0 ? `\u2212${fmtInt(-n)}` : fmtInt
 export interface IntroText {
   goal: string;
   bullets: readonly string[];
+  /** An extra paragraph per variant key (GameModule.variantKey) where the rules differ (Yukon 'russian'). */
+  variants?: Readonly<Record<string, string>>;
 }
 
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'] as const;
@@ -276,9 +278,14 @@ export const de = {
   stuck: {
     title: 'Keine sinnvollen Züge mehr',
     text: 'Es gibt keinen Zug mehr, der dich weiterbringt. Du kannst Züge zurücknehmen, die Partie neu starten oder ein neues Spiel beginnen.',
-    /** With the way back (Klondike): never promises that the game can be won from there. */
+    /** With the way back (Klondike, Yukon): never promises that the game can be won from there. */
     textBack:
       'Du kannst zu der letzten Stellung zurück, in der noch ein anderer Weg offen war. Ob er zum Ziel führt, zeigt sich erst beim Spielen.',
+    /** The look back before the sheet opened was not finished in time (Yukon): there may be none. */
+    textMaybe:
+      'Vielleicht war in einer früheren Stellung noch ein anderer Weg offen. Ob er zum Ziel führt, zeigt sich erst beim Spielen.',
+    /** The look back before the sheet opened found nothing (Yukon). */
+    textNone: 'Es gibt keinen Zug mehr, der dich weiterbringt. Auch in den früheren Stellungen war kein anderer Weg zu finden.',
     /** Undo to the newest board with another way on (engine/way-back.ts). */
     back: 'Zurück, bis es weitergeht',
     /** It took `n` moves back (the "Züge" counter fell by `n`); the hint shows the other way, and again on "Tipp". */
@@ -394,6 +401,12 @@ export const de = {
     noPair: 'Keine freie Karte ergibt mit dieser zusammen 13.',
     /** TriPeaks, Golf: a stock tap with an empty stock. */
     stockEmpty: 'Der Stapel ist leer.',
+    /** Yukon: a card that is not a King, for an empty column. */
+    kingOnly: 'Auf eine leere Spalte passt nur ein König.',
+    /** Yukon "Russisch": the value fits, the suit does not. */
+    sameSuit: 'Bei Russisch passt nur dieselbe Farbe, zum Beispiel Herz 7 auf Herz 8.',
+    /** Yukon: a card that would go to its foundation if nothing lay on it. */
+    notFree: 'Auf die Ablage geht nur die unterste Karte einer Spalte.',
     noSuchDeal: (min: string, max: string): string => `Diese Spielnummer gibt es nicht (${min} bis ${max}). Hier ist ein zufälliges Spiel.`,
     /** "Nur lösbare Spiele" is on, but there is no list to choose from (it could not be loaded). */
     noSolvable: 'Die Liste der lösbaren Spiele fehlt gerade. Dieses Spiel ist zufällig und vielleicht nicht lösbar.',
@@ -493,6 +506,19 @@ export const de = {
           'Tippe auf den Stapel, um auf jede Spalte eine Karte auszuteilen. Dafür darf keine Spalte leer sein.',
         ],
       },
+      yukon: {
+        goal: 'Lege alle Karten nach Farben geordnet von Ass bis König auf die vier Ablagen.',
+        bullets: [
+          'Du darfst jede offene Karte bewegen, auch mitten aus einer Spalte. Alles, was auf ihr liegt, zieht mit – egal in welcher Reihenfolge.',
+          'Sie passt auf die nächsthöhere Karte, abwechselnd rot und schwarz, etwa eine rote 9 auf eine schwarze 10.',
+          'Auf eine leere Spalte passt nur ein König, mit allem, was auf ihm liegt.',
+          'Einen Stapel gibt es nicht. Verdeckte Karten drehen sich um, sobald sie frei liegen.',
+        ],
+        variants: {
+          classic: 'Schwerer ist die Spielart Russisch: im Menü unter „Einstellungen“.',
+          russian: 'Spielart Russisch: Hier passt statt rot auf schwarz nur dieselbe Farbe, zum Beispiel Herz 9 auf Herz 10.',
+        },
+      },
       tripeaks: {
         goal: 'Räume alle Karten der drei Gipfel ab.',
         bullets: [
@@ -564,6 +590,9 @@ export const de = {
       'spider-win': { title: 'Erstes Netz', desc: 'Gewinne Spider.' },
       'spider-2': { title: 'Zweifarbig', desc: 'Gewinne Spider mit 2 Farben.' },
       'spider-4': { title: 'Vierfarbig', desc: 'Gewinne Spider mit 4 Farben.' },
+      'yukon-win': { title: 'Am Yukon', desc: 'Gewinne Yukon.' },
+      'yukon-10': { title: 'Goldgräber', desc: 'Gewinne 10 Partien Yukon.' },
+      'yukon-russian': { title: 'Russische Schule', desc: 'Gewinne Yukon in der Spielart Russisch.' },
       'tripeaks-win': { title: 'Gipfelstürmer', desc: 'Räume in TriPeaks alle drei Gipfel ab.' },
       'tripeaks-chain': { title: 'Lange Kette', desc: 'Spiele in TriPeaks eine Kette aus 10 Karten.' },
       'golf-win': { title: 'Eingelocht', desc: 'Räume in Golf alle sieben Spalten ab.' },

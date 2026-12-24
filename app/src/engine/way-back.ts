@@ -1,7 +1,7 @@
 /**
  * "Zurück, bis es weitergeht": from a dead end back to the latest earlier board that has another
  * way on (docs/analyse/architektur.md §3.1). Generic and DOM-free; a game takes part through
- * `GameModule.wayBack` (Klondike).
+ * `GameModule.wayBack` (Klondike, Yukon).
  *
  * Definition. A game's progress is a list of EVENTS: a face-down column card turned over, a stock
  * card played (`WayBackRules.events`). A dead end is a board from which no event is reachable

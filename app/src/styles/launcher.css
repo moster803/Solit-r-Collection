@@ -287,13 +287,26 @@
 .tiles {
   container: tiles / inline-size;
   display: grid;
-  /* auto-fit: one game fills the row; with more games phones get two columns */
+  /* one column on the narrowest phones and with large text, two on other phones; from there on the
+     container rules below decide */
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
   gap: 0.8rem;
 }
-/* Exactly two columns (2 × 9.5rem + 0.8rem gap ≤ width < 3 × 9.5rem + 2 × 0.8rem): an odd last
-   tile spans the row instead of leaving an empty half cell. Wider grids are unchanged. */
-@container tiles (19.8rem <= width < 30.1rem) {
+/* Both sections always have the same columns, so all tiles are equally wide: two from
+   2 × 9.5rem + gap, four from 4 × 9.5rem + 3 gaps (never three: it would leave one of the four
+   Klassiker alone in a row). `launcher` = `.inner`, whose content is as wide as `.tiles`. */
+@container launcher (19.8rem <= width < 40.4rem) {
+  .tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container launcher (width >= 40.4rem) {
+  .tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+/* Two columns: an odd last tile spans the row instead of leaving an empty half cell. */
+@container tiles (19.8rem <= width < 40.4rem) {
   .tile:last-child:nth-child(odd) {
     grid-column: 1 / -1;
     /* the compact tile below is about 13rem tall (estimate for content-visibility only) */

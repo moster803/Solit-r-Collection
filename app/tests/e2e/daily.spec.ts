@@ -87,7 +87,7 @@ test('one tap starts the day, home and reload keep it, one tap continues it', as
   await expect(card(page)).toContainText('Läuft');
   await expect(page.locator('.hero')).toContainText('Tagesaufgabe · 24. Dezember');
   // not "0 % gewonnen" while the very first game is running
-  await expect(page.locator('.tile', { hasText: 'Klondike' })).not.toContainText('0 %');
+  await expect(page.locator('.tile[data-game=klondike]')).not.toContainText('0 %');
   await page.reload();
   await ready(page);
   await page.locator('.hero').click();
@@ -132,7 +132,7 @@ test('a running normal game and the day never touch each other', async ({ page }
   await goHome(page);
 
   // a new normal game leaves the day alone, too
-  await page.locator('.tile', { hasText: 'Klondike' }).locator('.new').click();
+  await page.locator('.tile[data-game=klondike]').locator('.new').click();
   await page.locator('#confirm-yes').click();
   await inGame(page, '1 Karte');
   expect((await saved(page))?.day).toBe(TODAY);

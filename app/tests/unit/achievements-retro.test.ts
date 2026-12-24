@@ -100,6 +100,26 @@ describe('retroactive grant from real old data', () => {
     expect(r.granted).toEqual(['first-win', 'klondike-win', 'freecell-win', 'freecell-2cells']);
   });
 
+  it('the update that brings Yukon: a store of the build before it starts unchanged, nothing granted, nothing pending', () => {
+    const six = games.filter((g) => g.id !== 'yukon');
+    const st = phone(scenarios['v1-won-then-draw3'] as Scenario);
+    const kv = new Kv(st, DEFAULT_PREFIX);
+    runMigrations(kv, st);
+    const s = loadStats(kv);
+    for (const [g, v] of [['freecell', 'cells4'], ['spider', 'suits1'], ['tripeaks', 'k-wrap'], ['golf', 'k-wrap'], ['pyramid', 'p3']] as const) {
+      recordStarted(s, g, v);
+      recordWin(s, g, v, { timeMs: 200_000, moves: 90 });
+    }
+    saveStats(kv, s);
+    const before = startAchievements(kv, loadStats(kv), six);
+    expect(before.granted).toContain('all-games');
+    const raw = st.getItem(DEFAULT_PREFIX + ACHIEVEMENTS_KEY);
+    const now = start(st);
+    expect(now.granted).toEqual([]);
+    expect(now.store).toEqual(before.store);
+    expect(st.getItem(DEFAULT_PREFIX + ACHIEVEMENTS_KEY)).toBe(raw);
+  });
+
   it('read-only (data of a newer build): granted in memory only, nothing written, no notices', () => {
     const st = phone(scenarios['v1-won-then-draw3'] as Scenario);
     const kv = new Kv(st, DEFAULT_PREFIX);

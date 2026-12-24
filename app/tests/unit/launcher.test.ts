@@ -5,7 +5,7 @@ import { serializeState } from '../../src/engine/state';
 import { klondike, type KlondikeOptions } from '../../src/games/klondike';
 import { freecell } from '../../src/games/freecell';
 import { spider } from '../../src/games/spider';
-import { GAMES, type GameEntry } from '../../src/games/registry';
+import { GAMES, findGame, type GameEntry } from '../../src/games/registry';
 import { Kv, MemoryStorage } from '../../src/persist/kv';
 import { gameKey, peekSavedGame, saveGame, type SaveSummary } from '../../src/persist/savegame';
 import { miniBoard, miniBoardSvg } from '../../src/render/mini-board';
@@ -205,6 +205,19 @@ describe('mini board', () => {
     expect(miniBoardSvg(big, RANK_LABELS_DE)).toMatch(/>D</);
     expect(miniBoardSvg(big, RANK_LABELS_INTL)).toMatch(/>Q</);
     expect(miniBoardSvg(big, RANK_LABELS_INTL)).not.toMatch(/>D</);
+  });
+
+  it('a very long column (Yukon): cards that show too little get no index instead of half a number', async () => {
+    const spec = findGame('yukon')!.shelf.layout(undefined, 'portrait');
+    const col = (n: number) => ({ piles: { t0: Array.from({ length: n }, (_, i) => i), t1: [50, 51] }, faceUp: '1'.repeat(52) });
+    const long = miniBoard(spec, col(30), W, H);
+    expect(long.cards.filter((c) => c.bare)).toHaveLength(29); // all but the last of the column
+    expect(long.cards.every((c) => c.y + long.ch <= H + 0.01)).toBe(true);
+    const svg = miniBoardSvg(long, RANK_LABELS_DE);
+    expect(svg.match(/<rect class="mc"/g)).toHaveLength(32);
+    expect(svg.match(/<text /g)).toHaveLength(3);
+    // an ordinary column keeps every index
+    expect(miniBoard(spec, col(11), W, H).cards.some((c) => c.bare)).toBe(false);
   });
 
   it('missing piles in a save are treated as empty', () => {

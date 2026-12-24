@@ -10,7 +10,8 @@
  *    face-down steps, then their face-up steps, down to a minimum face-up overlap that
  *    keeps the corner index readable: max(minUpStep · ch, rank cap height + indexPad px)
  *    (design.md §2). The preferred face-up step is never smaller than that minimum.
- * 3. Only if even the minimum overlap does not fit are the cards shrunk.
+ * 3. Only if even the minimum overlap does not fit are the cards shrunk (freely, or in the few
+ *    steps of `LayoutSpec.fill.sizes`).
  */
 
 import type { CardId } from '../engine/card';
@@ -47,6 +48,8 @@ export interface LayoutTuning {
   indexPad: number;
   /** `indexCap` of the big index (LayoutSpec.bigIndex, CSS `.board.bigix`), in card widths. */
   bigIndexCap: number;
+  /** The width the cards have on the screen now (LayoutSpec.fill.sizes: they grow only with room to spare). */
+  keepCw?: number;
 }
 
 export const DEFAULT_TUNING: LayoutTuning = {
@@ -194,6 +197,23 @@ function fanSteps(s: GameState, p: PileSpec, cards: CardId[], unit: number, avai
   return steps;
 }
 
+/** `fill.sizes`: the cards grow to a larger size once the columns would allow cards this many times as wide. */
+export const GROW_ROOM = 1.15;
+
+/**
+ * The largest of `sizes` (descending, the last one always goes) that fits columns which would allow
+ * cards `fit` px wide. Cards `keep` px wide now stay that size until the next one fits with
+ * GROW_ROOM to spare: a column that comes and goes must not zoom the board back and forth.
+ */
+function stepWidth(sizes: readonly number[], fit: number, keep: number | undefined): number {
+  const last = sizes[sizes.length - 1] as number;
+  const size = sizes.find((x) => x <= fit + 0.01) ?? last;
+  // (another size: the board was turned or resized)
+  const now = keep === undefined ? undefined : sizes.find((x) => Math.abs(x - keep) < 0.5);
+  if (now === undefined || size <= now) return size;
+  return Math.max(now, sizes.find((x) => x * GROW_ROOM <= fit) ?? last);
+}
+
 export function computeLayout(specIn: LayoutSpec, s: GameState, vp: Viewport, tuning: Partial<LayoutTuning> = {}): BoardLayout {
   const t: LayoutTuning = { ...DEFAULT_TUNING, ...tuning };
   const spec = effectiveSpec(specIn, t.leftHanded);
@@ -205,20 +225,24 @@ export function computeLayout(specIn: LayoutSpec, s: GameState, vp: Viewport, tu
   const H = Math.max(1, vp.height - vp.padTop - vp.padBottom);
 
   // 1. fit the design grid
-  let cw = Math.min(W / spec.cols, H / (spec.rows * aspect), t.maxCardWidth);
-  const gridCw = cw;
+  const gridCw = Math.min(W / spec.cols, H / (spec.rows * aspect), t.maxCardWidth);
   // big index: decided from the grid width (before fill shrinking), so it does not flicker
   const bigIndex = !!spec.bigIndex && gridCw < spec.bigIndex.below;
   if (bigIndex) t.indexCap = t.bigIndexCap;
   // 2./3. fill piles must fit with their minimum overlap, else shrink the cards
+  let fit = Infinity;
   for (const p of spec.piles) {
     if (p.extent !== 'fill' || p.fan === 'none') continue;
     const cards = s.piles[p.id] ?? [];
-    cw = Math.min(cw, maxWidthForFill(s, p, cards, p.fan === 'right' ? W : H, aspect, t));
+    fit = Math.min(fit, maxWidthForFill(s, p, cards, p.fan === 'right' ? W : H, aspect, t));
   }
+  let cw = Math.min(gridCw, fit);
   // the layout's shrink floor: long columns pack tighter instead of zooming the whole board out
-  const packTight = f?.minScale !== undefined && cw < gridCw * f.minScale;
-  if (packTight) cw = gridCw * (f?.minScale ?? 1);
+  // (the larger of `minScale`, relative, and `minPx`; never above the grid width)
+  const floor = Math.min(gridCw, Math.max(gridCw * (f?.minScale ?? 0), f?.minPx ?? 0));
+  const packTight = cw < floor;
+  if (packTight) cw = floor;
+  else if (f?.sizes) cw = stepWidth([...f.sizes.map((x) => x * gridCw).filter((x) => x > floor), floor], fit, t.keepCw);
   cw = Math.max(t.minCardWidth, cw);
   const ch = cw * aspect;
   const minUpV = minFaceUpStep(cw, aspect, t);

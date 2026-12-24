@@ -155,7 +155,7 @@ areas and crisp ink outlines, as `<symbol>`s generated from `app/design/courts/`
   - Haptic `8ms`.
 - Move: batch with `requestAnimationFrame` and follow the finger 1:1, keeping the grab offset.
 - Tilt `rotate = clamp(vx·0.02, −5°, 5°)`. It springs back to 0 over 160 ms when the finger stops. This is the "physical" signature of the app.
-- A stack drag moves as one unit. Child cards lag by 1 frame per index (`lerp 0.6`) for a subtle "string of cards" feel.
+- A stack drag moves as one unit. Child cards lag by 1 frame per index (`lerp 0.6`) for a subtle "string of cards" feel; from the fifth card on they all lag alike, so a Yukon group of 20 stays together.
 - **Target preview:** each frame, compute the best valid target (the existing `drop()` overlap logic). Show `outline: 2px solid var(--accent)` plus a 30 % accent glow on the target slot or top card.
 - **Magnet:** if the card centre is within `0.45·cw` of a valid target, the preview locks to it, and releasing snaps there even with small overlap. This is far more forgiving than overlap alone on 48 px cards.
 - **Drop valid:** travel to the target in `--t-m` with `--ease-out`, and the scale returns to 1. Haptic `12ms`. Sound "place".
@@ -293,7 +293,9 @@ Game → Gewonnen sheet / "Keine Züge mehr" sheet
     then "Schließen" and "Spielen" / "Weiterspielen" (yellow) or "Nochmal spielen" (plain: a solved day is offered, not asked
     for). With large text the two buttons stay in view at the bottom and the month scrolls behind them. Held sideways the
     month is on the left, the rest beside it.
-- **Spiele grid:** 2 columns on phones. Each tile has a mini SVG table, the name, 1–3 difficulty dots, and "Gewonnen 42 %".
+- **Spiele grid:** two sections, "Klassiker" (Klondike, FreeCell, Spider, Yukon) and "Schnelle Spiele" (TriPeaks, Golf,
+  Pyramide), always with the same columns, so every tile is equally wide: 2 on phones, 4 where there is room for them
+  (tablet upright, wider phones held sideways), never 3 (one of four would stand alone). Each tile has a mini SVG table, the name, 1–3 difficulty dots, and "Gewonnen 42 %".
 - Unfinished games are not shown as "coming soon".
 - **Footer row:** Statistik · Anleitung · "Offline · Keine Werbung · Kein Konto".
 
@@ -333,7 +335,7 @@ Game → Gewonnen sheet / "Keine Züge mehr" sheet
 7. **Über:** version (from `sw.js` VERSION), "Läuft offline", licences (fonts).
 
 **Statistik**
-- Tabs per game and variant.
+- Tabs per game and variant. The seven games stand in two calm rows, grouped like the start page.
 - Tiles: Gespielt, Gewonnen, Quote, Bestzeit, Wenigste Züge, Ø Zeit, Serie, Beste Serie.
 - A sparkline of the last 30 results.
 - The month calendar of the Tagesaufgabe is its own sheet (start page, win sheet), not part of the statistics.
@@ -356,8 +358,9 @@ Game → Gewonnen sheet / "Keine Züge mehr" sheet
 
 **Stuck sheet**
 - Shown when no move helps any more (`isStuck`): "Keine sinnvollen Züge mehr".
-- Klondike: "Zurück, bis es weitergeht" (primary) · "Zug zurücknehmen" and "Weiter ansehen" · "Partie neu starten" and
-  "Neues Spiel". Three rows, so it fits a phone held sideways; what loses the progress comes last.
+- Klondike and Yukon: "Zurück, bis es weitergeht" (primary) · "Zug zurücknehmen" and "Weiter ansehen" · "Partie neu starten" and
+  "Neues Spiel". Three rows, so it fits a phone held sideways; what loses the progress comes last. Yukon looks for the way
+  before the sheet opens (at most 150 ms) and leaves the first button out when there is none.
 - After that search found nothing: "Zug zurücknehmen" (primary) · "Weiter ansehen" · "Partie neu starten" and "Neues
   Spiel". Taps rest for the first 400 ms (architektur.md §3.1).
 - Other games: "Zug zurücknehmen" (primary) · "Partie neu starten" and "Neues Spiel" · "Weiter ansehen".

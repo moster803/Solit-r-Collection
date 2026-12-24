@@ -1,9 +1,57 @@
 # Yukon, Erfolge and Kurze Einführung: specification and build plan (Phase 7)
 
-Status (Phase 7 as shipped): **Erfolge and Kurze Einführung shipped for the six existing games; Yukon is postponed.**
-The interrupted Yukon draft (engine, tests) is kept on branch `claude/phase7-yukon` and is not part of the app: no
-registry entry, no tile, no achievements, no intro text. Sections §2–§12, §18.1 and the Yukon parts of §13, §16 and
-§19 describe that postponed work; the rest is what shipped, with these deviations:
+Status: **Erfolge and Kurze Einführung shipped first, for six games; Yukon followed as the seventh game** (rebuilt on
+today's main from the draft on branch `claude/phase7-yukon`, which is history). Where the text below differs from this
+section, this section is right.
+
+**Yukon as built:**
+
+- Search (§9; `search.ts`, `analysis.ts`). Before the breadth-first `lookahead` (at most 1 500 states) `cheapest` asks what
+  is reachable if nothing gets in the way, which proves most dead ends at once; after it `guided` goes best-first by that
+  measure for longer ways. `solve`: 6 000 states with face-down cards, 60 000 on an open board (`openWin`: `openSolve`
+  without take-backs, then `guided` with them). `hintPlan`: 2 000 / 3 000 states.
+- `isStuck` is a **proof** on what the player sees, cards taken back from the foundations included: 400 states / 5 ms after a
+  move, 6 000 / 150 ms when a hint found nothing.
+- Autoplay "Immer" sends up only safe cards while a card taken back from a foundation is still held (otherwise a way on that
+  needs several of them would go round in circles). "Automatisch ablegen" (§8) is offered only when the plan to the win has
+  at most `AUTO_COLUMN_MOVES` = 3 moves between columns left (take-backs count), not on every open board that can be won:
+  otherwise the button came after a median of 35 moves and played 12 moves between columns by itself. Now, hint follower,
+  deals 1–300: after 50 moves, 5 before the player would be done, in 174 of 183 won games.
+- **Way back** (newer than this spec): "Zurück, bis es weitergeht" as in Klondike; the event is a face-down card turned over.
+  The next hints lead to the other way (`GameSession.goalHint`). No hint and no proof (33 of 1 000 classic deals played by the
+  hints, none in Russisch) → "Kein Tipp gefunden – probier es selbst weiter." with the button "Zug zurücknehmen".
+  The sheet only offers the way back when there is one (`WayBackRules.quick`): the search runs before it opens, for at most
+  150 ms (`GameScreen.backLookMs`). Dead ends without one (deals 1–400: Russisch 328 of 385, classic 38 of 143) say at once
+  "Es gibt keinen Zug mehr, der dich weiterbringt. Auch in den früheren Stellungen war kein anderer Weg zu finden."; when
+  the time ran out the sheet says "Vielleicht war in einer früheren Stellung noch ein anderer Weg offen. …" with the button.
+- A card that would go to its foundation but has others on it is refused with `notFree`, before `kingOnly` and `sameSuit`:
+  "Auf die Ablage geht nur die unterste Karte einer Spalte." (drop on a foundation, or tap).
+- A tap one card beside the hinted one, on a card with no move of its own, plays the hint (a card shows only about 3 mm).
+- Hints are outlines (`hint-frames.ts`), not ghost cards.
+- Hint follower, deals 1–1000, safe autoplay: classic 594 won, Russisch 40; taking the way back at every dead end 756 / 50.
+  Time per hint, median / p95 / max: classic 0.04 / 0.71 / 533 ms (22 of 19 104 above 300 ms), Russisch 0.03 / 0.21 / 7.4 ms.
+- Layout as in §10 (`minPx` 34), sideways with a few card sizes only: 1, 0.72, 0.5 and 0.4 of the full width, not below 34 px
+  (`fill.sizes`); smaller at once, larger again only with 15 % to spare. With a free size the board changed its size
+  on 29–34 % of the moves; now on 11.4 % (740 × 360), 13.9 % (915 × 412) and 13.6 % (tablet sideways) (hint follower, classic,
+  deals 1–200, 8 156 moves), and the cards glide to the new size. §10's landscape table is the one in
+  `tests/unit/yukon-layout.test.ts`. Longest column on the boards of the hint follower (deals 1–500, classic, 19 979 positions):
+  more than 25 cards in 6.8 %, more than 30 in 1.9 %, more than 35 in 0.4 %, at most 44. Open cards in one column whose
+  indices are all whole (`computeLayout`; normal / Großdruck): phone upright 42 / 37 (320 px), 44 / 39 (360 px), sideways
+  29 / 26, tablet 800 × 1280 upright 35 / 31. Beyond that the lower edge of the indices is covered, the rest stays visible.
+- Launcher (§12): fourth Klassiker, "Wie Klondike ohne Stapel: Jede offene Karte nimmt mit, was auf ihr liegt." The variant
+  `classic` is called "Klassisch" (not "Yukon", which stood twice in the Statistik); the key is unchanged. Both sections have the same columns, 1, 2 or 4, never 3. The art is as sketched, with one
+  back and the lifted group on one tilted line. The preview leaves out indices that would be cut.
+- Catalogue: the three Yukon achievements of §13, so **25** in all. `CATALOGUE_VERSION` stays 1. "Rundreise" stays with
+  everyone who has it; for the others Yukon is a seventh game to win.
+- Intro (§16.1): the second bullet and the Russisch note are reworded, because "die andere Farbe" also means the suit and
+  contradicted the note: "Sie passt auf die nächsthöhere Karte, abwechselnd rot und schwarz, etwa eine rote 9 auf eine
+  schwarze 10." and "Spielart Russisch: Hier passt statt rot auf schwarz nur dieselbe Farbe, zum Beispiel Herz 9 auf Herz
+  10." The classic game has a note too: "Schwerer ist die Spielart Russisch: im Menü unter „Einstellungen“." Existing players
+  see the sheet once as well. The note under the setting "Spielart" (§4) names the same example (Herz 9 auf Herz 10). "Los geht’s" stays in view on every screen, a longer text scrolls under it.
+- Storage is additive (`game/yukon`, `stats.games.yukon`, `settings.games.yukon`, `yukon-*` ids, `intro.seen`): the build
+  before Yukon leaves all of it alone, and the game goes on once the new one is back (checked with a script on both builds).
+
+**Erfolge and Kurze Einführung as shipped**, with these deviations (the counts are those of the six games):
 
 - Catalogue: **22** achievements (6 general, 3 each for Klondike, FreeCell, Spider and Golf, 2 each for TriPeaks and
   Pyramide). Dropped besides the three Yukon ones: `days-3` "Dranbleiben" and `days-7` "Eine ganze Woche" — runs of
@@ -24,10 +72,9 @@ registry entry, no tile, no achievements, no intro text. Sections §2–§12, §
 - Boot: `startAchievements(kv, stats, games)` (`src/achievements/boot.ts`) runs after the migrations, so the migrated
   legacy Klondike bucket (001) and the beta import (002) count for the retroactive grant (unit test on the captured
   legacy saves: `tests/unit/achievements-retro.test.ts`; the upgrade E2E checks it on the real legacy → new app path).
-- Not shipped because only Yukon needed them: the `kingOnly` / `sameSuit` refusal codes (A5), `fill.minPx` (A2), the
-  capped drag trail `MOTION.stackTrailCap` (A1) and the two-row 7-game Statistik switch (A10). The six games behave
-  exactly as before apart from the new features.
-- Intro: no variant notes (only Yukon had one). Settings toggle as specified (§16.3).
+- Came with Yukon: the `kingOnly` / `sameSuit` / `notFree` refusal codes (A5), `fill.minPx` (A2) and `fill.sizes`, the capped drag trail
+  `MOTION.stackTrailCap` (A1), the two-row Statistik switch (A10) and the intro's variant note.
+- Settings toggle as specified (§16.3).
 
 Original status: spec for the build. English like the other files in `docs/analyse/`. Every German
 UI string is quoted verbatim. Shared strings go into `app/src/app/i18n/de.ts`. Game meta, option and pile labels stay

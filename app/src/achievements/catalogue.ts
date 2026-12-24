@@ -9,7 +9,9 @@
  * A def with `game` is hidden (and not counted) while that game is not registered. Titles and
  * descriptions live in de.ts (`t.achievements.items[id]`). Order = display order. Never reuse or
  * rename an id (stored in `AchievementStore.unlocked`); a new or changed rule that should be
- * granted from old stats raises CATALOGUE_VERSION.
+ * granted from old stats raises CATALOGUE_VERSION. A new GAME does not: nobody can have played it
+ * before, and an unlock is never taken back ("Rundreise" stays with everyone who had won every
+ * game there was; for the others the new game is one more to win).
  */
 
 import { LEGACY_VARIANT, totals, type StatsData } from '../stats/stats';
@@ -149,6 +151,10 @@ export const ACHIEVEMENTS = [
   { id: 'spider-win', game: 'spider', glyph: 'game', stats: winsAtLeast('spider', 1) },
   { id: 'spider-2', game: 'spider', glyph: 'game', mark: '2', stats: (x) => bucketWon(x, 'spider', (v) => v === 'suits2') >= 1 },
   { id: 'spider-4', game: 'spider', glyph: 'game', mark: '4', stats: (x) => bucketWon(x, 'spider', (v) => v === 'suits4') >= 1 },
+  /* ---------------- Yukon */
+  { id: 'yukon-win', game: 'yukon', glyph: 'game', stats: winsAtLeast('yukon', 1) },
+  { id: 'yukon-10', game: 'yukon', glyph: 'game', mark: '10', stats: winsAtLeast('yukon', 10), progress: (x) => count(won(x, 'yukon'), 10) },
+  { id: 'yukon-russian', game: 'yukon', glyph: 'game', mark: 'R', stats: (x) => bucketWon(x, 'yukon', (v) => v === 'russian') >= 1 },
   /* ---------------- TriPeaks */
   { id: 'tripeaks-win', game: 'tripeaks', glyph: 'game', stats: winsAtLeast('tripeaks', 1) },
   {

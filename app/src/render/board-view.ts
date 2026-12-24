@@ -25,7 +25,7 @@ import type { GameState, PileId } from '../engine/state';
 import { faceMarkup } from './card-art';
 import { afterHint, hintFrames, type HintFrames, type HintView } from './hint-frames';
 import { buriedCards, chooseOrientation, coveredCards, computeLayout, spentCards, type BoardLayout, type CardPos, type LayoutTuning, type Rect, type Viewport } from './layout-engine';
-import { EASE, MOTION, approach, liftScaleAt, tiltDecay, tiltFor, type MotionLevel } from './motion';
+import { EASE, MOTION, approach, liftScaleAt, stackTrailK, tiltDecay, tiltFor, type MotionLevel } from './motion';
 
 export type FxEvent = 'pick' | 'place' | 'nope' | 'flip' | 'draw' | 'recycle' | 'foundation' | 'suitComplete' | 'chain';
 /**
@@ -113,6 +113,8 @@ interface Flight {
   anim: Animation;
   from: Vis;
   to: Vis;
+  /** Above the resting cards (a card that only changes its size stays where it lies). */
+  lifted: boolean;
   /** Sound/haptics event due when this card lands (carried over when a new render retargets it). */
   fx?: LandFx;
   ctx?: FxContext;
@@ -215,6 +217,9 @@ export function landFx(fromKind: string | undefined, toKind: string | undefined,
 const r2 = (n: number): number => Math.round(n * 100) / 100;
 const restTransform = (x: number, y: number): string => `translate3d(${r2(x)}px,${r2(y)}px,0)`;
 const fullTransform = (v: Vis): string => `translate3d(${r2(v.x)}px,${r2(v.y)}px,0) rotate(${r2(v.rot)}deg) scale(${r2(v.sc)})`;
+
+/** Strength of the lifted shadow (CSS `--lift`) of each card in a group of `n`: overlapping ones add up, so big groups get less each. */
+const groupShadow = (n: number): string => (n <= 5 ? '1' : Math.max(0.3, 5 / n).toFixed(2));
 
 export class BoardView {
   readonly el: HTMLElement;
@@ -343,10 +348,12 @@ export class BoardView {
     return { width, height, padX, padTop: landscape ? 8 : 6, padBottom: 6 };
   }
 
-  computeLayout(state: GameState): BoardLayout {
+  /** Where every card goes for `state`; `fresh`: as if nothing were on the screen yet (a deal). */
+  computeLayout(state: GameState, fresh = false): BoardLayout {
     const vp = this.viewport();
     const spec = this.specFor(chooseOrientation(vp.width, vp.height));
-    return computeLayout(spec, state, vp, this.tuning);
+    const keep = fresh ? undefined : this.layout?.cw;
+    return computeLayout(spec, state, vp, keep === undefined ? this.tuning : { ...this.tuning, keepCw: keep });
   }
 
   cardElement(c: CardId): HTMLElement | undefined {
@@ -500,6 +507,13 @@ export class BoardView {
     return this.vis[c] as Vis;
   }
 
+  /** `v` for cards that are `k` times smaller than when it was drawn: the same place and size on the screen. */
+  private zoomed(v: Vis, k: number, L: BoardLayout): Vis {
+    if (k === 1) return v;
+    // (cards scale around their centre)
+    return { x: v.x + (L.cw * (k - 1)) / 2, y: v.y + (L.ch * (k - 1)) / 2, rot: v.rot, sc: v.sc * k };
+  }
+
   private stopCard(c: CardId): void {
     const f = this.flights[c];
     if (f) {
@@ -518,7 +532,8 @@ export class BoardView {
    * by this call have ended or were cancelled (immediately without animation).
    */
   render(state: GameState, o: RenderOptions = {}): Promise<void> {
-    const L = this.computeLayout(state);
+    const before = this.layout;
+    const L = this.computeLayout(state, !!(o.dealFrom || o.dealOrigin));
     this.layout = L;
     const st = this.el.style;
     st.setProperty('--cw', `${L.cw}px`);
@@ -559,6 +574,9 @@ export class BoardView {
     const collect = o.collect?.length ? new Set<PileId>(o.collect) : null;
     /** Top card of a collect pile (the only one with landing effects). */
     const collectTop = (p: CardPos): boolean => !!collect?.has(p.pile) && p.index === (state.piles[p.pile]?.length ?? 0) - 1;
+    // The cards change their size (long columns, `--cw`): each one glides from its old size as well. Cards
+    // that stay in their pile do so where they lie; only the ones that change piles are lifted over them.
+    const zoom = travel && !dealSlot && before && Math.abs(before.cw - L.cw) > 0.5 ? before.cw / L.cw : 1;
     const durOf = (dist: number): number => (typeof o.duration === 'function' ? o.duration(dist) : (o.duration ?? MOTION.dropMs));
     const easing = o.easing ?? EASE.out;
     const waits: Promise<unknown>[] = [];
@@ -570,6 +588,8 @@ export class BoardView {
       from: Vis;
       wasUp: boolean;
       moved: boolean;
+      /** Moves above the resting cards, with the lifted shadow. */
+      lifted: boolean;
       delay: number;
       dur: number;
       ev: LandFx | undefined;
@@ -593,12 +613,12 @@ export class BoardView {
       }
       if (o.keepHeld && this.held.has(c)) continue;
       const prev = this.tgt[c];
-      const same = !this.dirty[c] && !dealSlot && !!prev && Math.abs(prev.x - p.x) < 0.5 && Math.abs(prev.y - p.y) < 0.5 && prev.z === p.z && prev.up === p.faceUp;
+      const same = zoom === 1 && !this.dirty[c] && !dealSlot && !!prev && Math.abs(prev.x - p.x) < 0.5 && Math.abs(prev.y - p.y) < 0.5 && prev.z === p.z && prev.up === p.faceUp;
       if (same) continue;
       if (el.style.display === 'none') el.style.display = '';
       const from: Vis = dealSlot
         ? { x: dealSlot.x, y: dealSlot.y, rot: p.pile === o.dealFrom ? 0 : (Math.random() * 2 - 1) * MOTION.dealTilt, sc: 1 }
-        : this.visualOf(c);
+        : this.zoomed(this.visualOf(c), zoom, L);
       const wasUp = dealSlot ? false : (this.shownUp[c] as boolean);
       const dist = Math.hypot(from.x - p.x, from.y - p.y);
       const moved = travel && (dist > 0.5 || Math.abs(from.rot) > 0.05 || Math.abs(from.sc - 1) > 0.002);
@@ -617,13 +637,16 @@ export class BoardView {
           ? landFx(this.kindOf(L, prev.pile), this.kindOf(L, p.pile), L.piles.get(p.pile)?.spec.land)
           : this.flights[c]?.fx;
       const chainN = ev !== 'chain' ? undefined : changedPile ? (o.chain ?? 1) : this.flights[c]?.chain;
-      changes.push({ c, p, from, wasUp, moved, delay, dur, ev, chainN, waitZ: collecting && prev ? prev.z : null });
+      const lifted = zoom === 1 || !prev || prev.pile !== p.pile || !!this.flights[c]?.lifted;
+      changes.push({ c, p, from, wasUp, moved, lifted, delay, dur, ev, chainN, waitZ: collecting && prev ? prev.z : null });
     }
 
     // pass 2: commit final places, start flights and flips
+    const group = new Map<PileId, number>();
+    for (const ch of changes) if (ch.moved && ch.lifted) group.set(ch.p.pile, (group.get(ch.p.pile) ?? 0) + 1);
     const flipStill = o.flipAt ?? (landAt > 0 ? landAt + MOTION.flipAfterLanding : 0);
     for (const ch of changes) {
-      const { c, p, from, wasUp, moved, delay, dur, ev, chainN, waitZ } = ch;
+      const { c, p, from, wasUp, moved, lifted, delay, dur, ev, chainN, waitZ } = ch;
       const el = this.cards[c] as HTMLElement;
       this.stopCard(c);
       this.held.delete(c);
@@ -642,12 +665,13 @@ export class BoardView {
         // and only takes its foundation order when it leaves, above everything still waiting
         // (the King, leaving last, lands on top).
         const collectZ = waitZ !== null && delay > 0;
-        el.style.zIndex = String(collectZ ? FLY_Z + waitZ : waitZ !== null ? FLY_Z + COLLECT_Z + p.index : FLY_Z + p.z);
-        el.classList.add('flying');
+        el.style.zIndex = String(collectZ ? FLY_Z + waitZ : waitZ !== null ? FLY_Z + COLLECT_Z + p.index : lifted ? FLY_Z + p.z : p.z);
+        el.classList.toggle('flying', lifted);
+        if (lifted) el.style.setProperty('--lift', groupShadow(group.get(p.pile) ?? 1));
         // dealt cards wait stacked on the stock: 28 lifted shadows there would add up
         el.classList.toggle('dealt', !!dealSlot);
         const anim = el.animate([{ transform: fullTransform(from) }, { transform: fullTransform(to) }], { duration: dur, delay, easing, fill: 'backwards' });
-        const rec: Flight = { anim, from, to, ...(ev && !quiet ? { fx: ev, ctx } : {}), ...(chainN !== undefined ? { chain: chainN } : {}) };
+        const rec: Flight = { anim, from, to, lifted, ...(ev && !quiet ? { fx: ev, ctx } : {}), ...(chainN !== undefined ? { chain: chainN } : {}) };
         this.flights[c] = rec;
         if (collectZ)
           this.later(delay, () => {
@@ -662,7 +686,8 @@ export class BoardView {
             this.flights[c] = null;
             el.style.zIndex = String(p.z);
             el.classList.remove('flying', 'dealt');
-            if (pulse && o.land !== false && (!collect?.has(p.pile) || collectTop(p))) this.landed(c, p.pile);
+            // (a card that only took its new size has not landed)
+            if (pulse && lifted && o.land !== false && (!collect?.has(p.pile) || collectTop(p))) this.landed(c, p.pile);
             if (ev) arrive(c, ev, ctx, chainN);
           }),
         );
@@ -900,6 +925,7 @@ export class BoardView {
       if (!el || !t) return;
       this.stopCard(c);
       el.classList.add('dragging');
+      el.style.setProperty('--lift', groupShadow(cards.length));
       el.classList.remove('flying', 'dealt');
       el.style.zIndex = String(DRAG_Z + j);
       base.push({ x: t.x, y: t.y });
@@ -1038,8 +1064,8 @@ export class BoardView {
         q.x = tx;
         q.y = ty;
       } else {
-        // child cards trail by about a frame per index ("string of cards")
-        const kj = Math.pow(k, 1 + (j - 1) * 0.35);
+        // child cards trail by about a frame per index ("string of cards"), the 5th and later ones alike
+        const kj = stackTrailK(k, j);
         q.x += (tx - q.x) * kj;
         q.y += (ty - q.y) * kj;
         if (Math.abs(tx - q.x) > 0.2 || Math.abs(ty - q.y) > 0.2) unsettled = true;

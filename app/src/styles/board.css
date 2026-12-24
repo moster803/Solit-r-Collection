@@ -146,11 +146,12 @@
   opacity: 0;
   transition: opacity 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+/* --lift: less for each card of a big group (BoardView), or twenty shadows add up to a dark halo */
 .card.dragging::after {
-  opacity: 1;
+  opacity: var(--lift, 1);
 }
 .card.flying::after {
-  opacity: 0.55;
+  opacity: calc(0.55 * var(--lift, 1));
 }
 .card.flying.dealt::after {
   opacity: 0;

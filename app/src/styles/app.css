@@ -935,9 +935,25 @@ body:has(.board .auto:not([hidden])) .toasts {
 .seg[data-setting='stats-game'] {
   margin-bottom: 0.7rem;
 }
-/* three games per row (Klassiker over Schnelle Spiele); a label that does not fit still wraps */
+/* Klassiker over Schnelle Spiele: a break ends the first group's row, so up to four games share a
+   row; a label that does not fit still wraps */
 .panel .seg[data-setting='stats-game'] button {
-  flex-basis: 30%;
+  flex-basis: 22%;
+}
+.panel .seg .seg-break {
+  flex-basis: 100%;
+  height: 0;
+  /* no second row gap */
+  margin-top: -0.3rem;
+}
+/* 320 px or large text: four do not fit, so two and two instead of three and a lone wide one */
+@media (max-width: 21.4em) {
+  .panel .seg[data-setting='stats-game'] button {
+    flex-basis: 40%;
+  }
+  .panel .seg[data-setting='stats-game'] .seg-break ~ button {
+    flex-basis: 22%;
+  }
 }
 
 /* ---------------------------------------------------------------- over sheet, scorecard (quick games) */
@@ -1257,14 +1273,13 @@ body:has(.board .auto:not([hidden])) .toasts {
 .intro-panel .note {
   margin: 0 0 1rem;
 }
-/* a low screen (landscape phone, large text): "Los geht’s" stays in view while the text scrolls */
-@media (max-height: 540px) {
-  .intro-panel > .row:last-child {
-    position: sticky;
-    bottom: 0;
-    margin: 0 -1.25rem;
-    padding: 0.6rem 1.25rem 0.5rem;
-    background: var(--surface);
-    box-shadow: 0 -1px 0 var(--surface-line);
-  }
+/* "Los geht’s" stays in view while a text longer than the screen scrolls under it (small phone,
+   landscape, large text). The fade is what tells that there is more; it lies in the gap above the
+   button, so nothing shows of it where everything fits. */
+.intro-panel > .row:last-child {
+  position: sticky;
+  bottom: 0;
+  margin: -0.6rem -1.25rem calc(-1 * env(safe-area-inset-bottom));
+  padding: 0.6rem 1.25rem calc(0.6rem + env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, var(--surface) 0.6rem);
 }

@@ -80,7 +80,10 @@ export type SolveResult =
  * - `covered`: the card is still covered by other cards (Pyramide, Golf);
  * - `kingStop`: nothing goes on a King on the waste (classic Golf);
  * - `noPair`: no free card makes 13 with this one (Pyramide);
- * - `stockEmpty`: a stock tap with an empty stock and no recycle (TriPeaks, Golf).
+ * - `stockEmpty`: a stock tap with an empty stock and no recycle (TriPeaks, Golf);
+ * - `kingOnly`: only a King (with what lies on it) goes to an empty column (Yukon);
+ * - `sameSuit`: the value fits but the suit does not (Yukon "Russisch": build down in suit);
+ * - `notFree`: the card is the next one for a foundation, but others lie on it (Yukon).
  */
 export type MoveRefusal =
   | { code: 'capacity'; max: number; toEmpty: boolean }
@@ -90,7 +93,10 @@ export type MoveRefusal =
   | { code: 'covered' }
   | { code: 'kingStop' }
   | { code: 'noPair' }
-  | { code: 'stockEmpty' };
+  | { code: 'stockEmpty' }
+  | { code: 'kingOnly' }
+  | { code: 'sameSuit' }
+  | { code: 'notFree' };
 
 /**
  * What a tap does (`GameModule.tapAction`): a move, `null` = refuse (shake + `whyNot` toast), or
@@ -116,6 +122,11 @@ export interface WayOn {
  * dead end leads back to an earlier board with another way on. Both functions are pure.
  */
 export interface WayBackRules<O extends object> {
+  /**
+   * The walk is so short that the "stuck" sheet can wait for it (GameScreen.backLookMs): it only
+   * offers the way back when there is one. Without it the player finds out by asking.
+   */
+  quick?: true;
   /**
    * What happened between two boards as event keys, e.g. a face-down card turned over (named by its
    * place, not by the card) or a stock card played. Never undone by a later move.

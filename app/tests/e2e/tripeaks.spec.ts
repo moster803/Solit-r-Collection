@@ -20,11 +20,11 @@ test.describe('TriPeaks', () => {
 
   test('launcher: two sections, TriPeaks tile → play; deal Nr. 1: golden layout, no slots for the peaks, all cards on screen', async ({ page }) => {
     await page.goto('/?test=1#/');
-    await expect(page.locator('.tile')).toHaveCount(6);
+    await expect(page.locator('.tile')).toHaveCount(7);
     await expect(page.locator('section[data-group=classic] h2')).toHaveText('Klassiker');
     await expect(page.locator('section[data-group=quick] h2')).toHaveText('Schnelle Spiele');
     await expect(page.locator('section[data-group=quick] .group-note')).toHaveText('Kurze Runden für zwischendurch.');
-    expect(await page.locator('section[data-group=classic] .tile').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.game))).toEqual(['klondike', 'freecell', 'spider']);
+    expect(await page.locator('section[data-group=classic] .tile').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.game))).toEqual(['klondike', 'freecell', 'spider', 'yukon']);
     expect(await page.locator('section[data-group=quick] .tile').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.game))).toEqual(['tripeaks', 'golf', 'pyramid']);
     const tile = page.locator('.tile[data-game=tripeaks]');
     await expect(tile.locator('h3')).toHaveText('TriPeaks');

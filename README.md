@@ -1,7 +1,7 @@
 # Solitär Kollektion
 
-Kartenspiele fürs Handy – ohne Werbung, ohne Konto, ohne Internetzwang. Sechs Spiele: Klondike, FreeCell, Spider,
-TriPeaks, Golf und Pyramide. Einmal geöffnet, läuft alles offline; als App installierbar.
+Kartenspiele fürs Handy – ohne Werbung, ohne Konto, ohne Internetzwang. Sieben Spiele: Klondike, FreeCell, Spider,
+Yukon, TriPeaks, Golf und Pyramide. Einmal geöffnet, läuft alles offline; als App installierbar.
 
 Adresse: <https://moster803.github.io/solit-r-collection/>
 

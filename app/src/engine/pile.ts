@@ -111,10 +111,14 @@ export interface LayoutSpec {
   /**
    * Optional tighter compression for 'fill' piles before the cards shrink (render/layout-engine):
    * `minUpStep` / `indexPad` lower the minimum face-up step (only ever lower, never raise),
-   * `minScale` keeps the cards at least this fraction of the grid width; a column that still
-   * does not fit then packs its face-up steps tighter (FreeCell landscape, long columns).
+   * `minScale` keeps the cards at least this fraction of the grid width, `minPx` at least this
+   * many px wide (never above the grid width; the larger floor wins); a column that still does
+   * not fit then packs its face-up steps tighter (FreeCell landscape, long Yukon columns).
+   * `sizes`: between the grid width and that floor the cards take only these widths (fractions of
+   * the grid width, largest first), and grow again only with room to spare (`LayoutTuning.keepCw`),
+   * so the board does not change its size with every other move (Yukon landscape).
    */
-  fill?: { minUpStep?: number; indexPad?: number; minScale?: number };
+  fill?: { minUpStep?: number; indexPad?: number; minScale?: number; minPx?: number; sizes?: readonly number[] };
   /**
    * Piles whose reading order survives left-hand mirroring (e.g. FreeCell's fixed-suit
    * foundations stay ♠ ♥ ♣ ♦ from left to right): the group takes the mirrored places, in its

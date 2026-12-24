@@ -4,10 +4,12 @@
  * Statistik action.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { serializeState } from '../../src/engine/state';
 import { DEFAULT_OPTIONS as TRIPEAKS } from '../../src/games/tripeaks/options';
 import { pileIds as tripeaksPiles } from '../../src/games/tripeaks/rules';
 import { PREFIX, load, nearWon, presetSettings, settle } from './helpers';
 import { golden, overSheet, quickPos, tapAt } from './quick-helpers';
+import { fnd, yb } from '../unit/yukon-helpers';
 
 /** Stats of an existing player: 30 Klondike wins (20 from the old app), a FreeCell win with 2 cells (31 wins). */
 const OLD_STATS = {
@@ -84,8 +86,8 @@ test.describe('Erfolge', () => {
     // the launcher row is always there
     const row = page.locator('button.ach-row[data-action=achievements]');
     await expect(row).toBeVisible();
-    await expect(row.locator('.ach-row-count')).toHaveText(`${OLD_GRANTS} von 22`);
-    await expect(row).toHaveAttribute('aria-label', `Erfolge: ${OLD_GRANTS} von 22 erreicht`);
+    await expect(row.locator('.ach-row-count')).toHaveText(`${OLD_GRANTS} von 25`);
+    await expect(row).toHaveAttribute('aria-label', `Erfolge: ${OLD_GRANTS} von 25 erreicht`);
     const rowBox = await row.boundingBox();
     expect(rowBox?.height).toBeGreaterThanOrEqual(52);
 
@@ -93,12 +95,12 @@ test.describe('Erfolge', () => {
     const card = page.locator('[data-ask=achievements]');
     await expect(card).toBeVisible();
     await expect(card.locator('h2')).toHaveText('Neu: Erfolge');
-    await expect(card).toContainText(`Mit deinen bisherigen Spielen hast du schon ${OLD_GRANTS} von 22 Erfolgen erreicht.`);
+    await expect(card).toContainText(`Mit deinen bisherigen Spielen hast du schon ${OLD_GRANTS} von 25 Erfolgen erreicht.`);
     await card.locator('[data-action=achievements-show]').click();
     await expect(view(page)).toBeVisible();
     await expect(card).toHaveCount(0);
     await expect(view(page).locator('h2')).toHaveText('Erfolge');
-    await expect(view(page).locator('.ach-count')).toHaveText(`${OLD_GRANTS} von 22 erreicht`);
+    await expect(view(page).locator('.ach-count')).toHaveText(`${OLD_GRANTS} von 25 erreicht`);
     await expect(view(page).locator('[data-ach=first-win] .ach-status')).toHaveText('Aus früheren Spielen');
     await expect(view(page).locator('[data-ach=first-win]')).toHaveAttribute('aria-label', 'Erster Sieg. Aus früheren Spielen');
     await expect(view(page).locator('[data-ach=wins-100] .ach-status')).toHaveText('31 von 100');
@@ -109,10 +111,10 @@ test.describe('Erfolge', () => {
     await expect(view(page).locator('.ach-new')).toHaveCount(0);
     await expect(view(page).locator('[data-ach=klondike-fast] .ach-status')).toHaveText('Bestzeit bisher: 3:20');
     await expect(view(page).locator('[data-ach=no-help]')).toHaveAttribute('data-state', 'locked');
-    // sections: Allgemein, then the games in registry order (exactly the six games)
+    // sections: Allgemein, then the games in registry order (exactly the seven games)
     const secs = await view(page).locator('[data-ach-section]').evaluateAll((els) => els.map((e) => e.getAttribute('data-ach-section')));
-    expect(secs).toEqual(['general', 'klondike', 'freecell', 'spider', 'tripeaks', 'golf', 'pyramid']);
-    await expect(view(page).locator('[data-ach]')).toHaveCount(22);
+    expect(secs).toEqual(['general', 'klondike', 'freecell', 'spider', 'yukon', 'tripeaks', 'golf', 'pyramid']);
+    await expect(view(page).locator('[data-ach]')).toHaveCount(25);
     await expect(view(page)).toContainText('Erfolge sind nur für dich. Sie laufen nicht ab, du kannst sie in Ruhe sammeln.');
     await page.locator('#achievements-close').click();
     await expect(view(page)).toHaveCount(0);
@@ -121,6 +123,43 @@ test.describe('Erfolge', () => {
     await page.goto('about:blank');
     await boot(page, '/?test=1&ach=1#/');
     await expect(page.locator('[data-ask=achievements]')).toHaveCount(0);
+  });
+
+  test('the update that brings Yukon: "Rundreise" stays, no card, nothing unlocks by itself; the first Yukon win does', async ({ page }) => {
+    // an existing player of the build before: every one of the six games won, the card answered long ago
+    const one = { played: 2, won: 1 };
+    await presetStats(page, { v: 1, games: { ...OLD_STATS.games, spider: { suits1: one }, tripeaks: { wrap: one }, golf: { wrap: one }, pyramid: { p3: one } } });
+    const had = ['first-win', 'wins-25', 'all-games', 'klondike-win', 'freecell-win', 'freecell-2cells', 'spider-win', 'tripeaks-win', 'golf-win', 'pyramid-win'];
+    const at = new Date(2026, 11, 1, 12).getTime();
+    await page.addInitScript(
+      ([k, u]) => {
+        if (!localStorage.getItem(k as string)) localStorage.setItem(k as string, JSON.stringify({ v: 1, unlocked: u, days: { last: '2026-12-01', count: 3 }, bestChain: {}, retro: 1, pending: [], shown: 0 }));
+      },
+      [PREFIX + 'achievements', Object.fromEntries(had.map((id) => [id, at]))] as const,
+    );
+    await boot(page, '/?test=1&ach=1#/');
+    await expect(page.locator('[data-ask=achievements]')).toHaveCount(0);
+    await expect(page.locator('.ach-row-count')).toHaveText('10 von 25');
+    expect(Object.keys((await store(page)).unlocked).sort()).toEqual([...had].sort());
+    await page.locator('button.ach-row').click();
+    await expect(view(page).locator('[data-ach=all-games]')).toHaveAttribute('data-state', 'unlocked');
+    await expect(view(page).locator('[data-ach=all-games] .ach-status')).toHaveText('Erreicht am 1. Dezember 2026');
+    await expect(view(page).locator('[data-ach=yukon-win]')).toHaveAttribute('data-state', 'locked');
+    // the Yukon badge has its own glyph
+    const glyph = (id: string) => view(page).locator(`[data-ach=${id}] svg`).first().innerHTML();
+    expect(await glyph('yukon-win')).not.toBe(await glyph('tripeaks-win'));
+    await page.locator('#achievements-close').click();
+
+    // the first win: a Klassiker without "Zurück" or a hint
+    await boot(page, '/?test=1&ach=1#/play/yukon?deal=41');
+    await load(page, { ...serializeState(yb({ ...fnd({ s: 12, h: 12, d: 12, c: 12 }), t0: ['Ks'], t1: ['Kh'], t2: ['Kc'], t3: ['Kd'] })), started: true, moves: 88, timeMs: 240_000 });
+    await page.locator('[data-action=autocomplete]').click();
+    const win = page.locator('dialog[data-dialog=win]');
+    await expect(win).toBeVisible({ timeout: 10_000 });
+    await expect(win).toContainText('2 neue Erfolge');
+    const got = Object.keys((await store(page)).unlocked).filter((id) => !had.includes(id));
+    expect(got.sort()).toEqual(['no-help', 'yukon-win']);
+    expect((await store(page)).unlocked['all-games']).toBe(at);
   });
 
   test('"Schließen" on the card clears it too', async ({ page }) => {
@@ -132,7 +171,7 @@ test.describe('Erfolge', () => {
     expect((await store(page)).pending).toEqual([]);
     await page.reload();
     await settle(page);
-    await expect(page.locator('.ach-row-count')).toHaveText(`${OLD_GRANTS} von 22`);
+    await expect(page.locator('.ach-row-count')).toHaveText(`${OLD_GRANTS} von 25`);
     await expect(page.locator('[data-ask=achievements]')).toHaveCount(0);
   });
 
@@ -167,13 +206,13 @@ test.describe('Erfolge', () => {
     await page.goto('about:blank');
     await boot(page, '/?test=1&ach=1#/');
     await expect(page.locator('[data-ask=achievements]')).toHaveCount(0);
-    await expect(page.locator('.ach-row-count')).toHaveText(`${OLD_GRANTS} von 22`);
+    await expect(page.locator('.ach-row-count')).toHaveText(`${OLD_GRANTS} von 25`);
   });
 
   test('a brand-new player never gets the card', async ({ page }) => {
     await boot(page, '/?test=1&ach=1#/');
     await expect(page.locator('[data-ask=achievements]')).toHaveCount(0);
-    await expect(page.locator('.ach-row-count')).toHaveText('0 von 22');
+    await expect(page.locator('.ach-row-count')).toHaveText('0 von 25');
     expect((await store(page)).pending).toEqual([]);
   });
 
@@ -222,7 +261,7 @@ test.describe('Erfolge', () => {
     await expect(page.locator('dialog[data-dialog=win]')).toBeVisible();
     await page.locator('dialog[data-dialog=win] button', { hasText: 'Alle Spiele' }).click();
     await expect(page.locator('[data-screen=launcher]')).toBeVisible();
-    await expect(page.locator('.ach-row-count')).toHaveText('4 von 22');
+    await expect(page.locator('.ach-row-count')).toHaveText('4 von 25');
   });
 
   for (const vp of [
@@ -333,11 +372,14 @@ test.describe('Erfolge', () => {
     await page.locator('[data-action=stats]').click();
     const stats = page.locator('dialog[data-dialog=stats]');
     await expect(stats).toBeVisible();
-    // the game switch: Klassiker and Schnelle Spiele on their own rows
+    // the game switch: the four Klassiker (two by two at 320 px) and the three Schnelle Spiele on their own rows
     const tops = await stats.locator('[data-setting=stats-game] button').evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top)));
-    expect(tops.slice(0, 3).every((t) => t === tops[0])).toBe(true);
-    expect(tops.slice(3).every((t) => t === tops[3])).toBe(true);
-    expect(tops[3]).toBeGreaterThan(tops[0] as number);
+    expect(tops).toHaveLength(7);
+    const perRow = page.viewportSize()!.width < 340 ? 2 : 4;
+    expect(tops.slice(0, perRow).every((t) => t === tops[0])).toBe(true);
+    expect(tops.slice(perRow, 4).every((t) => t === tops[perRow])).toBe(true);
+    expect(tops.slice(4).every((t) => t === tops[4])).toBe(true);
+    expect(tops[4]).toBeGreaterThan(tops[3] as number);
     await stats.locator('#stats-achievements').click();
     await expect(view(page)).toBeVisible();
     await expect(stats).toHaveCount(0);
