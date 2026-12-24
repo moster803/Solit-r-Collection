@@ -7,8 +7,9 @@
 
 import { isRed, rankOf, suitOf, type CardId, type Suit } from '../../engine/card';
 import type { GameState, PileId } from '../../engine/state';
+import type { LevelOption } from '../level';
 
-export interface KlondikeOptions {
+export interface KlondikeOptions extends LevelOption {
   /** Cards turned per draw. */
   draw: 1 | 3;
   /** Passes through the stock (1 = no recycle). */

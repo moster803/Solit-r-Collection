@@ -138,20 +138,22 @@ export const de = {
     monthShort: (day: string): string => MONTHS_SHORT[month(day)] ?? '',
     /** Column heads of the calendar, Monday first: [short, spoken]. */
     weekdays: [...WEEKDAYS.slice(1), WEEKDAYS[0]].map((d) => [d.slice(0, 2), d] as const),
-    /** The game's header ("24. Dez. · 1 Karte"). */
+    /** The game's header ("24. Dez. · Mittel", "24. Dez. · 3 Karten · Mittel"). */
     tag: (day: string): string => `${dayNumber(day)}. ${MONTHS_SHORT[month(day)]}`,
     /** The menu and the win sheet ("Geschafft!") name the day in full. */
     of: (day: string, ref: string): string => `Tagesaufgabe vom ${fmtDay(day, ref)}`,
     /** State of a day on the start page. */
     open: 'Offen',
-    /** … there with the game's name (a running or solved day needs no introduction). */
-    openCard: 'Klondike · Offen',
+    /** … there with the game and the level a tap begins (a running or solved day needs no introduction). */
+    openCard: (level: string): string => `Klondike · ${level}`,
     running: 'Läuft',
     solved: 'Geschafft',
     /** Start page: the card (its tap) and the button beside it. */
-    cardAria: (day: string, state: string): string => `Tagesaufgabe, ${fmtWeekday(day, day)}. ${state}.`,
+    cardAria: (day: string, level: string, state: string): string => `Tagesaufgabe, ${fmtWeekday(day, day)}. Klondike, ${level}: ${state}.`,
     calendar: 'Kalender',
-    calendarAria: 'Kalender der Tagesaufgaben',
+    /** Its second line on the start page: the other levels are there. */
+    calendarLevels: '& Stufen',
+    calendarAria: 'Kalender & Stufen der Tagesaufgabe',
 
     /* calendar */
     prevMonth: 'Vorheriger Monat',
@@ -160,6 +162,8 @@ export const de = {
     today: 'heute',
     future: 'noch nicht spielbar',
     stateOpen: 'Noch offen',
+    /** The day is solved, just not in the level looked at ("Geschafft in Leicht und Mittel"); spoken for every solved day. */
+    solvedIn: (levels: readonly string[]): string => `Geschafft in ${levels.join(', ').replace(/, (?=\S+$)/, ' und ')}`,
     stateFuture: 'Noch nicht spielbar',
     stateRunning: (ms: number, moves: number): string => `Läuft: Zeit ${fmtTime(ms)}, ${moves === 1 ? '1 Zug' : `${fmtInt(moves)} Züge`}`,
     /** The day's best time and fewest moves (0 = unknown). */
@@ -168,11 +172,15 @@ export const de = {
     play: 'Spielen',
     resume: 'Weiterspielen',
     again: 'Nochmal spielen',
-    note: 'Jeden Tag ein Klondike-Spiel, für alle dasselbe. Es ist immer lösbar: mit perfektem Spiel und Kenntnis aller Karten. Verlieren kannst du trotzdem.',
+    note: 'Jeden Tag ein Klondike-Spiel in drei Stufen, für alle gleich. Für das Häkchen genügt eine Stufe. Jede ist lösbar: mit perfektem Spiel und Kenntnis aller Karten. Verlieren kannst du trotzdem.',
+    /** Below the levels in the menu of a challenge. */
+    levelNote: 'Für das Häkchen des Tages genügt eine Stufe.',
     close: 'Schließen',
 
-    /* another day while one is running (one running challenge at a time) */
+    /* another day or level while one is running (one running challenge at a time) */
     otherTitle: 'Andere Tagesaufgabe beginnen?',
+    /** The running one's name in the text: "24. Dezember", with the level when that is what differs. */
+    withLevel: (day: string, level: string): string => `${day} (${level})`,
     /** `solved`: the running day has its tick already (it is played again). */
     otherText: (running: string, solved: boolean): string =>
       `Die Aufgabe vom ${running} läuft noch. Sie wird dann beendet und zählt als nicht gewonnen. ${solved ? 'Dein Häkchen bleibt, und du' : 'Du'} kannst sie später von vorn spielen.`,
@@ -183,7 +191,7 @@ export const de = {
 
     /* "Neues Spiel" while a challenge is on the table (it has only this one deal) */
     newTitle: 'Was möchtest du spielen?',
-    newText: 'Deine Tagesaufgabe bleibt gespeichert, bis du einen anderen Tag beginnst.',
+    newText: 'Deine Tagesaufgabe bleibt gespeichert, bis du eine andere beginnst.',
     newGame: 'Neues Klondike-Spiel',
     newResume: 'Laufende Klondike-Partie',
     newDay: 'Andere Tagesaufgabe',
@@ -195,6 +203,19 @@ export const de = {
     playDay: (day: string): string => `${day} spielen`,
     /** Settings → Klondike, opened from a challenge. */
     settingsNote: 'In der Tagesaufgabe gilt davon nur, ob du 1 oder 3 Karten ziehst und wie Punkte gezählt werden. Den Stapel darfst du dort immer beliebig oft umdrehen.',
+  },
+
+  /**
+   * "Schwierigkeit" (games/level.ts): the level chooses the cards, never a rule. The names are also the
+   * HUD tag's ("Nr. 617 · Schwer") and the daily challenge's.
+   */
+  level: {
+    title: 'Schwierigkeit',
+    any: 'Zufällig',
+    names: { easy: 'Leicht', medium: 'Mittel', hard: 'Schwer' },
+    note: 'Die Stufe ändert die Karten, nicht die Regeln. Leicht, Mittel und Schwer sind lösbar, Schwer gelingt nur selten.',
+    /** Settings → Klondike "Nur lösbare Spiele" while a level is chosen. */
+    solvable: 'Bei Leicht, Mittel und Schwer immer an: Diese Spiele sind alle lösbar.',
   },
 
   hud: {
@@ -410,6 +431,8 @@ export const de = {
     noSuchDeal: (min: string, max: string): string => `Diese Spielnummer gibt es nicht (${min} bis ${max}). Hier ist ein zufälliges Spiel.`,
     /** "Nur lösbare Spiele" is on, but there is no list to choose from (it could not be loaded). */
     noSolvable: 'Die Liste der lösbaren Spiele fehlt gerade. Dieses Spiel ist zufällig und vielleicht nicht lösbar.',
+    /** A level is chosen, but there is no list to choose from (it could not be loaded, or there is none for these rules). */
+    noLevel: 'Die Spiele dieser Stufe fehlen gerade. Dieses Spiel ist zufällig, kann also auch leichter oder schwerer sein.',
     nextGame: 'Gilt ab dem nächsten Spiel.',
     newerData:
       'Deine gespeicherten Daten stammen aus einer neueren Version. Diese Version ändert sie nicht – Spielstände und Einstellungen werden gerade nicht gespeichert.',

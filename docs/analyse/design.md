@@ -282,16 +282,20 @@ Game → Gewonnen sheet / "Keine Züge mehr" sheet
   - Built (December 2026, `app/README.md` "Tagesaufgabe"). The deal of a calendar day comes from a list solved beforehand, so
     it works offline and can always be won.
   - One slim card after "Weiterspielen": a calendar leaf with the date (ticked when solved), "Tagesaufgabe", "Do, 24.
-    Dezember", the state (Klondike · Offen / Läuft · Zeit / Geschafft · Bestzeit). A tap starts or continues; a solved day opens the
-    calendar. A second button beside it, "Kalender". No yellow button: that stays with "Weiterspielen" and "Spielen".
+    Dezember", the state (Klondike · Leicht / Läuft · Zeit / Geschafft · Bestzeit). An open day names the level its one tap begins:
+    the one played last, at first Leicht. A tap starts or continues; a solved day opens the calendar. A second button beside
+    it, "Kalender & Stufen": the way to the other levels. No yellow button: that stays with "Weiterspielen" and "Spielen".
+  - **Three levels a day,** Leicht, Mittel and Schwer, each with its own cards. One solved level is the tick; nothing ever looks
+    unfinished because the other two were not played.
   - **No streak, no countdown, no reminder** (decided against the first draft, which had a 7-day strip and a streak): a day
     that was not played is simply still open.
   - **Calendar** (bottom sheet): month with arrows, Monday first, "12 von 31 geschafft", solved days with a
     tick on a soft accent tile, a triangle under the running one, a ring for today, the chosen day filled; future days pale
     and switched off. All numbers of a week stand on one line. Every month takes the height of six weeks (cells at least 44 px
-    high, higher in shorter months), so nothing moves under the finger. Below: the chosen day with its best time and moves,
-    then "Schließen" and "Spielen" / "Weiterspielen" (yellow) or "Nochmal spielen" (plain: a solved day is offered, not asked
-    for). With large text the two buttons stay in view at the bottom and the month scrolls behind them. Held sideways the
+    high, higher in shorter months; on low screens a little less), so nothing moves under the finger. A day solved in more than Leicht has small initials beside its tick
+    ("M", "LS"). Below: the chosen day with its best time and moves in the chosen level, a row Leicht · Mittel · Schwer (a tick
+    behind each solved one), then "Schließen" and "Spielen" / "Weiterspielen" (yellow) or "Nochmal spielen" (plain: a solved day is offered, not asked
+    for; a level still open that the player taps there is, so "Spielen" is yellow then). A tapped day scrolls just as far as its result needs to be read. With large text the levels and the two buttons stay in view at the bottom and the month scrolls behind them. Held sideways the
     month is on the left, the rest beside it.
 - **Spiele grid:** two sections, "Klassiker" (Klondike, FreeCell, Spider, Yukon) and "Schnelle Spiele" (TriPeaks, Golf,
   Pyramide), always with the same columns, so every tile is equally wide: 2 on phones, 4 where there is room for them
@@ -305,11 +309,22 @@ Game → Gewonnen sheet / "Keine Züge mehr" sheet
   - game name and a variant chip ("1 Karte")
   - spacer
   - time and moves in tabular numbers
+- **Level in the chip:** while a level is chosen, the deal's own one is its last word ("Nr. 4.711 · Schwer", "Loch 3/9 · Schwer",
+  daily "24. Dez. · Mittel"). Where it gets narrow the rules in the middle are cut, never the level.
 - **Zen-Modus** hides the time and moves. The timer pauses on `visibilitychange`.
 - **Bottom thumb bar, 56 px + safe area:** Neu · Rückgängig · Tipp · Menü.
   - Long-pressing Rückgängig (400 ms) repeats undo every 120 ms.
 - **Floating pill** above the bar for context actions only: "Automatisch ablegen", "Stapel neu mischen" and similar.
 - Use the Wake Lock API (`navigator.wakeLock.request('screen')`) while a game is active, behind a setting that is on by default.
+
+**"Schwierigkeit" (built, December 2026, `app/README.md` "Levels"):** one calm row of four choices, Zufällig · Leicht · Mittel · Schwer, wherever a
+new game begins: in the menu above "Neues Spiel", in "Neues Spiel?", under the buttons of "Geschafft!" and "Keine Züge mehr", and
+first in the rules of each game in the settings. Zufällig is the default and nobody has to touch it: no question, no
+additional tap, nothing on the start page. Below the row a short note, "Die Stufe ändert die Karten, nicht die Regeln. Leicht,
+Mittel und Schwer sind lösbar, Schwer gelingt nur selten.", and "Gilt ab dem nächsten Spiel." before it while a game is running.
+Beside a main button (menu, "Neues Spiel?", win sheet, calendar) the chosen level has an accent ring on a soft tint instead of
+the full accent: only the button that goes on is filled. In the settings it looks like every other choice. With large text the four stand
+two by two, and the buttons below stay in view.
 
 **Menu sheet:** as today, but restyled in the theme surface, and with "Gleiche Partie neu", "Regeln" and "Einstellungen" added.
 - **New-game confirm:** shown only if moves > 0: "Partie aufgeben? Zählt als verloren." with Aufgeben / Weiterspielen.

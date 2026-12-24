@@ -17,7 +17,9 @@
     "e2e": "playwright test --trace off",
     "deals:generate": "node scripts/klondike-deals/run.mjs scripts/klondike-deals/generate.ts",
     "deals:fixture": "npm run deals:generate -- --fixture",
-    "deals:verify": "npm run deals:generate -- --verify"
+    "deals:verify": "npm run deals:generate -- --verify",
+    "deals:levels": "node scripts/deals/run.mjs",
+    "deals:daily-levels": "node scripts/klondike-deals/run.mjs scripts/klondike-deals/daily-levels.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",

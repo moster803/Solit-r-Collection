@@ -85,6 +85,17 @@
   color: var(--table-muted);
 }
 
+/* large text: "Kollektion" no longer fits beside the three buttons, they go above the title */
+@container launcher (width < 17.2rem) {
+  .lhead {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lhead .quick {
+    grid-row: 1;
+    justify-self: end;
+  }
+}
+
 /* ---------------------------------------------------------------- "Weiterspielen" */
 .hero {
   container: hero / inline-size;

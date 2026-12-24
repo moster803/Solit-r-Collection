@@ -2,6 +2,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import { dailyDeal } from '../../src/games/klondike/deals/daily';
+import type { DealLevel } from '../../src/games/level';
 import { PREFIX, load, nearWon, openGame, presetSettings, settle, state, tapPile, touchDrag } from './helpers';
 
 const TODAY = '2026-12-24'; // a Thursday
@@ -41,7 +42,10 @@ const openCalendar = async (page: Page): Promise<void> => {
   await expect(page.locator('[data-dialog=calendar]')).toBeVisible();
 };
 const day = (page: Page, d: string) => page.locator(`.cal-day[data-day="${d}"]`);
-const saved = (page: Page): Promise<{ day: string; seed: number; opts: object; flags: { restarted: boolean } } | null> => read(page, 'daily/game');
+type Slot = { day: string; seed: number; opts: object; flags: { restarted: boolean } } | null;
+const saved = (page: Page, level: DealLevel = 'easy'): Promise<Slot> => read(page, level === 'easy' ? 'daily/game' : `daily/game-${level}`);
+/** The level buttons of the sheet on top (calendar or menu). */
+const level = (page: Page, l: DealLevel) => page.locator('dialog').last().locator(`[data-setting=daily-level] [data-value=${l}]`);
 /** Four taps away from the end; plays them. */
 const win = async (page: Page): Promise<void> => {
   await load(page, nearWon());
@@ -62,13 +66,13 @@ test('one tap starts the day, home and reload keep it, one tap continues it', as
   await expect(card(page)).toHaveAttribute('data-state', 'open');
   await expect(card(page)).toContainText('Tagesaufgabe');
   await expect(card(page)).toContainText('Do, 24. Dezember');
-  // which of the games it is; no mark: that belongs to a running day, as in the calendar
-  await expect(card(page).locator('.daily-state')).toHaveText('Klondike · Offen');
+  // which of the games it is, and the level one tap begins; no mark: that belongs to a running day, as in the calendar
+  await expect(card(page).locator('.daily-state')).toHaveText('Klondike · Leicht');
   await expect(card(page).locator('.daily-state svg')).toHaveCount(0);
-  await expect(page.locator('[data-action=daily]')).toHaveAccessibleName('Tagesaufgabe, Donnerstag, 24. Dezember. Klondike · Offen.');
+  await expect(page.locator('[data-action=daily]')).toHaveAccessibleName('Tagesaufgabe, Donnerstag, 24. Dezember. Klondike, Leicht: Offen.');
   await start(page);
-  await inGame(page, 'Tagesaufgabe vom 24. Dezember, 1 Karte'.replace('24. ', '24.\u00a0'));
-  await expect(page.locator('[data-hud=variant]')).toHaveText('24. Dez. · 1 Karte');
+  await inGame(page, 'Tagesaufgabe vom 24. Dezember, Leicht, 1 Karte'.replace('24. ', '24.\u00a0'));
+  await expect(page.locator('[data-hud=variant]')).toHaveText('24. Dez. · Leicht');
   expect(new URL(page.url()).hash).toBe(`#/daily/${TODAY}`);
   expect(await saved(page)).toMatchObject({ day: TODAY, seed: dailyDeal(TODAY) });
 
@@ -113,7 +117,7 @@ test('a running normal game and the day never touch each other', async ({ page }
 
   // "Neues Spiel" offers the running normal game, it never replaces it
   await page.locator('[data-action=new]').click();
-  await expect(page.locator('[data-dialog=leave-daily]')).toContainText('Deine Tagesaufgabe bleibt gespeichert, bis du einen anderen Tag beginnst.');
+  await expect(page.locator('[data-dialog=leave-daily]')).toContainText('Deine Tagesaufgabe bleibt gespeichert, bis du eine andere beginnst.');
   await expect(page.locator('#daily-normal')).toHaveText('Laufende Klondike-Partie');
   await page.locator('#daily-stay').click();
   await expect(page.locator('dialog')).toHaveCount(0);
@@ -174,7 +178,7 @@ test('winning: the day is ticked, the sheet leads to the calendar and to the lat
 
   // the calendar opens on top; Back closes it and the sheet is still there
   await page.locator('#win-calendar').click();
-  await expect(day(page, TODAY)).toHaveAccessibleName('Donnerstag, 24. Dezember, heute, Geschafft');
+  await expect(day(page, TODAY)).toHaveAccessibleName('Donnerstag, 24. Dezember, heute, Geschafft in Leicht');
   await expect(page.locator('[data-cal=state]')).toHaveText('Geschafft · Bestzeit 1:35 · 124 Züge');
   await expect(page.locator('#calendar-play')).toHaveText('Nochmal spielen');
   // nothing here asks to play the solved day again; an open one does
@@ -582,6 +586,262 @@ test('damaged and missing storage: the start page stands, the day can be played'
   expect(errors).toEqual([]);
 });
 
+test('levels: chosen in the calendar, remembered for the one tap on the start page', async ({ page }) => {
+  await home(page);
+  await expect(page.locator('[data-action=calendar]')).toHaveAccessibleName('Kalender & Stufen der Tagesaufgabe');
+  await openCalendar(page);
+  await expect(level(page, 'easy')).toHaveAttribute('aria-pressed', 'true');
+  await level(page, 'hard').click();
+  await expect(page.locator('[data-cal=state]')).toHaveText('Noch offen');
+  await page.locator('#calendar-play').click();
+  await inGame(page, /^Tagesaufgabe vom 24\.\u00a0Dezember, Schwer, 1 Karte$/);
+  await expect(page.locator('[data-hud=variant]')).toHaveText('24. Dez. · Schwer');
+  expect(new URL(page.url()).hash).toBe(`#/daily/${TODAY}/hard`);
+  expect(await saved(page, 'hard')).toMatchObject({ day: TODAY, seed: dailyDeal(TODAY, 'hard') });
+  expect(await saved(page)).toBeNull();
+  const board = await drawOnce(page);
+  await goHome(page);
+  await expect(page.locator('.hero')).toContainText('1 Karte · Schwer');
+  await expect(card(page)).toContainText('Läuft');
+  await page.reload();
+  await ready(page);
+  await start(page);
+  await inGame(page, /, Schwer, 1 Karte$/);
+  expect((await state(page)).piles).toEqual(board);
+  await win(page);
+  await expect(page.locator('[data-win=level]')).toHaveText('Schwierigkeit: Schwer');
+  await page.locator('#win-open-day').click();
+  await inGame(page, /^Tagesaufgabe vom 23\.\u00a0Dezember, Schwer,/);
+
+  // the next day begins in it with one tap
+  await page.clock.setSystemTime(new Date('2026-12-25T12:00:00Z'));
+  await goHome(page);
+  await page.reload();
+  await ready(page);
+  await expect(card(page).locator('.daily-state')).toHaveText('Klondike · Schwer');
+  await expect(page.locator('[data-action=daily]')).toHaveAccessibleName('Tagesaufgabe, Freitag, 25. Dezember. Klondike, Schwer: Offen.');
+  await start(page);
+  await inGame(page, /25\.\u00a0Dezember, Schwer,/);
+});
+
+test('levels: one solved level is the tick; more are shown quietly; the month counts days', async ({ page }) => {
+  await put(page, 'daily/2026', { v: 1, days: { '1223': [201_000, 118] } });
+  await put(page, 'daily/2026-medium', { v: 1, days: { '1222': [250_000, 130] } });
+  await put(page, 'daily/2026-hard', { v: 1, days: { '1222': [400_000, 160], '1221': 0 } });
+  await home(page);
+  await start(page);
+  await inGame(page, /Leicht/);
+  await win(page);
+  await expect(page.locator('[data-win=month]')).toHaveText('Dezember: 3 von 31 geschafft');
+  await page.locator('#win-calendar').click();
+  // Leicht alone looks as it always did
+  await expect(day(page, '2026-12-23')).toHaveAccessibleName('Mittwoch, 23. Dezember, Geschafft in Leicht');
+  await expect(day(page, '2026-12-23').locator('.lv')).toHaveCount(0);
+  await expect(day(page, '2026-12-22')).toHaveAccessibleName('Dienstag, 22. Dezember, Geschafft in Mittel und Schwer');
+  await expect(day(page, '2026-12-22').locator('.lv')).toHaveText('MS');
+  await expect(day(page, '2026-12-21')).toHaveAccessibleName('Montag, 21. Dezember, Offen');
+  await day(page, '2026-12-22').click();
+  // the day opens with a level that is solved, each has its own best; nothing asks for the others
+  await expect(page.locator('[data-dialog=calendar] button.pri')).toHaveCount(0);
+  await expect(level(page, 'easy')).toHaveAccessibleName('Leicht');
+  await expect(level(page, 'medium')).toHaveAccessibleName('Mittel, Geschafft');
+  await expect(level(page, 'hard')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-cal=state]')).toHaveText('Geschafft · Bestzeit 6:40 · 160 Züge');
+  await level(page, 'medium').click();
+  await expect(page.locator('[data-cal=state]')).toHaveText('Geschafft · Bestzeit 4:10 · 130 Züge');
+  await level(page, 'easy').click();
+  // not solved in this one: no "offen"; the player chose it, so its button is the main one
+  await expect(page.locator('[data-cal=state]')).toHaveText('Geschafft in Mittel und Schwer');
+  await expect(page.locator('#calendar-play')).toHaveText('Spielen');
+  await expect(page.locator('[data-dialog=calendar] button.pri')).toHaveText(['Spielen']);
+  await page.locator('#calendar-play').click();
+  await inGame(page, /22\.\u00a0Dezember, Leicht,/);
+  // another level's cards are new: no repetition
+  expect((await saved(page))?.flags.restarted).toBe(false);
+  await win(page);
+  await expect(page.locator('[data-win=month]')).toHaveText('Dezember: 3 von 31 geschafft');
+  expect((await read<{ days: object }>(page, 'daily/2026')).days).toEqual({ '1222': [95_000, 124], '1223': [201_000, 118], '1224': [95_000, 124] });
+  expect((await read<{ days: object }>(page, 'daily/2026-medium')).days).toEqual({ '1222': [250_000, 130] });
+  // each won daily game is one Klondike game
+  const { games } = await read<{ games: { klondike: { draw1: { played: number; won: number } } } }>(page, 'stats');
+  expect(games.klondike.draw1).toMatchObject({ won: 2 });
+});
+
+test('levels: one running day at a time, another level is only begun after asking', async ({ page }) => {
+  await home(page);
+  await start(page);
+  await inGame(page, /Leicht/);
+  const board = await drawOnce(page);
+  const change = async (to: DealLevel): Promise<void> => {
+    await page.locator('[data-action=menu]').click();
+    await expect(page.locator('[data-dialog=menu]')).toContainText('Für das Häkchen des Tages genügt eine Stufe.');
+    await level(page, to).click();
+  };
+  // the one on the table: nothing happens
+  await change('easy');
+  await expect(page.locator('[data-dialog=menu]')).toBeVisible();
+  await page.locator('#menu-close').click();
+  await expect(page.locator('dialog')).toHaveCount(0);
+  await change('medium');
+  const ask = page.locator('[data-dialog=confirm-daily]');
+  await expect(ask.locator('p')).toHaveText('Die Aufgabe vom 24. Dezember (Leicht) läuft noch. Sie wird dann beendet und zählt als nicht gewonnen. Du kannst sie später von vorn spielen.');
+  await expect(ask.locator('button')).toHaveText(['Leicht weiterspielen', 'Mittel beginnen']);
+  await page.locator('#daily-keep').click();
+  await expect(page.locator('dialog')).toHaveCount(0);
+  await inGame(page, /Leicht/);
+  expect((await state(page)).piles).toEqual(board);
+  await change('medium');
+  await page.locator('#confirm-yes').click();
+  await inGame(page, /24\.\u00a0Dezember, Mittel,/);
+  expect(await saved(page)).toBeNull();
+  expect(await saved(page, 'medium')).toMatchObject({ day: TODAY, seed: dailyDeal(TODAY, 'medium'), flags: { restarted: false } });
+  // another day and another level: both are named
+  await drawOnce(page);
+  await goHome(page);
+  await openCalendar(page);
+  await expect(level(page, 'medium')).toHaveAccessibleName('Mittel, Läuft');
+  // the same filled triangle as everywhere
+  await expect(level(page, 'medium').locator('.icon')).not.toHaveCSS('fill', 'none');
+  await day(page, '2026-12-20').click();
+  await level(page, 'hard').click();
+  await page.locator('#calendar-play').click();
+  await expect(ask.locator('button')).toHaveText(['24. Dezember (Mittel) weiterspielen', '20. Dezember (Schwer) beginnen']);
+  await page.locator('#daily-keep').click();
+  await inGame(page, /24\.\u00a0Dezember, Mittel,/);
+  // Leicht of today was begun before: its cards are known
+  await change('easy');
+  await page.locator('#confirm-yes').click();
+  await inGame(page, /Leicht/);
+  expect((await saved(page))?.flags.restarted).toBe(true);
+});
+
+test('levels: what was agreed to end is ended, also when the other level was dealt before without a move', async ({ page }) => {
+  await home(page);
+  await start(page);
+  await inGame(page, /Leicht/);
+  const change = async (to: DealLevel): Promise<void> => {
+    await page.locator('[data-action=menu]').click();
+    await level(page, to).click();
+  };
+  await change('medium');
+  await inGame(page, /Mittel/);
+  await drawOnce(page);
+  await change('easy');
+  await page.locator('#confirm-yes').click();
+  await inGame(page, /Leicht/);
+  expect(await saved(page, 'medium')).toBeNull();
+  // the same with other rules meanwhile: Leicht is dealt again then
+  await change('hard');
+  await inGame(page, /Schwer/);
+  await drawOnce(page);
+  await page.evaluate(() => {
+    const { ctx } = (window as unknown as { __solitaire: { app: { ctx: { setGameOptions(id: string, o: object): void } } } }).__solitaire.app;
+    ctx.setGameOptions('klondike', { draw: 3 });
+  });
+  await change('easy');
+  await page.locator('#confirm-yes').click();
+  await inGame(page, /Leicht, 3 Karten/);
+  expect(await saved(page, 'hard')).toBeNull();
+  // so the start page asks nothing any more and shows the day as it is
+  await goHome(page);
+  await expect(card(page)).toHaveAttribute('data-state', 'open');
+});
+
+test('levels: opening a day writes only its level, not the settings of an older window', async ({ page, context }) => {
+  await home(page);
+  const other = await context.newPage();
+  await other.clock.setSystemTime(NOON);
+  await home(other);
+  await other.evaluate(() => {
+    const { ctx } = (window as unknown as { __solitaire: { app: { ctx: { setLevel(id: string, l: string): void } } } }).__solitaire.app;
+    ctx.setLevel('golf', 'easy');
+  });
+  await openCalendar(page);
+  await level(page, 'hard').click();
+  await page.locator('#calendar-play').click();
+  await inGame(page, /Schwer/);
+  const s = await read<{ global: { dailyLevel: string }; games: { golf?: object } }>(page, 'settings');
+  expect([s.global.dailyLevel, s.games.golf]).toEqual(['hard', { level: 'easy' }]);
+});
+
+test('levels: what the build before them wrote counts as Leicht and stays as it is; it never sees the others', async ({ page }) => {
+  // a running day of the live build: started there, one draw made
+  await home(page);
+  await start(page);
+  await inGame(page, /Leicht/);
+  const board = await drawOnce(page);
+  await goHome(page);
+  const slot = await page.evaluate((k) => localStorage.getItem(k), `${PREFIX}daily/game`);
+  // its keys only: no level anywhere, neither in the settings nor in the result
+  await page.evaluate(
+    ([p, game]) => {
+      const s = JSON.parse(localStorage.getItem(`${p}settings`)!) as { global: { dailyLevel?: string } };
+      delete s.global.dailyLevel;
+      localStorage.clear();
+      localStorage.setItem(`${p}settings`, JSON.stringify(s));
+      localStorage.setItem(`${p}daily/game`, game!);
+      localStorage.setItem(`${p}daily/2026`, '{"v":1,"days":{"1201":[207000,111],"1224":0}}');
+    },
+    [PREFIX, slot] as const,
+  );
+  await page.reload();
+  await ready(page);
+  await expect(card(page)).toHaveAttribute('data-state', 'running');
+  await openCalendar(page);
+  await expect(page.locator('[data-cal=count]')).toHaveText('1 von 31 geschafft');
+  await expect(day(page, '2026-12-01')).toHaveAccessibleName('Dienstag, 1. Dezember, Geschafft in Leicht');
+  await page.locator('#calendar-close').click();
+  await start(page);
+  await inGame(page, /Leicht/);
+  expect((await state(page)).piles).toEqual(board);
+  await goHome(page);
+  // looking does not write
+  expect(await page.evaluate((p) => [localStorage.getItem(`${p}daily/2026`), Object.keys(localStorage).filter((k) => k.includes('daily/')).sort()], PREFIX)).toEqual([
+    '{"v":1,"days":{"1201":[207000,111],"1224":0}}',
+    [`${PREFIX}daily/2026`, `${PREFIX}daily/game`],
+  ]);
+
+  // rolled back and forth: that build began a day while another level was still running
+  await openCalendar(page);
+  await day(page, '2026-12-05').click();
+  await level(page, 'medium').click();
+  await page.locator('#calendar-play').click();
+  await page.locator('#confirm-yes').click();
+  await inGame(page, /5\.\u00a0Dezember, Mittel,/);
+  await drawOnce(page);
+  await goHome(page);
+  await page.evaluate(([k, v]) => localStorage.setItem(k!, JSON.stringify({ ...(JSON.parse(v!) as object), savedAt: Date.now() + 1000 })), [`${PREFIX}daily/game`, slot]);
+  await page.reload();
+  await ready(page);
+  await start(page);
+  await inGame(page, /24\.\u00a0Dezember, Leicht,/);
+  expect(await saved(page, 'medium')).toMatchObject({ day: '2026-12-05' });
+  // a third one: both are asked for, one after the other
+  await goHome(page);
+  await openCalendar(page);
+  await day(page, '2026-12-10').click();
+  await level(page, 'hard').click();
+  await page.locator('#calendar-play').click();
+  const ask = page.locator('[data-dialog=confirm-daily]').last();
+  await expect(ask.locator('p')).toContainText('24. Dezember (Leicht)');
+  await ask.locator('#confirm-yes').click();
+  await expect(ask.locator('p')).toContainText('5. Dezember (Mittel)');
+  // both still there as long as nothing is decided
+  expect([await saved(page), await saved(page, 'medium')].map((x) => x?.day)).toEqual([TODAY, '2026-12-05']);
+  await ask.locator('#confirm-yes').click();
+  await inGame(page, /10\.\u00a0Dezember, Schwer,/);
+  expect([await saved(page), await saved(page, 'medium')]).toEqual([null, null]);
+});
+
+test('levels: an address opens its level; an unknown one opens the start page', async ({ page }) => {
+  await page.goto(`/?test=1#/daily/${TODAY}/medium`);
+  await ready(page);
+  await inGame(page, /Mittel/);
+  await page.goto(`/?test=1&x=1#/daily/${TODAY}/extrem`);
+  await ready(page);
+  await expect(page.locator('.launcher')).toBeVisible();
+});
+
 test('stuck in a day: starting again and "Neues Spiel" keep to the day', async ({ page }) => {
   await home(page);
   await start(page);
@@ -641,7 +901,7 @@ test.describe('large text', () => {
     );
 
   for (const [w, h, pct] of [[320, 640, 130], [320, 640, 160], [360, 640, 115], [360, 740, 130], [360, 740, 160], [412, 915, 160], [740, 360, 130], [740, 360, 160]] as const) {
-    test(`calendar ${w} × ${h}, text ${pct} %: the button stays in view`, async ({ page }) => {
+    test(`calendar ${w} × ${h}, text ${pct} %: the levels and the button stay in view`, async ({ page }) => {
       await page.setViewportSize({ width: w, height: h });
       await text(page, pct);
       await home(page);
@@ -651,6 +911,10 @@ test.describe('large text', () => {
         await day(page, d).click();
         const play = (await page.locator('#calendar-play').boundingBox())!;
         expect(play.y + play.height, d).toBeLessThanOrEqual(h);
+        // the levels right above it, none under another and none behind it
+        const levels = await page.locator('.cal .seg button').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => [r.top, r.bottom] as const));
+        expect(new Set(levels.map(([top]) => Math.round(top))).size, d).toBe(1);
+        expect(levels[0]![1], d).toBeLessThanOrEqual(play.y);
         expect(await cut(page), d).toEqual([]);
       }
       expect(await sheet.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
@@ -660,6 +924,26 @@ test.describe('large text', () => {
       const [row, note] = [(await page.locator('.cal .row').boundingBox())!, (await page.locator('.cal > .note').boundingBox())!];
       expect(note.y).toBeGreaterThanOrEqual(row.y + row.height - 0.5);
       expect(note.y + note.height).toBeLessThanOrEqual(h + 0.5);
+    });
+  }
+
+  for (const [w, h, pct] of [[320, 568, 100], [360, 668, 115], [360, 740, 130], [412, 774, 130], [740, 360, 130]] as const) {
+    test(`calendar ${w} × ${h}, text ${pct} %: the result of the chosen day is in view, and so is the day`, async ({ page }) => {
+      await page.setViewportSize({ width: w, height: h });
+      await text(page, pct);
+      await home(page);
+      await start(page);
+      await expect(page.locator('[data-dialog=calendar]')).toBeVisible();
+      for (const d of ['2026-12-01', '2026-12-23', TODAY]) {
+        await day(page, d).click();
+        await expect(page.locator('[data-cal=state]')).toContainText('Geschafft · Bestzeit');
+        const top = (await page.locator('.cal .row').boundingBox())!.y;
+        const [result, cell] = [(await page.locator('[data-cal=state]').boundingBox())!, (await day(page, d).boundingBox())!];
+        expect(result.y + result.height, `${d}: result`).toBeLessThanOrEqual(top + 0.5);
+        const sheet = (await page.locator('[data-dialog=calendar]').boundingBox())!;
+        expect(cell.y + (h > w ? 0 : cell.height / 2), `${d}: day`).toBeGreaterThanOrEqual(sheet.y - 0.5);
+        if (h > w) expect(cell.y + cell.height, `${d}: day`).toBeLessThanOrEqual(top + 0.5);
+      }
     });
   }
 

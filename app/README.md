@@ -3,7 +3,7 @@
 Strict TypeScript + Vite, no UI framework, zero runtime dependencies.
 Design docs: `../docs/analyse/architektur.md` (architecture) and `../docs/analyse/kritik-am-plan.md` (review).
 
-Status: **Phase 3 (part): "Nur lösbare Spiele" and "Tagesaufgabe"** for Klondike (see "Solvable deals and the daily list" and "Tagesaufgabe"). **Phase 6: Schnelle Spiele** adds TriPeaks, Golf and Pyramide (`../docs/analyse/schnelle-spiele.md`): one deck each, numbered deals 1…1 000 000, tap first (`ownTap`), blind visible-state hints, an exact end test (`isOver` → sheet "Keine Züge mehr" with the result), results instead of win rates (points / cards left), chain sound and "Kette n" pill, Golf rounds over 9 holes with a scorecard; the start page groups "Klassiker" and "Schnelle Spiele". **Phase 7 (part): Yukon** is the seventh game (one deck, no stock, any face-up card moves with everything on it; variant Russisch; numbered deals, hints that never read a face-down card, way back out of a dead end; `../docs/analyse/yukon-erfolge.md`), next to Erfolge and Kurze Einführung. **Phase 5: Spider** is the third game (two decks, 1/2/4 suits through a face table, finished runs leave by themselves as forced follow-ups, numbered deals, visible-state lookahead hints; `../docs/analyse/spider.md`). **Phase 4: FreeCell** is the second game (numbered deals, solver hints in a worker). Before that, **step 2 done**: engine, Klondike rules, persistence and migration (step 1), plus the app shell,
+Status: **Phase 3 (part): "Schwierigkeit"** (Leicht / Mittel / Schwer) in every game and in the "Tagesaufgabe" (see "Levels"), **"Nur lösbare Spiele" and "Tagesaufgabe"** for Klondike (see "Solvable deals and the daily list" and "Tagesaufgabe"). **Phase 6: Schnelle Spiele** adds TriPeaks, Golf and Pyramide (`../docs/analyse/schnelle-spiele.md`): one deck each, numbered deals 1…1 000 000, tap first (`ownTap`), blind visible-state hints, an exact end test (`isOver` → sheet "Keine Züge mehr" with the result), results instead of win rates (points / cards left), chain sound and "Kette n" pill, Golf rounds over 9 holes with a scorecard; the start page groups "Klassiker" and "Schnelle Spiele". **Phase 7 (part): Yukon** is the seventh game (one deck, no stock, any face-up card moves with everything on it; variant Russisch; numbered deals, hints that never read a face-down card, way back out of a dead end; `../docs/analyse/yukon-erfolge.md`), next to Erfolge and Kurze Einführung. **Phase 5: Spider** is the third game (two decks, 1/2/4 suits through a face table, finished runs leave by themselves as forced follow-ups, numbered deals, visible-state lookahead hints; `../docs/analyse/spider.md`). **Phase 4: FreeCell** is the second game (numbered deals, solver hints in a worker). Before that, **step 2 done**: engine, Klondike rules, persistence and migration (step 1), plus the app shell,
 board renderer, input, dialogs, settings, stats, PWA and E2E tests (step 2). Phase 1b part 1 (visual layer):
 theme system with "Kiefer" (dark) / "Salbei" (light), new card faces and back, self-hosted OFL fonts,
 card options (Beschriftung, Großdruck, 4 Farben), "Über & Lizenzen", new name and icon. Phase 1b part 2 (motion,
@@ -100,6 +100,8 @@ root (the assemble script refuses it).
 | `npm run deals:generate` | Generates the shipped Klondike deal lists (about 1½ hours on 4 cores; see "Solvable deals and the daily list"). `-- --only=solvable` leaves the daily list alone, which must not change any more |
 | `npm run deals:fixture` | Writes the sample with solutions for the unit tests from the shipped lists |
 | `npm run deals:verify` | Solves every listed deal again and replays the solution through the real rules |
+| `npm run deals:daily-levels -- <step>` | Made the daily deals in Mittel and Schwer; they are live, so `write` refuses to do it again |
+| `npm run deals:levels -- <game> <step>` | The deals of the levels Leicht / Mittel / Schwer: `measure`, `write`, `fixture`, `verify`, `report` (see "Levels") |
 | `npm run e2e` | Playwright tests (`tests/e2e`) on Galaxy S9+ portrait, 740×360 landscape and a Galaxy Tab S4, plus the project `upgrade` (`tests/e2e/upgrade.spec.ts`: legacy app → new app, builds both channels into a temp dir and serves its own sites). It builds and starts `vite preview` itself (a server already on :4173 is reused, so stop stale ones; `PW_PORT=4273` picks another port). Locally it uses `/opt/pw-browsers/chromium`; in CI, run `npx playwright install chromium` first |
 
 CI (`../.github/workflows/ci.yml`) runs: npm ci → check → test → build → stable build → assemble the Pages artifact.
@@ -117,10 +119,14 @@ src/engine/     DOM-free core (barrel: src/engine/index.ts)
   hints.ts      rankedMoves / bestHint / movesFrom
   autoplay.ts   policy off|safe|always, planAutoComplete, drainFollowUps (forced follow-ups, MAX_FOLLOW_UPS)
   scoring.ts    score counter helpers (modes none|standard|cash)
-  deal-list.ts  deal numbers as text, 6 bits per character: `bitPool` (which numbers of a range), `stepAt` (ordered list)
+  deal-list.ts  deal numbers as text, 6 bits per character: `bitPool` (which numbers of a range), `stepAt` (ordered list),
+                `gapPool` (a sparse ascending list: the levels)
   session.ts    GameSession – the object the UI talks to
 src/games/
   types.ts      GameModule contract
+  level.ts      the option `level` (Leicht / Mittel / Schwer) that all games share: `levelOption`, `wantedLevel`
+  level-lists.ts  `withLevels(rules, lists)`: the hooks `dealPool` and `dealLevel` from a game's lists (lazy chunk)
+  <id>/play.ts  the game as its screen loads it: the rules plus its lists (`deals/levels-list.ts`, generated), a chunk per game
   registry.ts   lazy-loaded game list; each entry carries a small sync `shelf` (GameShelf: description, tile art,
                 preview layout, variant label) so the launcher never loads a game module
   klondike/     rules.ts, analysis.ts (moves, hints, stuck, autoplay), layout.ts, options.ts (defaults,
@@ -168,7 +174,7 @@ src/games/
                 corner), options.ts (Durchgänge 1/3/unbegrenzt), shelf.ts, index.ts
 src/persist/    kv.ts (namespaced, corruption-safe), savegame.ts, schema.ts (migrations), migrations/001-legacy-klondike.ts,
                 migrations/002-beta-import.ts (once: the retired /next/ beta's data)
-                recent-deals.ts (`recent/<game>`: the last 200 deals of "Nur lösbare Spiele")
+                recent-deals.ts (`recent/<game>`: the last 200 deals that came from a list: a level or "Nur lösbare Spiele")
 src/pwa/        takeover.ts (one-time takeover of the legacy app's service worker, DOM-free)
 src/achievements/  "Erfolge" (docs/analyse/yukon-erfolge.md §13–15), DOM-free (in tsconfig.engine.json): catalogue.ts
                 (25 defs, `ACHIEVEMENTS`, `visibleAchievements(games)` – a game's defs show only while it is registered),
@@ -183,7 +189,7 @@ src/app/        shell (DOM): app.ts (routes #/ and #/play/<id>, Back handling), 
                 runs migrations), router.ts, game/game-screen.ts (one running game: HUD, thumb bar, timer,
                 autosave, win/stuck dialogs, solver hints, "Spiel wählen"), game/deal-numbers.ts (numbered deals,
                 new seeds, HUD tag), game/load.ts (a game with what only its screen needs),
-                shell/ (dialogs, toast, launcher + launcher-model, settings, stats),
+                shell/ (dialogs, toast, launcher + launcher-model, settings, stats, level-control = "Schwierigkeit"),
                 update-prompt.ts (SW prompt), i18n/de.ts (ALL UI strings), achievements/ (badge.ts SVG badges,
                 strip.ts win/over strip, view.ts the "Erfolge" sheet – lazy chunk), intro/ (intro-model.ts the
                 `intro` Kv record and the show/skip decision, intro-sheet.ts "So geht’s: <Spiel>")
@@ -211,8 +217,8 @@ design/         icon sources (SVG), render-icons.mjs → public/icons/, quantize
 src/sw.ts       injectManifest service worker (precache everything, prompt-to-update; one-time legacy takeover)
 public/klondike/  redirect stub for the legacy deep link (precached)
 deploy/next/    the retired /next/ beta (page + self-removing sw.js), copied into the artifact by scripts/assemble-site.mjs
-scripts/klondike-deals/  node only: solver.ts, replay.ts (the proof with the real rules), playout.ts (blind player),
-                generate.ts, run.mjs (bundles and runs a script)
+scripts/klondike-deals/  node only: solver.ts, replay.ts (the proof with the real rules), prove.ts (both together), playout.ts
+                (blind player), generate.ts, daily-levels.ts (daily deals in Mittel and Schwer), run.mjs (bundles and runs a script)
 scripts/assemble-site.mjs  puts the Pages artifact together (deploy.yml, CI, tests/e2e/upgrade.spec.ts); --legacy = rollback
 tests/unit/     Vitest; fixtures in tests/fixtures (captured from the legacy app, first and last live version)
 ```
@@ -286,7 +292,8 @@ Optional hooks (all generic, a game without them behaves like Klondike):
 |---|---|
 | `dealRange: { min, max }` | Numbered deals: the HUD tag shows "Nr. 11.982" (plus " · <variant>" for a non-default variant), Menu → "Spiel wählen …" opens a number dialog (`data-dialog="choose-deal"`), and a `?deal=` outside the range gives the toast "Diese Spielnummer gibt es nicht …" and a random deal |
 | `randomSeed(o, random)` | Seed for "Neues Spiel" and "Zufällige Nummer" (e.g. FreeCell skips its unsolvable deals); default: engine `randomSeed()` |
-| `dealPool(o)` | "Nur lösbare Spiele" (Klondike option `solvable`) is on: the listed deals `{ has(seed), pick(random) }` that random games come from, never one of the last 200 (`recent/<game>`). The HUD tag and the menu's deal line then add " · lösbar", but only if the running deal is in the list (a number from the address bar may not be). Null = any deal. The option is no rule: it is not part of `variantKey` (same statistics) and is left out of the options when off, so saves and settings of everybody else stay as they were. An unstarted game whose options change keeps its number only if that is listed, or after "Partie neu starten": then the player asked for this very deal (`redealSeed`). On, but no list: a toast says so (`t.toast.noSolvable`) |
+| `dealPool(o)` | The deals `{ has(seed), pick(random), after?(seed) }` that random games come from, never one of the last 200 (`recent/<game>`): those of the chosen level (`o.level`, see "Levels"), else with "Nur lösbare Spiele" (Klondike option `solvable`) the solvable ones. Null = any deal. Both options are no rules: they are not part of `variantKey` (same statistics) and are left out of the options when not chosen, so saves and settings of everybody else stay as they were. An unstarted game whose options change keeps its number only if that is listed for the new ones, or if the player asked for this very deal: "Partie neu starten", or a number chosen by hand (`redealSeed`). A list is wanted but there is none: a toast says so (`missingList`, `t.toast.noLevel` / `noSolvable`) |
+| `dealLevel(seed, o)` | The level this deal is listed under for these rules, whichever level is chosen, or null (most deals are in no list). With a level chosen the HUD tag and the menu's deal line add it ("Nr. 617 · Schwer"), so a number typed by hand never claims a level it does not have; with "Nur lösbare Spiele" alone they add "lösbar" (`dealNote`) |
 | `solve(s, o, budget)` | Pure, synchronous solver → `{ status: 'solved', moves } \| 'unsolvable' \| 'unknown'`. Hints then come from it: `src/solver/` runs it in a module worker (200k nodes / 3 s for a hint, a 50k / 1 s pre-solve 500 ms after the board settles, cached per board), the hint button shows a busy state after 150 ms, a solution is adopted as the hint plan (`GameSession.adoptPlan`, followed by `planHint()` after the player's own autoplay), "nicht lösbar" is only said when proved and asked for; `unknown` falls back to `hintScore`/`isStuck`. Without `Worker` it runs on the main thread with ≤ 20k nodes / 250 ms. `moves` must replay with `applyMove` and autoplay off (list automatic moves explicitly; follow-ups are re-derived, never listed). Games with hidden cards (Spider) return a plan to the next progress point (a revealed card, a finished run; with 2 and 4 suits also a deal) and never `unsolvable`; Spider caps its search at 40k nodes |
 | `whyNot(s, from, index, to \| null, o)` | A refused tap (`to` = null) or drop gets a reason toast and the run shakes. `MoveRefusal` codes (texts in `app/game/refusal.ts`): `{ code: 'capacity', max, toEmpty }` → "Nur 3 Karten auf einmal – …" (FreeCell); `{ code: 'mixedRun' }` → "Nur Karten einer Farbe lassen sich zusammen verschieben."; `{ code: 'dealBlocked' }` → "Erst alle leeren Spalten füllen – …". A tap on the stock that `tapAction` refuses asks `whyNot(s, stock, top, null)`: `dealBlocked` toasts and shakes the face-down stock top (`BoardView.shake(c, { faceDown: true })`). `{ code: 'kingOnly' }` → "Auf eine leere Spalte passt nur ein König." and `{ code: 'sameSuit' }` → "Bei Russisch passt nur dieselbe Farbe, …" and `{ code: 'notFree' }` (the next card of a foundation with others on it) → "Auf die Ablage geht nur die unterste Karte einer Spalte." (Yukon) |
 | `followUp(s, o)` | A forced move the game makes by itself after every applied move (Spider: a finished K→A run goes to a foundation), independent of the autoplay setting. `drainFollowUps` (engine/autoplay.ts) applies it until null (≤ `MAX_FOLLOW_UPS` = 16) after the player move, each autoplay and auto-complete move, each simulated plan move and each replayed move, as uncounted steps (`applyMove(…, { count: false })`) marked `Step.follow`. One undo takes back the move with its follow-ups. Saves leave follow steps out (format v1 unchanged) and replay re-derives them; plans and `solve()` never list them. GameScreen animates a follow step after the previous flights landed plus `MOTION.collectPause`, as a collect (`RenderOptions.collect`: bottom card first, `collectStagger` 28 ms, `collectTravel` 320 ms, landing effects and one `suitComplete` only on the pile's top card) |
@@ -455,34 +462,192 @@ text, so it works offline. No solution is shipped, and the hints know nothing of
   | 3 cards, 3 passes | 18,000 | 10,305 (57.3 %) | 4,925 (27.4 %) | 2,770 (15.4 %) |
   | 3 cards, 1 pass | 60,000 | 1,579 (2.6 %) | 57,930 (96.6 %) | 491 (0.8 %) |
 
-- **`deals/daily-list.ts`:** `dailyDeal('2026-12-24')` → deal number. Pure, no "today", no time zone: pass the player's
-  local day (`localDay(new Date())`). 7,305 days, 1 January 2026 to 31 December 2045, then it starts again from the first
-  deal; null before the first day. Every deal can be won with 1 card and with 3 cards (unlimited passes), both replayed.
-  Not too hard: a simple **blind** player (`playout.ts`: sees only open cards, plays the obvious move, never undoes) wins
+- **`deals/daily-list.ts`** (Leicht) **and `deals/daily-levels-list.ts`** (Mittel, Schwer): `dailyDeal('2026-12-24')` → deal
+  number, `dailyDeal('2026-12-24', 'hard')` → another one (`DealLevel`, absent = `'easy'`, the only list until Mittel and
+  Schwer came). Pure, no "today", no time zone: pass the player's
+  local day (`localDay(new Date())`). 7,305 days, 1 January 2026 to 31 December 2045, then they start again from the first
+  deal; null before the first day. Every deal can be won with 1 card and with 3 cards (unlimited passes), both replayed; no
+  deal is in two of the three lists, in a level or in the solvable lists.
+  Leicht is not too hard: a simple **blind** player (`playout.ts`: sees only open cards, plays the obvious move, never undoes) wins
   at least 20 % of 100 games with 1 card and 10 % with 3. 7,324 of the 34,248 deals from 100,001 on passed, 19 of those
-  were not solved; on the listed ones the blind player wins 56.6 % (1 card) and 28.7 % (3 cards) on average.
-  They are on the easy side: always taking the app's hint wins 293 of the first 300 days with 1 card and 195 with 3
-  (of 300 random deals: 170 and 53).
-  **A day's deal must never change**: never generate this list anew (`tests/unit/klondike-daily.test.ts` pins all of it);
-  it may only get longer, and only before it has run out.
+  were not solved. (That player gave up when he overlooked his only move with an empty stock; `playout.ts` has been cured of
+  that since, and all numbers below are with the cured one.)
+  **Mittel and Schwer** (`scripts/klondike-deals/daily-levels.ts`) are measured like the levels of that name, with 1 card
+  **and** with 3. Mittel has the cuts of the level. Schwer is 70 to 90 % of the ranking instead of the hardest fifth: hard
+  both ways at once is harder than the level, after 90 % hardly a card goes home, and everybody has the same one deal a day.
+  Of the 202,590 deals from 300,001 on 7,388 were Mittel (83 of them not solved); of the 175,232 from
+  300,001 on 11,226 were Schwer (1,128 unsolvable, 2,793 unknown). Games won / cards left on 731 days spread over
+  the 20 years, 100 games per deal by the blind player and one by always taking the app's hint:
+
+  | Draw | Measure | Leicht | Mittel | Schwer |
+  | --- | --- | --- | --- | --- |
+  | 1 card | Blind | 89.2 % / 4.0 | 48.8 % / 18.3 | 4.1 % / 40.3 |
+  | | Hints | 95.1 % / 1.9 | 68.7 % / 11.3 | 11.9 % / 37.2 |
+  | 3 cards | Blind | 43.7 % / 22.7 | 12.2 % / 35.8 | 0.4 % / 46.8 |
+  | | Hints | 59.8 % / 16.1 | 18.2 % / 33.2 | 0.8 % / 46.8 |
+
+  **A day's deal must never change**: never generate these lists anew (`tests/unit/klondike-daily.test.ts` pins all of them);
+  they may only get longer, and only before they have run out.
 - **Chunks:** `games/klondike/index.ts` sits in the start bundle (the legacy migration needs it), so the lists hang on
   `games/klondike/play.ts`, a chunk that `app/game/load.ts` loads when Klondike is opened, and the daily list on
   `games/klondike/daily.ts`, loaded when a challenge is opened (`loadDaily`). Import `deals/daily.ts` only from lazy code;
   the day arithmetic without the list is `src/daily/days.ts`. Do not put lists into the registry: the solver worker bundles it a second time.
-- **Checks:** `tests/fixtures/klondike-solutions.json` holds 20 solutions per variant and 25 days, replayed in
+- **Checks:** `tests/fixtures/klondike-solutions.json` holds 20 solutions per variant and 25 days (15 each in Mittel and Schwer), replayed in
   milliseconds by the unit tests; `npm run deals:verify` solves and replays every listed deal (about 22 minutes on 4
-  cores; December 2026: all 59,957 entries of the solvable lists and all 7,305 days with 1 and with 3 cards).
+  cores; December 2026: all 59,957 entries of the solvable lists and all 7,305 days with 1 and with 3 cards, in Leicht, Mittel and
+  Schwer). `-- --list=daily` checks only the lists with that in their name.
+
+## Levels
+
+"Schwierigkeit", per game: **Zufällig** (default, any deal, as always), **Leicht**, **Mittel**, **Schwer**. A level changes the
+cards, never a rule: `options.level` (`src/games/level.ts`, absent = Zufällig) only decides where a new game's number comes
+from. It is relative to the chosen rules, it never touches a running game, and the statistics know nothing of it. An older
+build ignores the field and plays on (a save it writes has none; in the settings it stays until a rule of that game is changed there).
+
+- **What counts:** every listed deal was won through the app's real module (`deal`, `isLegal`, `apply`, `isWon`) under exactly
+  the rules of its variant (`scripts/deals/line.ts`). "Unknown" (budget used up) counts as not winnable. Only numbers are
+  shipped; the hints know nothing of any of this.
+- **How hard is a deal?** What a simple **blind** player makes of it in 400 games: he sees what the player sees, plays the
+  obvious, errs in 12 % of his moves, looks at most one card ahead and takes nothing back. In **FreeCell**, where every card
+  is open, he is short-sighted instead: he thinks two moves ahead along the three moves that look best, so he fills the cells
+  too early (200 games per deal). In **Spider** and **Yukon** he thinks two to eight moves ahead along the few boards that
+  look best, over the cards he can see (more suits, more moves: with less nobody would ever win with 4 suits); what counts
+  as "left" there are the face-down cards he never got to see (20 to 60 games per deal). Deals are ranked by the share of
+  games won minus the share of cards left; the second part keeps the order where hardly a game is won. **Golf** is ranked by
+  the result the game itself shows, the cards left (cleared: stock cards left as minus), because hardly anybody clears it:
+  "Leicht" there means few cards left, not a win.
+- **The cut:** the easiest fifth of the winnable deals is Leicht, a fifth around the average deal Mittel, the hardest fifth
+  Schwer. The deals between them belong to no level, so that a level is felt. Where most winnable deals are next to hopeless
+  for a person the average deal is far up in the ranking (Pyramide with one pass, TriPeaks without "Rundlauf"); Leicht and
+  Mittel then share the few that are not (`bandsAround` in `frame.ts`). Spider and Yukon have deals enough for the easiest, the
+  middle and the hardest **tenth** (`TENTHS` in `beam.ts`; Spider with 1 suit: half a tenth), so the levels lie further apart.
+- **Numbers** (December 2026). "Blind" and "Hints" are fresh games that had no say in the choice: 100 per deal by the blind
+  player, one per deal by always taking the app's hint; all deals of each level
+  (1,000; Pyramide with one pass 985 / 984 / 1,000, Klondike with one pass 506 / 506 / 795 with 1 card and 613 / 613 / 818 with 3,
+  FreeCell with 3 cells 951 / 951 / 1,000, with 2 cells 780 / 780 / 1,000, Spider with 2 suits 1,000 / 999 / 999, with 4
+  985 each, Yukon Klassisch 952 each; Spider measured on 500 deals per level with 1 suit, on 300 with 2 and 4). Per level:
+  games won / cards left on average (Golf: the result).
+
+  | Game, rules | Deals examined (winnable, unknown) | Measure | Leicht | Mittel | Schwer |
+  | --- | --- | --- | --- | --- | --- |
+  | Klondike, 1 card | 6,000 (89 %) ¹ | Blind | 98.5 % / 0.5 | 49.2 % / 19.1 | 1.4 % / 43.7 |
+  | | | Hints | 99.2 % / 0.3 | 67.0 % / 12.3 | 6.3 % / 41.8 |
+  | Klondike, 1 card, 3 passes | 6,500 (80 %) ¹ | Blind | 95.1 % / 1.6 | 43.8 % / 21.4 | 1.4 % / 43.9 |
+  | | | Hints | 99.1 % / 0.3 | 71.9 % / 10.4 | 5.7 % / 42.1 |
+  | Klondike, 1 card, 1 pass | 22,000 (18.1 %, 9,345) | Blind | 54.2 % / 17.8 | 3.8 % / 35.4 | 0.1 % / 47.1 |
+  | | | Hints | 78.9 % / 6.9 | 10.7 % / 30.5 | 0.3 % / 46.6 |
+  | Klondike, 3 cards | 8,000 (80 %) ¹ | Blind | 57.6 % / 16.3 | 13.0 % / 35.9 | 0.2 % / 48.9 |
+  | | | Hints | 79.2 % / 7.6 | 15.5 % / 34.9 | 0.9 % / 48.8 |
+  | Klondike, 3 cards, 3 passes | 12,500 (57 %) ¹ | Blind | 31.1 % / 27.4 | 2.8 % / 40.7 | 0.1 % / 49.2 |
+  | | | Hints | 63.4 % / 13.1 | 6.9 % / 37.4 | 0.2 % / 49.1 |
+  | Klondike, 3 cards, 1 pass | 155,752 (2.6 %, 1,272) | Blind | 15.5 % / 35.1 | 0.4 % / 43.5 | 0.0 % / 49.6 |
+  | | | Hints | 32.1 % / 24.9 | 1.5 % / 40.9 | 0.1 % / 49.2 |
+  | FreeCell, 4 cells | 5,500 (99.98 %, 1) | Blind | 85.0 % / 6.7 | 40.3 % / 27.9 | 4.5 % / 46.8 |
+  | | | Hints | 19.3 % / 37.6 | 9.7 % / 43.3 | 4.3 % / 46.7 |
+  | FreeCell, 3 cells | 5,500 (99.2 %, 8) | Blind | 60.2 % / 17.8 | 17.1 % / 38.7 | 0.4 % / 50.0 |
+  | | | Hints | 20.3 % / 36.5 | 12.3 % / 41.1 | 5.7 % / 46.5 |
+  | FreeCell, 2 cells | 8,000 (78.5 %, 117) | Blind | 32.1 % / 30.5 | 3.6 % / 44.6 | 0.1 % / 50.8 |
+  | | | Hints | 25.5 % / 33.6 | 10.9 % / 40.8 | 4.4 % / 47.6 |
+  | TriPeaks, Rundlauf | 5,200 (97.3 %, 0) | Blind | 67.6 % / 0.6 | 29.7 % / 1.6 | 1.6 % / 3.3 |
+  | | | Hints | 91.0 % / 0.2 | 53.2 % / 0.8 | 6.7 % / 2.5 |
+  | TriPeaks, ohne Rundlauf | 9,000 (74.0 %, 0) | Blind | 41.7 % / 1.6 | 10.5 % / 2.8 | 0.4 % / 6.2 |
+  | | | Hints | 73.5 % / 0.5 | 26.5 % / 1.7 | 1.3 % / 5.0 |
+  | Golf, Rundlauf | 5,500 (93.0 %, 0) | Blind | 22.4 % / 1.9 | 3.1 % / 5.0 | 0.5 % / 8.8 |
+  | | | Hints | 59.2 % / −0.9 | 18.0 % / 1.8 | 4.9 % / 4.9 |
+  | Golf, nur eine Dame | 11,000 (45.7 %, 0) | Blind | 4.5 % / 4.2 | 0.6 % / 7.6 | 0.1 % / 11.9 |
+  | | | Hints | 21.5 % / 1.4 | 5.0 % / 4.1 | 1.7 % / 8.0 |
+  | Golf, klassisch | 19,000 (26.7 %, 0) | Blind | 2.0 % / 5.3 | 0.2 % / 8.9 | 0.1 % / 13.2 |
+  | | | Hints | 12.8 % / 2.3 | 2.9 % / 5.1 | 1.2 % / 9.2 |
+  | Pyramide, 1 pass | 100,000 (9.4 %, 3) | Blind | 71.5 % / 1.7 | 5.5 % / 3.5 | 0.2 % / 12.1 |
+  | | | Hints | 80.8 % / 1.3 | 10.6 % / 3.0 | 1.6 % / 11.1 |
+  | Pyramide, 3 passes | 8,000 (67.4 %, 51) | Blind | 95.5 % / 0.2 | 45.8 % / 3.4 | 1.0 % / 9.9 |
+  | | | Hints | 95.8 % / 0.3 | 55.8 % / 2.9 | 3.9 % / 9.3 |
+  | Pyramide, unlimited | 8,000 (67.8 %, 0) | Blind | 99.1 % / 0.1 | 57.2 % / 3.3 | 1.3 % / 9.8 |
+  | | | Hints | 98.5 % / 0.1 | 61.3 % / 3.0 | 5.5 % / 9.2 |
+  | Spider, 1 suit | 20,000 (100 %, 0) | Blind | 93.1 % / 0.2 | 50.5 % / 4.0 | 3.7 % / 24.4 |
+  | | | Hints | 98.6 % / 0.2 | 92.8 % / 1.1 | 53.4 % / 10.7 |
+  | Spider, 2 suits | 10,000 (99.95 %, 5) | Blind | 78.7 % / 2.4 | 18.0 % / 12.6 | 0.9 % / 29.2 |
+  | | | Hints | 96.7 % / 0.6 | 78.7 % / 3.8 | 26.0 % / 19.8 |
+  | Spider, 4 suits | 10,000 (98.5 %, 153) | Blind | 21.6 % / 10.1 | 1.0 % / 20.3 | 0.0 % / 31.4 |
+  | | | Hints | 64.3 % / 5.6 | 26.3 % / 13.8 | 4.3 % / 27.3 |
+  | Yukon, Klassisch | 11,000 (86.5 %, 1,282) | Blind | 84.4 % / 1.1 | 9.0 % / 7.2 | 0.8 % / 16.6 |
+  | | | Hints | 91.2 % / 0.7 | 68.2 % / 2.5 | 38.6 % / 8.4 |
+  | Yukon, Russisch | 180,000 (6.7 %, 1,124) | Blind | 99.7 % / 0.0 | 65.1 % / 3.1 | 1.6 % / 16.9 |
+  | | | Hints | 97.4 % / 0.3 | 78.1 % / 2.6 | 31.8 % / 11.0 |
+
+  ¹ The deals of Klondike come first of all from the lists of "Nur lösbare Spiele" (unknown: see there); only with one pass
+  more numbers were looked at, never those of the "Tagesaufgabe".
+
+  **FreeCell, "Hints":** the app's hints there come from the solver and win practically every deal of every level (150 deals each:
+  all with 4 cells, 146 to 150 with 3, 145 to 150 with 2), so they say nothing about a level. The row is a player who takes
+  the hint two moves out of three and makes every third move by himself, the one whose board looks best: how much does a
+  deal forgive?
+- **What new games do with it** (`src/app/game/deal-numbers.ts`, DOM-free): `newSeedFor` picks from the level, never one of
+  the last 200 deals; "Nächstes Spiel (Nr. …)" is the next number **of the level** (`nextDeal`; not offered after a deal of
+  no level when the list has none above it); each hole of a Golf round
+  is a deal of the level, and changing the level does not end the round; "Partie neu starten" is always the same deal. A level
+  wins over "Nur lösbare Spiele" (its deals are all winnable). If there is no list (the chunk could not be loaded, or a
+  variant has none) the game is random, a toast says so, the tag names no level and no "next" deal is offered.
+- **Where it is chosen** (`src/app/shell/level-control.ts`; the choice is stored per game with a tap, `AppContext.setLevel`,
+  in the question "Neues Spiel?" only with the answer "Neues Spiel" (`levelQuestion`), and Zufällig removes the field): the menu (above "Neues Spiel"), the question "Neues Spiel?" (in the game and on the start
+  page), the sheets "Geschafft!" and "Keine Züge mehr" (below the buttons, so that nobody has to pass it), and first in the
+  rules of every game in the settings. A short note explains it: "Die Stufe ändert die Karten, nicht die Regeln. Leicht,
+  Mittel und Schwer sind lösbar, Schwer gelingt nur selten." Beside a main button the chosen level has a ring instead of
+  the full accent, so that only "Neues Spiel" is filled. The stuck sheet has no such row (its three rows of buttons must fit a phone held sideways).
+  "Neues Spiel" never needs scrolling because of the row: its buttons stick to the lower edge (`.panel > .level + .row`).
+- **A running game is never touched:** the choice counts from the next one, and the menu says "Gilt ab dem nächsten Spiel."
+  (`levelWaits`). A game without a move is dealt anew at once, also back to Zufällig (a deal of the level is no random
+  one), except a deal the player asked for himself ("Partie neu starten", or a typed number while no other level is chosen).
+- **What the screen says:** `dealNote` names the level the deal is really listed under, only while a level is chosen:
+  "Nr. 4.711 · Schwer", "3 Karten · Schwer", "Loch 3/9 · Schwer", in the menu "Spiel Nr. 4.711 · Schwer", on the sheets of
+  a finished game "Spiel Nr. 4.711 gelöst · Schwer" (Klondike: "Schwierigkeit: Schwer"). A typed number in no
+  list says nothing. On a narrow screen the rules in the middle of the tag give way first (`.hud.short`, `.hud.shorter`),
+  number and level stay whole. "Nur lösbare Spiele" shows "An", switched off for tapping, while a level is on; the
+  player's own choice there is kept and comes back with Zufällig.
+- **Spider:** the numbers of suits are called "1 Farbe", "2 Farben", "4 Farben" (without "(leicht)" and so on): they are rules,
+  and a level is relative to them. **Yukon Russisch:** only about 7 of 100 random deals can be won, so even Schwer is won more
+  often than Zufällig there (a second, independent simulated player: 12 % against 1.5 %); the note of the rule says so. It
+  is about even in Klondike with 3 cards and one pass, and close in Golf with the classic rules and Pyramide with one pass.
+- **Files:** `src/games/<id>/deals/levels-list.ts` (generated; `{}` = no lists yet), read by `withLevels` in
+  `src/games/<id>/play.ts`, a chunk per game that `app/game/load.ts` loads with the game screen. Never import them from the
+  registry or a `shelf.ts`: the start page would pay for them and the solver worker bundles the registry a second time.
+  About one character per deal (two in sparse lists).
+- **Making the lists** (`scripts/deals/`, node only; the steps are described at the top of `frame.ts`):
+
+  ```
+  npm run deals:levels -- golf measure --work=/tmp/levels --workers=4   # resumable; --minutes=55 stops in time
+  npm run deals:levels -- golf write --work=/tmp/levels                 # ranks, cuts, writes levels-list.ts
+  npm run deals:levels -- golf fixture                                  # sample with winning lines for the unit tests
+  npm run deals:levels -- golf verify                                   # solves and replays EVERY shipped deal again
+  npm run deals:levels -- golf report --sample=300                      # both measures, fresh
+  ```
+
+  `--variant=<variantKey>` and `--level=<level>` do one part. Every deal has its own dice and budgets count boards, not time,
+  so the lists do not depend on workers or interruptions. The three quick games take about half an hour on 4 cores,
+  Klondike about an hour and FreeCell half an hour on 2, Spider 3½ hours and Yukon one hour on 1. The daily deals in Mittel and
+  Schwer took ¾ of an hour on 4.
+- **A new game or variant** plugs in with one file, `scripts/deals/games/<id>.ts`, whose default export is a `LevelGame`
+  (`frame.ts`): the app's module, its shipped lists, the variants with the number of deals to look at, `solve(seed, o)` → a
+  winning line as real moves, `blind(seed, o)` → one game of the blind player per call, `left(state)`. Then run the five steps
+  and add a test file that calls `checkLevels` (`tests/unit/level-helpers.ts`) with the golden list lengths. The lists of a
+  level may change in a later version (nothing refers to them), unlike the daily list.
+- **Tests:** `tests/unit/levels.test.ts` (option, pools, new games, tags, for every game), `tests/unit/levels-quick.test.ts`
+  (lists of the quick games, solvers, blind players), `klondike-levels.test.ts`, `freecell-levels.test.ts` and
+  `levels-spider-yukon.test.ts` (the same there); `tests/e2e/levels.spec.ts` (the choice in every game, what it leaves alone,
+  the tag, a Golf round, typed numbers, small screens and large text, offline).
 
 ## Tagesaufgabe
 
-One Klondike deal per calendar day, the same for everyone, always solvable, offline. No pressure by design: no streak, no
-countdown, no reminder, no word about days that were not played; every day since 1 January 2026 can be played at any time.
+One Klondike deal per calendar day **and level** (Leicht, Mittel, Schwer), the same for everyone, always solvable, offline. One
+solved level is the tick of the day. No pressure by design: no streak, no countdown, no reminder, no word about days or levels
+that were not played; every day since 1 January 2026 can be played at any time.
 
 - **Code:** `src/daily/` (DOM-free): `days.ts` (days and months as text, whole days counted in UTC), `store.ts`
   (`DailyLog`, `runningDaily`), `model.ts` (state of a day, the most recent open day, the month's count).
   `src/app/daily/`: `today.ts` (the player's day; `onNewDay`), `card.ts` (start page, in the start bundle), `calendar.ts`
-  (lazy chunk). `App.playDaily(day)` is the one way in, `App.openCalendar(day)` the way to the calendar;
-  `new GameScreen(app, game, daily)` plays it. Address `#/daily/2026-12-24` (an older build opens the start page).
+  (lazy chunk). `App.playDaily(day, level)` is the one way in, `App.openCalendar(day)` the way to the calendar;
+  `new GameScreen(app, game, daily)` plays it. Address `#/daily/2026-12-24` for
+  Leicht, `/medium` or `/hard` behind it for the others (the build before the levels opens Leicht there, an older one the start page).
 - **The day** is the device's local date, asked anew every time (`today()`). After that a day is text: no time zones, no
   adding of 24 hours. An open start page or calendar moves on at midnight (checked every 20 s and when the app comes
   back, `onNewDay`). A game belongs to the day it was started for, also when it is finished after midnight. With the
@@ -491,9 +656,14 @@ countdown, no reminder, no word about days that were not played; every day since
   proved solvable for. "Nur lösbare Spiele" has no say. A running challenge keeps its draw mode; a changed setting deals
   a challenge without a move again at once, otherwise it counts from "Partie neu starten" (a normal game restarts by its
   own old rules, but here there is no "Neues Spiel" that would take the new ones). Settings opened from a challenge say so.
-- **Slots:** the running challenge is `daily/game` (a normal save plus `day`), the normal game stays in
-  `game/klondike`; neither ever writes the other. One challenge runs at a time: beginning another day asks first
-  (`confirm-daily`), then the old one counts as played and not won, but it never ends the win streak (it is often one left
+- **Levels:** Leicht is the list there always was, so everything stored before the levels counts as Leicht. The start page's one
+  tap begins the level played last (`settings.global.dailyLevel`, at first Leicht); the calendar ("Kalender & Stufen") offers all three
+  for the chosen day, the menu of a challenge the other two. Results are per level; a day is solved with any of them, and
+  the month counts days. In the calendar a day solved in Leicht only has its tick as ever; otherwise initials say which
+  ("MS"), and nothing marks a level that was not played.
+- **Slots:** the running challenge is `daily/game` (a normal save plus `day`), in Mittel and Schwer `daily/game-medium` and
+  `daily/game-hard`; the normal game stays in `game/klondike`; neither ever writes the other. One challenge runs at a time:
+  beginning another day or level asks first (`confirm-daily`), then the old one is removed and counts as played and not won, but it never ends the win streak (it is often one left
   overnight; "Partie neu starten" ends it, as in any game). A day already solved keeps its tick. "Neues Spiel" in a challenge
   asks what to play: the running normal Klondike game (or a new one if none is running), another day, or stay.
 - **Statistics and achievements:** a challenge is a normal Klondike game of its variant. A day whose cards were on the
@@ -501,10 +671,14 @@ countdown, no reminder, no word about days that were not played; every day since
   but no best time, no fewest moves, no "Ohne Netz" and the like. The day itself keeps its best time and its fewest
   moves of all its wins (each on its own, so they may come from two games).
 - **Storage:** `daily/<year>` = `{ v: 1, days: { "1224": [bestTimeMs, fewestMoves], "1223": 0 } }`, 0 = begun, never
-  solved; at most about 8 KB a year. Additive: `CURRENT_SCHEMA` is unchanged and older builds ignore the keys. Broken
+  solved; at most about 8 KB a year. That is Leicht; `daily/<year>-medium` and `daily/<year>-hard` have the same form (at most
+  three times 8 KB). Additive: `CURRENT_SCHEMA` is unchanged and older builds ignore the keys. After a rollback the build
+  before the levels reads and writes Leicht as always and never sees the rest; it may begin a day while a Mittel or Schwer
+  is still running. Then the one saved last is "the" running challenge, the other one comes back when it is over, and
+  beginning a third one asks about both. Broken
   entries go one by one, an unusable value is quarantined, a newer `v` is left alone. Without room or storage the ticks
   count until the app is closed.
-- **Start page:** the card costs two small reads (the year, the running game) and no list; it is after "Weiterspielen" and
+- **Start page:** the card costs a few small reads (the year and the running game, per level) and no list; it is after "Weiterspielen" and
   before the games. "Weiterspielen" itself shows whichever game was saved last, a challenge included
   (`pickContinue(…, daily)`); the Klondike tile always means the normal game.
 - **Tests:** `tests/unit/daily.test.ts` (days in several time zones, over clock changes and a leap day; log, slot,

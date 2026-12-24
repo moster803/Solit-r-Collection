@@ -68,7 +68,7 @@ describe('Yukon options and meta', () => {
           { value: 'classic', label: 'Klassisch' },
           { value: 'russian', label: 'Russisch' },
         ],
-        note: 'Russisch: Eine Karte passt nur auf die nächsthöhere Karte derselben Farbe, zum Beispiel Herz 9 auf Herz 10. Deutlich schwerer.',
+        note: 'Russisch: Eine Karte passt nur auf die nächsthöhere Karte derselben Farbe, zum Beispiel Herz 9 auf Herz 10. Deutlich schwerer: Mit Zufällig sind nur etwa 7 von 100 Spielen lösbar. Leicht, Mittel und Schwer sind immer lösbar, darum ist hier selbst Schwer oft leichter als Zufällig.',
       },
     ]);
     expect(yukon.pileIds(classic)).toEqual(['f0', 'f1', 'f2', 'f3', 't0', 't1', 't2', 't3', 't4', 't5', 't6']);

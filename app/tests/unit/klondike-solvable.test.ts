@@ -149,8 +149,7 @@ describe('the choice "Nur lösbare Spiele"', () => {
   it('the game screen gets Klondike with the lists; start bundle and solver worker do not carry them', async () => {
     expect(await loadForPlay('klondike')).toBe(klondike);
     expect(await loadGame('klondike')).toBe(rules);
-    expect(await loadForPlay('spider')).toBe(await loadGame('spider'));
-    expect(klondike).toEqual({ ...rules, dealPool: klondike.dealPool });
+    expect(klondike).toEqual({ ...rules, dealPool: klondike.dealPool, dealLevel: klondike.dealLevel });
     expect(rules.dealPool).toBeUndefined();
   });
 

@@ -7,21 +7,23 @@ import { t } from '../../src/app/i18n';
 import { pickContinue, tileStats } from '../../src/app/shell/launcher-model';
 import { addMonths, dayAt, dayIndex, monthOf, monthPage } from '../../src/daily/days';
 import { dayInfo, hasChallenge, monthCount, newestOpenDay } from '../../src/daily/model';
-import { DAILY_SAVE_KEY, DailyLog, runningDaily, yearKey } from '../../src/daily/store';
+import { DailyLog, dailySaveKey, runningDailies, runningDaily, yearKey } from '../../src/daily/store';
+import { DEAL_LEVELS, type DealLevel } from '../../src/games/level';
 import { GameSession } from '../../src/engine/session';
 import { klondike, normalizeOptions } from '../../src/games/klondike';
 import { dailyKlondike } from '../../src/games/klondike/daily';
 import { GAMES } from '../../src/games/registry';
 import { parseRoute, routeHash, sameRoute } from '../../src/app/router';
 import { Kv, MemoryStorage } from '../../src/persist/kv';
+import { validateSettings } from '../../src/settings/settings';
 import { clearSavedGame, gameKey, loadSavedGame, peekSavedGame, saveGame } from '../../src/persist/savegame';
 import { emptyStats, recordStarted, recordWin } from '../../src/stats/stats';
 
 const kvOf = (quota?: number): Kv => new Kv(new MemoryStorage(quota));
-const daily = (day: string): { key: string; day: string } => ({ key: DAILY_SAVE_KEY, day });
+const daily = (day: string, level: DealLevel = 'easy'): { key: string; day: string } => ({ key: dailySaveKey(level), day });
 /** A game of `day` with a few moves. */
-function game(day: string, moves = 4): GameSession<ReturnType<typeof normalizeOptions>> {
-  const s = GameSession.deal(klondike, dailyKlondike.deal(day) as number, dailyKlondike.options({}));
+function game(day: string, moves = 4, level: DealLevel = 'easy'): GameSession<ReturnType<typeof normalizeOptions>> {
+  const s = GameSession.deal(klondike, dailyKlondike.deal(day, level) as number, dailyKlondike.options({}));
   for (let i = 0; i < moves; i++) s.play(s.hint() ?? s.legalMoves()[0]!, 'off');
   return s;
 }
@@ -129,8 +131,8 @@ describe('DailyLog', () => {
     const log = new DailyLog(kv);
     expect([log.begun('2026-12-24'), log.solved('2026-12-24')]).toEqual([false, null]);
     log.markBegun('2026-12-24');
-    log.recordWin('2026-12-23', 201_400, 118);
-    log.recordWin('2027-01-01', 90_000, 99);
+    log.recordWin('2026-12-23', 'easy', 201_400, 118);
+    log.recordWin('2027-01-01', 'easy', 90_000, 99);
     expect([log.begun('2026-12-24'), log.solved('2026-12-24')]).toEqual([true, null]);
     expect(log.solved('2026-12-23')).toEqual({ timeMs: 201_400, moves: 118 });
     // a new start of the app reads the same
@@ -143,9 +145,9 @@ describe('DailyLog', () => {
 
   it('keeps the best time and the fewest moves of all wins, each on its own; beginning again changes nothing', () => {
     const log = new DailyLog(kvOf());
-    log.recordWin('2026-12-24', 200_000, 120);
-    log.recordWin('2026-12-24', 180_000, 130);
-    log.recordWin('2026-12-24', 300_000, 110);
+    log.recordWin('2026-12-24', 'easy', 200_000, 120);
+    log.recordWin('2026-12-24', 'easy', 180_000, 130);
+    log.recordWin('2026-12-24', 'easy', 300_000, 110);
     log.markBegun('2026-12-24');
     expect(log.solved('2026-12-24')).toEqual({ timeMs: 180_000, moves: 110 });
   });
@@ -154,7 +156,7 @@ describe('DailyLog', () => {
     const kv = kvOf();
     const log = new DailyLog(kv);
     let bytes = 0;
-    for (let i = 0; i < 3652; i++) log.recordWin(dayAt(i), 3_599_999, 1234);
+    for (let i = 0; i < 3652; i++) log.recordWin(dayAt(i), 'easy', 3_599_999, 1234);
     for (const k of kv.keys()) bytes += k.length + kv.getRaw(k)!.length;
     expect(kv.keys()).toHaveLength(10);
     expect(bytes).toBeLessThan(100_000);
@@ -172,13 +174,13 @@ describe('DailyLog', () => {
     expect(log.solved('2026-01-01')).toEqual({ timeMs: 1000, moves: 90 });
     // solved, but nobody knows how fast: the tick stays, the numbers are filled in by the next win
     expect(log.solved('2026-01-02')).toEqual({ timeMs: 0, moves: 0 });
-    log.recordWin('2026-01-02', 5000, 80);
+    log.recordWin('2026-01-02', 'easy', 5000, 80);
     expect(log.solved('2026-01-02')).toEqual({ timeMs: 5000, moves: 80 });
     expect([log.begun('2026-01-03'), log.begun('2026-01-04'), log.begun('2026-01-05')]).toEqual([false, false, true]);
     expect(log.solved('2026-01-06')).toEqual({ timeMs: 2001, moves: 0 });
     for (const y of ['2027', '2028', '2029']) expect(log.begun(`${y}-01-01`), y).toBe(false);
     expect(kv.has('daily/2027.corrupt')).toBe(true);
-    log.recordWin('2027-01-02', 1, 1);
+    log.recordWin('2027-01-02', 'easy', 1, 1);
     expect(new DailyLog(kv).solved('2027-01-02')).toEqual({ timeMs: 1, moves: 1 });
   });
 
@@ -187,7 +189,7 @@ describe('DailyLog', () => {
     kv.set(yearKey('2026'), { v: 2, other: true });
     const raw = kv.getRaw(yearKey('2026'));
     const log = new DailyLog(kv);
-    log.recordWin('2026-12-24', 1000, 90);
+    log.recordWin('2026-12-24', 'easy', 1000, 90);
     expect(kv.getRaw(yearKey('2026'))).toBe(raw);
     expect(kv.keys()).toEqual(['daily/2026']);
     // it still counts until the app is closed
@@ -201,8 +203,8 @@ describe('DailyLog', () => {
       const log = new DailyLog(kv);
       log.markBegun('2026-12-24');
       expect(log.begun('2026-12-24')).toBe(true);
-      log.recordWin('2026-12-24', 1000, 90);
-      log.recordWin('2026-12-23', 1000, 90);
+      log.recordWin('2026-12-24', 'easy', 1000, 90);
+      log.recordWin('2026-12-23', 'easy', 1000, 90);
       expect(log.solved('2026-12-24')).toEqual({ timeMs: 1000, moves: 90 });
       expect(newestOpenDay('2026-12-24', log)).toBe('2026-12-22');
       expect(runningDaily(kv)).toBeNull();
@@ -213,25 +215,102 @@ describe('DailyLog', () => {
   it('two open windows do not overwrite each other', () => {
     const kv = kvOf();
     const [a, b] = [new DailyLog(kv), new DailyLog(kv)];
-    a.recordWin('2026-12-22', 1000, 90);
-    b.recordWin('2026-12-23', 2000, 95);
-    a.recordWin('2026-12-24', 3000, 99);
+    a.recordWin('2026-12-22', 'easy', 1000, 90);
+    b.recordWin('2026-12-23', 'easy', 2000, 95);
+    a.recordWin('2026-12-24', 'easy', 3000, 99);
     for (const log of [a, b, new DailyLog(kv)]) expect(monthCount('2026-12', log)).toEqual({ done: 3, all: 31 });
+  });
+});
+
+describe('the levels of a day', () => {
+  const [day, other] = ['2026-12-24', '2026-12-23'];
+
+  it('Leicht is what the live build knows; Mittel and Schwer have names of their own', () => {
+    const kv = kvOf();
+    // written by the build before the levels
+    kv.set('daily/2026', { v: 1, days: { '1223': [201_400, 118], '1222': 0 } });
+    const before = kv.getRaw('daily/2026');
+    const log = new DailyLog(kv);
+    expect(log.solvedLevels(other)).toEqual(['easy']);
+    expect(log.solved(other)).toEqual({ timeMs: 201_400, moves: 118 });
+    expect(DEAL_LEVELS.map((l) => log.begun('2026-12-22', l))).toEqual([true, false, false]);
+    log.recordWin(day, 'medium', 90_000, 100);
+    log.markBegun(day, 'hard');
+    log.recordWin(other, 'hard', 80_000, 99);
+    // the live build's own value is not touched: after a rollback it reads what it wrote
+    expect(kv.getRaw('daily/2026')).toBe(before);
+    expect(JSON.parse(kv.getRaw('daily/2026-medium')!)).toEqual({ v: 1, days: { '1224': [90_000, 100] } });
+    expect(JSON.parse(kv.getRaw('daily/2026-hard')!)).toEqual({ v: 1, days: { '1224': 0, '1223': [80_000, 99] } });
+    // … and what it writes meanwhile is there again afterwards
+    kv.set('daily/2026', { v: 1, days: { '1223': [201_400, 118], '1222': 0, '1224': [70_000, 98] } });
+    expect(new DailyLog(kv).solvedLevels(day)).toEqual(['easy', 'medium']);
+    expect(DEAL_LEVELS.map((l) => dailySaveKey(l))).toEqual(['daily/game', 'daily/game-medium', 'daily/game-hard']);
+  });
+
+  it('one solved level is a solved day; best time and moves per level; the month counts days', () => {
+    const log = new DailyLog(kvOf());
+    log.recordWin(day, 'hard', 90_000, 100);
+    expect(dayInfo(day, day, null, log)).toEqual({ day, state: 'solved', levels: ['hard'], level: 'hard', done: { timeMs: 90_000, moves: 100 } });
+    expect(newestOpenDay(day, log)).toBe(other);
+    expect(monthCount('2026-12', log)).toEqual({ done: 1, all: 31 });
+    log.recordWin(day, 'easy', 60_000, 120);
+    log.recordWin(day, 'hard', 95_000, 95);
+    expect([log.solved(day), log.solved(day, 'medium'), log.solved(day, 'hard')]).toEqual([{ timeMs: 60_000, moves: 120 }, null, { timeMs: 90_000, moves: 95 }]);
+    expect(monthCount('2026-12', log)).toEqual({ done: 1, all: 31 });
+    // a repetition is one per level: every level has other cards
+    expect(DEAL_LEVELS.map((l) => log.begun(day, l))).toEqual([true, false, true]);
+  });
+
+  it('the level that stands for a day: the running one, else the last one played, but a solved one on a solved day', () => {
+    const log = new DailyLog(kvOf());
+    log.recordWin(other, 'medium', 1000, 90);
+    expect(dayInfo(day, day, null, log).level).toBe('easy');
+    expect(dayInfo(day, day, null, log, 'hard')).toMatchObject({ level: 'hard', state: 'open', levels: [] });
+    expect(dayInfo(day, day, { day, level: 'medium' }, log, 'hard')).toMatchObject({ level: 'medium', state: 'running', done: null });
+    expect(dayInfo(other, day, null, log, 'hard')).toMatchObject({ level: 'medium', state: 'solved' });
+    expect(dayInfo(other, day, null, log, 'medium').level).toBe('medium');
+  });
+
+  it('a running game in Mittel or Schwer is not in the slot the live build reads', () => {
+    const kv = kvOf();
+    saveGame(kv, game(day, 4, 'hard'), 200, daily(day, 'hard'));
+    expect(kv.keys()).toEqual(['daily/game-hard']);
+    expect(runningDaily(kv)).toMatchObject({ day, level: 'hard', seed: dailyKlondike.deal(day, 'hard') });
+    // the live build begins today's Leicht after a rollback; both are still there, the later one counts
+    saveGame(kv, game(day), 300, daily(day));
+    expect(runningDailies(kv).map((x) => x.level)).toEqual(['easy', 'hard']);
+    expect(runningDaily(kv)?.level).toBe('easy');
+    clearSavedGame(kv, 'klondike', dailySaveKey('easy'));
+    expect(runningDaily(kv)?.level).toBe('hard');
+  });
+
+  it('the solved levels are listed like in a sentence', () => {
+    expect([['Mittel'], ['Leicht', 'Schwer'], ['Leicht', 'Mittel', 'Schwer']].map(t.daily.solvedIn)).toEqual(['Geschafft in Mittel', 'Geschafft in Leicht und Schwer', 'Geschafft in Leicht, Mittel und Schwer']);
+  });
+
+  it('every day of ten years has three different deals', () => {
+    for (let i = 0; i < 3652; i++) expect(new Set(DEAL_LEVELS.map((l) => dailyKlondike.deal(dayAt(i), l))).size, dayAt(i)).toBe(3);
+  });
+
+  it('the level played last is remembered; anything else is Leicht', () => {
+    const settings = (dailyLevel: unknown) => validateSettings({ v: 1, global: { dailyLevel }, games: {} })?.global.dailyLevel;
+    expect([settings('hard'), settings('medium'), settings(undefined), settings('schwer')]).toEqual(['hard', 'medium', 'easy', 'easy']);
   });
 });
 
 describe('the state of a day', () => {
   const log = new DailyLog(kvOf());
-  log.recordWin('2026-12-23', 1000, 90);
+  log.recordWin('2026-12-23', 'easy', 1000, 90);
   log.markBegun('2026-12-22');
-  log.recordWin('2026-12-26', 1000, 90); // the clock was ahead once
-  const state = (day: string, running: string | null = null): string => dayInfo(day, '2026-12-24', running, log).state;
+  log.recordWin('2026-12-26', 'easy', 1000, 90); // the clock was ahead once
+  const run = (day: string): { day: string; level: DealLevel } => ({ day, level: 'easy' });
+  const state = (day: string, running: string | null = null): string => dayInfo(day, '2026-12-24', running ? run(running) : null, log).state;
 
   it('open, running, solved, future', () => {
     expect([state('2026-12-24'), state('2026-12-23'), state('2026-12-22'), state('2026-01-01'), state('2026-12-25'), state('2027-01-01')]).toEqual(['open', 'solved', 'open', 'open', 'future', 'future']);
     expect(state('2026-12-24', '2026-12-24')).toBe('running');
     // a solved day that is played again: running, and its best is still known
-    expect(dayInfo('2026-12-23', '2026-12-24', '2026-12-23', log)).toEqual({ day: '2026-12-23', state: 'running', done: { timeMs: 1000, moves: 90 } });
+    expect(dayInfo('2026-12-23', '2026-12-24', run('2026-12-23'), log)).toEqual({ day: '2026-12-23', state: 'running', levels: ['easy'], level: 'easy', done: { timeMs: 1000, moves: 90 } });
     // the clock was set back: what was begun or solved can still be played
     expect([state('2026-12-25', '2026-12-25'), state('2026-12-26')]).toEqual(['running', 'solved']);
   });
@@ -258,10 +337,10 @@ describe('the save slot', () => {
     const s = game('2026-12-24');
     saveGame(kv, s, 200, daily('2026-12-24'));
     expect(kv.getRaw(gameKey('klondike'))).toBe(ownRaw);
-    expect(loadSavedGame(kv, klondike, DAILY_SAVE_KEY)).toMatchObject({ day: '2026-12-24', outcome: 'replayed', session: { seed: s.seed } });
+    expect(loadSavedGame(kv, klondike, dailySaveKey('easy'))).toMatchObject({ day: '2026-12-24', outcome: 'replayed', session: { seed: s.seed } });
     expect(loadSavedGame(kv, klondike)!.day).toBeUndefined();
     expect(peekSavedGame(kv, 'klondike')).not.toHaveProperty('day');
-    clearSavedGame(kv, 'klondike', DAILY_SAVE_KEY);
+    clearSavedGame(kv, 'klondike', dailySaveKey('easy'));
     expect(kv.getRaw(gameKey('klondike'))).toBe(ownRaw);
     expect(runningDaily(kv)).toBeNull();
   });
@@ -276,7 +355,7 @@ describe('the save slot', () => {
       saveGame(kv, game('2026-12-24'), 1, daily(day));
       expect(runningDaily(kv), day).toBeNull();
     }
-    kv.storage!.setItem(kv.fullKey(DAILY_SAVE_KEY), '{"v":2,"game":"klon');
+    kv.storage!.setItem(kv.fullKey(dailySaveKey('easy')), '{"v":2,"game":"klon');
     expect(runningDaily(kv)).toBeNull();
   });
 
@@ -294,7 +373,7 @@ describe('start page', () => {
     saveGame(kv, own, 100);
     saveGame(kv, game('2026-12-24'), 200, daily('2026-12-24'));
     const pick = () => pickContinue(GAMES, (id) => peekSavedGame(kv, id), runningDaily(kv));
-    expect(pick()).toMatchObject({ day: '2026-12-24', variant: '1 Karte', entry: { id: 'klondike' }, save: { savedAt: 200 } });
+    expect(pick()).toMatchObject({ day: '2026-12-24', level: 'easy', variant: '1 Karte · Leicht', entry: { id: 'klondike' }, save: { savedAt: 200 } });
     saveGame(kv, own, 300);
     expect(pick()!.day).toBeUndefined();
     clearSavedGame(kv, 'klondike');
@@ -311,12 +390,17 @@ describe('start page', () => {
 });
 
 describe('address and texts', () => {
-  it('#/daily/<day>; anything else is the start page', () => {
-    expect(parseRoute('#/daily/2026-12-24')).toEqual({ name: 'daily', day: '2026-12-24' });
-    expect(routeHash({ name: 'daily', day: '2026-12-24' })).toBe('#/daily/2026-12-24');
-    for (const h of ['#/daily', '#/daily/heute', '#/daily/2026-1-1', '#/daily/<b>']) expect(parseRoute(h), h).toEqual({ name: 'launcher' });
-    expect(sameRoute({ name: 'daily', day: '2026-12-24' }, { name: 'daily', day: '2026-12-23' })).toBe(false);
-    expect(sameRoute({ name: 'daily', day: '2026-12-24' }, { name: 'daily', day: '2026-12-24' })).toBe(true);
+  it('#/daily/<day>[/<level>]; anything else is the start page', () => {
+    const route = (day: string, level: DealLevel = 'easy') => ({ name: 'daily', day, level }) as const;
+    // an old bookmark is Leicht, and Leicht keeps the old address
+    for (const [hash, level] of [['#/daily/2026-12-24', 'easy'], ['#/daily/2026-12-24/medium', 'medium'], ['#/daily/2026-12-24/hard', 'hard']] as const) {
+      expect(parseRoute(hash)).toEqual(route('2026-12-24', level));
+      expect(routeHash(route('2026-12-24', level))).toBe(hash);
+    }
+    for (const h of ['#/daily', '#/daily/heute', '#/daily/2026-1-1', '#/daily/<b>', '#/daily/2026-12-24/extrem']) expect(parseRoute(h), h).toEqual({ name: 'launcher' });
+    expect(sameRoute(route('2026-12-24'), route('2026-12-23'))).toBe(false);
+    expect(sameRoute(route('2026-12-24'), route('2026-12-24', 'hard'))).toBe(false);
+    expect(sameRoute(route('2026-12-24'), route('2026-12-24'))).toBe(true);
   });
 
   it('German dates', () => {

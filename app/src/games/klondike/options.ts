@@ -3,6 +3,7 @@
  * index.ts so the launcher (games/klondike/shelf.ts) can use them without the rules.
  */
 
+import { levelOption } from '../level';
 import type { KlondikeOptions } from './rules';
 
 export const DEFAULT_OPTIONS: KlondikeOptions = { draw: 1, passes: 'unlimited', scoring: 'none' };
@@ -14,6 +15,7 @@ export function normalizeOptions(raw: unknown): KlondikeOptions {
     passes: r.passes === 1 || r.passes === 3 || r.passes === 'unlimited' ? r.passes : DEFAULT_OPTIONS.passes,
     scoring: r.scoring === 'standard' || r.scoring === 'cash' || r.scoring === 'none' ? r.scoring : DEFAULT_OPTIONS.scoring,
     ...(r.solvable === true ? { solvable: true as const } : {}),
+    ...levelOption(r),
   };
 }
 

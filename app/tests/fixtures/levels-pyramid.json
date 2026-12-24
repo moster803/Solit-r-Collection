@@ -1,0 +1,71 @@
+{
+ "p1": {
+  "easy": {
+   "9476": "WYB..dfB..XdBQRB.VdBPaB.KdB..LdB.dfB...ZdBSTBNbBGUB.MdBHOBJfB.IdB.DdB....EdB.FdBCfB.BdBAeB",
+   "29092": "ZbBadB.WdB.dfB..XdB.UdB.VdB..dfB.PdB.TdBOYBReB.SdB.NdB.dfB.QdB.MdB.JdB.LdB.KdB..GdB.edB.dfB.HdBDIBEFBBCBAeB",
+   "50094": "VfBbfBWXBadB.PdB..QdB.dfB.YdBRZBTfBSeB.KdB.LdB...edB.GdB.NdB.MdBHIBEeB...DdB..UdBOeB...BdB.JdBFeB.CdBAeB",
+   "68342": "XdB...YdBRWBQZBSfB.adB..VdBPbBKLBGMBHfB.TdB.UdBOeBNeBIJBDFBEeB.CdB.BdB.dfB..dfB....AdB",
+   "89714": "WaBXZBQbB..edB.dfB..UdB.TdBOeB....YdB....edB.edB.RdB.dfB..SdBMfBNeBJVBLPBKeB.GdB.edBHeBIeBEFBCeB..DdBBeBAfB"
+  },
+  "medium": {
+   "8891": "VfBYaBZdBSTBNXB..dfB...WdBPeB.RdB...dfB....MdB...QdBKeB.dfB.IdB.bdB.edBLeB.GdB.UdBHOBDeB.EdBBJBFeBCeBAeB",
+   "27393": "YfBVWB.dfB.adB...ZdB.PdB..TdB..bdB.edB..SdB.UdBOeBNeB.....XdB.RdBMeBQeBKfBILBHJBEFBCGBDeB.BdBAeB",
+   "47446": "VfBXfBadB...YdBRWBPfB.edB...ZdBQTBKfB.SdB..LdBGeB..MdB..bdBNUB.edB.HdB.DdB..OdBIJB..edB.edB.EdBBeBFeBCeBAeB",
+   "69114": "VWBPYBadB.ZdB.XdBQfB.......RdB..edB..bdBTUB..KdB.SdBLNBMeBHfBGIBDEBBeBOeBJeBFeBCfB.dfB..AdB",
+   "90204": "XfBZaBbdBTUB..YdBORB.dfB.SdBMVBNWBJQB.dfB.LdB.dfB.....PdB..KdBGHB...IdBFeBEeB.edB.edB..DdB.edBBeBCeB.edBAeB"
+  },
+  "hard": {
+   "5947": "XYBabBZdBTfB.SdB..UdB.WdB.dfB......QdB....NdB.dfB..edB..RdBLOB.JdB..VdBMPBKeBGIBFHBDEBCeBBeBAfB",
+   "17819": "YfBVaBWdB...XdB.PdB..dfB.dfB.edB.QdB.RdB.ZdBKSBTeBLNBGfB..MdBHbBUeBIeBEOB...JdBDFB...BdB..CdB.AdB",
+   "28770": "ZfBdfBWaBXYB....dfB...RdB.VdBPQBKSB...bdBLUBGTB.NdB.MdBHeBOeBJeBDeBIeBEFBBfBCeBAeB",
+   "38529": "bfBWZBadB....XdBQfB......VdB..YdBReB.edB.LdB..SdBMUB.TdB.edB.NdBIeBHeB.EdB.dfB.OdBJeBPeBKeBFeBCGB.DdBBeBAfB",
+   "49296": "VXBZdB.adB.bdBUYB.TdB..OdB.SdB...dfB.dfB....WdBPfB.RdBMQBKNBLeBJeBHeB...dfB.IdBEFB..GdB.CdB.DdBBeBAeB"
+  }
+ },
+ "p3": {
+  "easy": {
+   "646": "WXBQaBZbBTYBRfBLUBOSB.VdB..NdB...PdBJKB.GdB........MdB......HdBDfB../........IdB....FdB...../.EdBBfBCeBAfB",
+   "2180": "VfBafBWZB...TdB..YdB.PdB..XdBRfBQeBLbBSUBNfBKeBGOB......JdB...MdBIeB...HdBEFBDeBCeBBeB...AdB",
+   "3587": "VaBXZB.TdB.....dfB.WdBPbB.......YdBSfB..UdBNOB...QdBJKB..../RdBMfBILBFfB.HdB....EdB..GdB...CdB...DdBBeB..../.....AdB",
+   "5074": "ZfBafBTXBWYBRbB.SdBMUB..VdBPeB.dfB..OdB.QdB.NdB..KdB..LdBHIB.EdB...JdB.dfB...FdB..CdB./..GdB...DdBBeB..../.AdB",
+   "6714": "afBbfBXYB..VdB.ZdBRSBTUB.WdBMQB.OdB.LdB..HdB........NdBJfB...PdB...dfB.IdBEFB/.........KdB...CdB./.GdB..DdB...edB.edB...edB.BdBAeB"
+  },
+  "medium": {
+   "725": "VZBWdB.PdB.....dfB.dfB...XdB.dfB..QdB.....KdB.YdBRaBLbBSTB....GdB/MdB...HdB.DdB...NdBIeB..UdB.EdBBeB...OdB/...JdB.edBFeBCfBAeB",
+   "2249": "YfBVaB.....dfB..XdBRWBPfBQZBTbBUfB..LdB......OdB.KdB....SdB...GdB/NdB....JdB........MdBIeB.HdBDFB.../.EdB...CdB.BdB.edB..edB.edBAeB",
+   "3847": "YbB.adB...........VdB...XdBRfB...WdBQUBLZB.SdB..dfB../MdBHPBKfB...GdB.TdBOfBNeB...IdB..JdB.....DdB.FdB../EdB..BdB.CdBAeB",
+   "5300": "XZBYaBTWB.dfB.SdB.VdB.PdB.NdB..dfB.RdB.MdB...QdB.LdB..dfB...bdB..KdBGUB..dfB./HdBDIB.EdB....OdB..BdB../.JdB...FdBCeBAeB",
+   "6799": "YdB..WdB..ZdB..dfB....VdB.....XdBReB.dfB...adBSTB.PdB.../.NdB.QdBKfBLbBGMBHeB..IdBEfB.UdB....OdB..JdB../FdBCDB..BdB.AdB"
+  },
+  "hard": {
+   "779": "YaBWdB.bdB.ZdB.....dfB..TdB..dfB......dfB..VdB.XdBRSBNUBOQBLfB..MdBHJB.PdB/KdB...IdBFeB.GdB....EdB..DdB../CdB.BdB....AdB",
+   "2433": "XbB..WdB....YdBRaB.QdB.ZdBSVBMPB..KdB.dfB.LdBGfB.dfB..HdB......../DdB..TdB........NdBIfBEUB..../.BdB.....OdBJeB.FdBCeB.AdB",
+   "3768": "VfBbfB.........YdB.....ZdBSXBRWBQeBLaBUfB...PdB..MdBHTB.dfB.NdB../OdB........IdB.JdBFKB..EdBCeB.GdBDeB....BdB/...AdB",
+   "5100": "XZB..bdB..adBTYBRfBSVB...............dfB.dfB...dfB/NdB.UdBOWBPQB....JdB...LdB...KdBGMBIeB.......HdBDeB/...EdBBFB.CdB......AdB",
+   "6652": "afB.bdB.XdB......WdB..dfB..ZdB...dfB....UdB..TdB..YdB/QdB..SdB...RdBMOB.NdBILBHJBEVB.....PdB.KdB../FdB...GdB.DdBBfB....CdBAeB"
+  }
+ },
+ "pu": {
+  "easy": {
+   "746": "............VdB..dfB........./........WdB............./..PdBXeB...QdBKfB..............YdB./.......RdBLbBGaB...ZdB....../..SdBMfB............/HdBDUB..........TdBNOBIfBEeB.../......BdB.JdB.../.FdB......CdB./AdB",
+   "2194": "VWBPfB....dfB....XdBQaBKYBRbB..........dfB...../.UdB...ZdBSTBLOB.....GdB.........../.MdB..............HdB../...........DdB..../.NdBIfB.EdBBJB..FdB...CdB......./..AdB",
+   "3597": "XfBdfBZaBTYBSfBRbBMNBIUB.........dfB...OdB.........../........JdB............/FdB..............VdB.WdB..../......PdB......QdB..../.........KdB...LdB../.HdBEGBCDB...BdB.AdB",
+   "5073": "YfBVXBZbBSaB.dfB......RdBMWBPTBNUB...dfB............./..IdB..OdBJQBLfB................/FdB....HdBEeB..CdB.....KdB......./.GdB..DdB.........BdB./........AdB",
+   "6659": "VXBYbBRfB..WdBPaB.......dfB.QdB...........dfB..KdB/...........LdB......./.......GdB...ZdB......./SdBMUBHTBDfBNOB..IdB.......EdB....../.BdB..........JdB./.FdBCeB.....AdB"
+  },
+  "medium": {
+   "717": "VfBWYBPaB.....dfB....XdBRfB.QdBKLB........GdB..dfB.../........ZdB..........SdB/.....MdB.HdB..DdB......../....TdBNbB.........IdB/......EdB...../...BdB.......UdB/.....OdB.../...JdB..../.FdB...CdB.AdB",
+   "2199": "VaB.dfB.dfB..WdBPXB.QdB........KdB.......dfB.../..YdB.............../RdBLZBTbB.....GdB.....SdB.MdB...../.UdBNOBHJB..DdB...IdBEFBCfB....BdB../AdB",
+   "3815": "WfBXYBQfB.....dfB.....dfB....RdB........./........LdB............VdB/.PdBKbB.....ZdB............/SdB..........MdB....../..HdB.adBGUB..TdBDNB.IdB......../.EdBOeB...JdB....../FdBBCB....AdB",
+   "5320": "VfBWbBPaBUdB..........XdB.........dfB..../.YdBRZBSfBQTBLfB........KdBGOB.........../.MdB.............HdB..../.......DdB........./....NdBIJB..........EdB./.BdB....FdB......../..CdB........AdB",
+   "6760": "XYBabB......dfB.RdB....dfB............/..VdB...ZdBSfB.....MdB.TdBNUBIWB........./.....OdB.........../JdB...FdB...PdB..QdB......./...KdB..LdB.GdB...HdBDfB../..EdB....BdB./.CdBAeB"
+  },
+  "hard": {
+   "807": "ZaBTVB.......WdBPYBSfB.....dfB...........dfB/....NdB...........XdBRbB...../.MdBIUB.............QdB..../...........KdB...../.LdBHOB......EdB......../...GdB.......DdBBfB.JdB../...FdB....CdB...AdB",
+   "2458": "YfBWbB..........VdB............./....PdB.......XdBRfB.........../.QdB........LdB.........../.....ZdBKSBGfB............./.MdB..HdBaeB.............TdBDNBIfB./.....EdB......../..UdB....OdBBJBFeB.CdB...../..AdB",
+   "3806": "WZB..VdB....PdB..dfB............dfB.../...XdB.QdBKaB..............TdB./..........YdBRSB....../.......LdBGNB......../MdBIbB.HdBDUBOfBEJB.BdB.FdB.....CdBAfB",
+   "5087": "XaB......dfB......VdB......dfB...../.......YdB............./.RdB.........ZdBSfB........TdB./...........NdB...../.....bdB......UdBOWB..../.PdB....QdBJLBKMB......GdB..HdB/.......DdB../..IdB....../EdB.......BdB/FdB....CdBAfB",
+   "6640": "WYB..dfB..dfB......XdBQfB..dfB..RdB.........ZdBLSBMVBPaBHTBNbBIUBKOB/...EdB....GdB........../DdB......BdB..JdB..FdB...../...CdB.......AdB"
+  }
+ }
+}

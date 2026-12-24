@@ -10,6 +10,7 @@
 
 import { GAMES, loadGame } from '../games/registry';
 import { loadDaily, loadForPlay, type DailyPlay } from './game/load';
+import type { DealLevel } from '../games/level';
 import type { AnyGameModule } from '../games/types';
 import { AppContext, IS_BETA } from './context';
 import { h } from './dom';
@@ -20,13 +21,14 @@ import { Dialogs, type DialogHandle } from './shell/dialogs';
 import { renderLauncher } from './shell/launcher';
 import { launcherSections } from './shell/launcher-model';
 import { noticeToast, toast } from './shell/toast';
+import { levelQuestion } from './shell/level-control';
 import { buildSettingsBody } from './shell/settings-view';
 import { buildStatsBody } from './shell/stats-view';
 import { applyAppearance } from './theme';
 import { motionLevel, setAnimationSetting } from './motion';
 import { installFeedback, type FeedbackPlayer } from './feedback-player';
 import { EASE, MOTION } from '../render/motion';
-import { runningDaily } from '../daily/store';
+import { dailySaveKey, runningDailies, runningDaily, type DailySave } from '../daily/store';
 import { dayInfo } from '../daily/model';
 import { onNewDay, today } from './daily/today';
 import { refreshDailyCard } from './daily/card';
@@ -98,15 +100,16 @@ export class App {
       try {
         if (r.name === 'daily') {
           this.flushSave(); // a first move is saved with a delay
-          const running = runningDaily(this.ctx.kv);
+          const running = this.runningBut(opts.leave);
+          const here = running.find((x) => x.day === r.day && x.level === r.level) ?? null;
           // an address from the history or a bookmark: a day without a challenge (yet) …
-          const found = dayInfo(r.day, today(), running?.day ?? null, this.ctx.daily).state === 'future' ? null : await loadDaily(r.day);
+          const found = dayInfo(r.day, today(), here, this.ctx.daily).state === 'future' ? null : await loadDaily(r.day, r.level);
           // … or not the one that is running: never replaced without asking
-          const ask = found && running && running.day !== r.day && !opts.leave;
+          const ask = found && running.length > 0 && !here;
           if (!found || ask) {
             if (token !== this.showToken) return;
             await this.showLauncherInstead();
-            if (ask) this.playDaily(r.day);
+            if (ask) this.playDaily(r.day, r.level);
             else toast(t.daily.none, 4000);
             return;
           }
@@ -124,6 +127,8 @@ export class App {
       this.game = screen;
       this.mount(screen.root);
       screen.start(opts);
+      // one tap on the start page begins the next day in the same level
+      if (r.name === 'daily') this.ctx.setDailyLevel(r.level);
       if (r.name === 'play' && r.deal !== null) {
         // don't re-deal on reload
         history.replaceState(history.state, '', routeHash({ name: 'play', game: r.game, deal: null }));
@@ -191,35 +196,48 @@ export class App {
     void this.show(r);
   }
 
+  /** The running challenges except those the player agreed to end (`leave`: their save slots). */
+  private runningBut(leave: readonly string[] = []): DailySave[] {
+    return runningDailies(this.ctx.kv).filter((x) => !leave.includes(dailySaveKey(x.level)));
+  }
+
   /**
-   * "Tagesaufgabe": starts or continues the challenge of `day`, from the start page, the calendar or
-   * a sheet (all of them close). There is one running challenge at a time: another day is only
-   * begun after asking.
+   * "Tagesaufgabe": starts or continues the challenge of `day` in `level` (else the one played last),
+   * from the start page, the calendar or a sheet (all of them close). There is one running challenge at
+   * a time: another day or level is only begun after asking. `leave`: what was agreed to end so far.
    */
-  playDaily(day: string): void {
-    const start = async (leave: boolean): Promise<void> => {
+  playDaily(day: string, level: DealLevel = this.ctx.settings.global.dailyLevel, leave: readonly string[] = []): void {
+    const start = async (): Promise<void> => {
       await this.dialogs.closeAll();
       // it is on the table already
-      if (this.current?.name === 'daily' && this.current.day === day && this.game && !this.game.session.state.won) return;
-      this.go({ name: 'daily', day }, { leave });
+      const c = this.current;
+      if (c?.name === 'daily' && c.day === day && c.level === level && this.game && !this.game.session.state.won) return;
+      this.go({ name: 'daily', day, level }, { leave });
     };
     this.flushSave();
-    const running = runningDaily(this.ctx.kv);
-    if (!running || running.day === day) {
-      void start(false);
+    const running = this.runningBut(leave);
+    const other = running[0];
+    if (!other || running.some((x) => x.day === day && x.level === level)) {
+      void start();
       return;
     }
     const D = t.daily;
-    const other = D.fmtDay(running.day, today());
+    // what tells the two apart: the day, the level or both
+    const name = (x: { day: string; level: DealLevel }): string => {
+      const [date, lv] = [D.fmtDay(x.day, today()), t.level.names[x.level]];
+      return other.level === level ? date : other.day === day ? lv : D.withLevel(date, lv);
+    };
+    const date = D.fmtDay(other.day, today());
+    const full = other.level === level ? date : D.withLevel(date, t.level.names[other.level]);
     this.dialogs.open({
       name: 'confirm-daily',
       title: D.otherTitle,
-      body: [h('p', {}, D.otherText(other, !!this.ctx.daily.solved(running.day)))],
+      body: [h('p', {}, D.otherText(full, this.ctx.daily.solvedLevels(other.day).length > 0))],
       role: 'alertdialog',
       kind: 'center',
       actions: [
-        [{ label: D.otherKeep(other), id: 'daily-keep', onClick: () => this.playDaily(running.day) }],
-        [{ label: D.otherStart(D.fmtDay(day, today())), primary: true, id: 'confirm-yes', onClick: () => void start(true) }],
+        [{ label: D.otherKeep(name(other)), id: 'daily-keep', onClick: () => this.playDaily(other.day, other.level) }],
+        [{ label: D.otherStart(name({ day, level })), primary: true, id: 'confirm-yes', onClick: () => this.playDaily(day, level, [...leave, dailySaveKey(other.level)]) }],
       ],
     });
   }
@@ -236,13 +254,14 @@ export class App {
   }
 
   confirmNewFromLauncher(id: string): void {
+    const level = levelQuestion(this.ctx, id);
     this.dialogs.open({
       name: 'confirm-new',
       title: t.confirm.newTitle,
-      body: [h('p', {}, t.confirm.newText)],
+      body: [h('p', {}, t.confirm.newText), level.el],
       role: 'alertdialog',
       kind: 'center',
-      actions: [[{ label: t.confirm.keepPlaying, onClick: () => this.playGame(id) }, { label: t.confirm.newYes, primary: true, id: 'confirm-yes', onClick: () => this.playGame(id, { fresh: true }) }]],
+      actions: [[{ label: t.confirm.keepPlaying, onClick: () => this.playGame(id) }, { label: t.confirm.newYes, primary: true, id: 'confirm-yes', onClick: () => (level.store(), this.playGame(id, { fresh: true })) }]],
     });
   }
 
@@ -396,7 +415,7 @@ export class App {
     // a second tap while the chunk was loading
     if (this.dialogs.top?.opts.name === 'calendar') return;
     this.flushSave();
-    const cal = view.buildCalendar({ log: this.ctx.daily, running: runningDaily(this.ctx.kv), day, play: (d) => this.playDaily(d), close: () => void this.dialogs.close(handle) });
+    const cal = view.buildCalendar({ log: this.ctx.daily, running: runningDaily(this.ctx.kv), day, level: this.ctx.settings.global.dailyLevel, play: (d, l) => this.playDaily(d, l), close: () => void this.dialogs.close(handle) });
     const handle: DialogHandle = this.dialogs.open({
       name: 'calendar',
       title: t.daily.title,

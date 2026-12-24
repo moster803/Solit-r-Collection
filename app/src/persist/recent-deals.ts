@@ -1,13 +1,13 @@
 /**
- * "Nur lösbare Spiele": the deals dealt last, so that a random game from the (finite) list does not
- * bring one of them back soon. One small record per game, `recent/<game>`: { v: 1, deals } with the
+ * The deals dealt last from a list (a level, or "Nur lösbare Spiele"), so that a random game from the
+ * (finite) list does not bring one of them back soon. One small record per game, `recent/<game>`: { v: 1, deals } with the
  * newest last. Additive: older builds ignore it, and losing it costs at most a repeated deal.
  */
 
 import { isValidSeed } from '../engine/rng';
 import type { Kv } from './kv';
 
-/** Deals remembered (the smallest list, 3 cards with one pass, has more than 1,000). */
+/** Deals remembered, over all lists of the game (the shortest list of a level has at least 300, scripts/deals/frame.ts). */
 export const RECENT_DEALS = 200;
 
 const key = (gameId: string): string => `recent/${gameId}`;

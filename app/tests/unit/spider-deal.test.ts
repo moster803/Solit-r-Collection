@@ -146,11 +146,11 @@ describe('Spider options', () => {
         key: 'suits',
         label: 'Farben',
         choices: [
-          { value: 1, label: '1 Farbe (leicht)' },
-          { value: 2, label: '2 Farben (mittel)' },
-          { value: 4, label: '4 Farben (schwer)' },
+          { value: 1, label: '1 Farbe' },
+          { value: 2, label: '2 Farben' },
+          { value: 4, label: '4 Farben' },
         ],
-        note: 'Farbe heißt hier Kartenfarbe (Pik, Herz, Karo, Kreuz). Mit 1 Farbe sind alle Karten Pik, mit 2 Farben Pik und Herz. Je mehr Farben, desto schwerer.',
+        note: 'Farbe heißt hier Kartenfarbe (Pik, Herz, Karo, Kreuz). Mit 1 Farbe sind alle Karten Pik, mit 2 Farben Pik und Herz. Je mehr Farben, desto schwerer. Leicht, Mittel und Schwer gelten jeweils für die Zahl der Farben, die du hier wählst: Mit 4 Farben ist auch Leicht nicht einfach.',
       },
       {
         key: 'scoring',

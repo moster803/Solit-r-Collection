@@ -4,11 +4,12 @@
  * loading the game.
  */
 
+import { levelOption, type LevelOption } from '../level';
 import type { OptionSpec } from '../types';
 
 export type Passes = 1 | 3 | 0;
 
-export interface PyramidOptions {
+export interface PyramidOptions extends LevelOption {
   /** Passes through the stock; 0 = unlimited. */
   passes: Passes;
 }
@@ -20,7 +21,7 @@ const PASSES: readonly Passes[] = [1, 3, 0];
 export function normalizeOptions(raw: unknown): PyramidOptions {
   const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const n = typeof r.passes === 'string' && /^[013]$/.test(r.passes) ? Number(r.passes) : r.passes;
-  return { passes: PASSES.find((p) => p === n) ?? DEFAULT_OPTIONS.passes };
+  return { passes: PASSES.find((p) => p === n) ?? DEFAULT_OPTIONS.passes, ...levelOption(r) };
 }
 
 /** Stats bucket: 'p1' / 'p3' / 'pu'. */

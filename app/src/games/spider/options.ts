@@ -5,11 +5,12 @@
  */
 
 import { suitFaces, type FaceTable, type Suit } from '../../engine/card';
+import { levelOption, type LevelOption } from '../level';
 import type { OptionSpec } from '../types';
 
 export type SuitCount = 1 | 2 | 4;
 
-export interface SpiderOptions {
+export interface SpiderOptions extends LevelOption {
   /** Number of suits in play: 1 (all ♠), 2 (♠ ♥) or 4. */
   suits: SuitCount;
   /** 'standard': 500 − moves + 100 per finished run. */
@@ -28,7 +29,7 @@ export function normalizeOptions(raw: unknown): SpiderOptions {
   const n = typeof r.suits === 'string' && /^[124]$/.test(r.suits) ? Number(r.suits) : r.suits;
   const suits = SUIT_COUNTS.find((k) => k === n) ?? DEFAULT_OPTIONS.suits;
   const scoring = r.scoring === 'standard' || r.scoring === 'none' ? r.scoring : DEFAULT_OPTIONS.scoring;
-  return { suits, scoring };
+  return { suits, scoring, ...levelOption(r) };
 }
 
 /** Stats bucket: 'suits1', 'suits2', 'suits4' (scoring is not part of it). */
@@ -54,11 +55,11 @@ export const OPTIONS: OptionSpec[] = [
     key: 'suits',
     label: 'Farben',
     choices: [
-      { value: 1, label: '1 Farbe (leicht)' },
-      { value: 2, label: '2 Farben (mittel)' },
-      { value: 4, label: '4 Farben (schwer)' },
+      { value: 1, label: '1 Farbe' },
+      { value: 2, label: '2 Farben' },
+      { value: 4, label: '4 Farben' },
     ],
-    note: 'Farbe heißt hier Kartenfarbe (Pik, Herz, Karo, Kreuz). Mit 1 Farbe sind alle Karten Pik, mit 2 Farben Pik und Herz. Je mehr Farben, desto schwerer.',
+    note: 'Farbe heißt hier Kartenfarbe (Pik, Herz, Karo, Kreuz). Mit 1 Farbe sind alle Karten Pik, mit 2 Farben Pik und Herz. Je mehr Farben, desto schwerer. Leicht, Mittel und Schwer gelten jeweils für die Zahl der Farben, die du hier wählst: Mit 4 Farben ist auch Leicht nicht einfach.',
   },
   {
     key: 'scoring',

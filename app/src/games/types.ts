@@ -21,6 +21,7 @@ import type { DealPool } from '../engine/deal-list';
 import type { Effect, Move } from '../engine/moves';
 import type { LayoutSpec, Orientation } from '../engine/pile';
 import type { GameState, PileId } from '../engine/state';
+import type { DealLevel } from './level';
 
 export type { CardId, FaceTable, Suit, Effect, Move, LayoutSpec, Orientation, GameState, PileId };
 
@@ -260,11 +261,17 @@ export interface GameModule<O extends object = Record<string, OptionValue>> {
   /** Seed for "Neues Spiel" (default: engine `randomSeed()`). Must lie in `dealRange` if set. */
   randomSeed?(o: O, random: () => number): number;
   /**
-   * "Nur lösbare Spiele" is on for these options: the deals that random games come from (instead of
-   * `randomSeed`), each proved solvable for exactly this variant. Null = any deal: the choice is off,
-   * or there is no list for these rules.
+   * The deals that random games come from (instead of `randomSeed`), each proved solvable for exactly
+   * this variant: those of the chosen level (`o.level`, games/level.ts), else with "Nur lösbare Spiele"
+   * (Klondike) the solvable ones. Null = any deal: nothing of that is chosen, or there is no list for
+   * these rules.
    */
   dealPool?(o: O): DealPool | null;
+  /**
+   * Which level this deal is listed under for the rules `o` (whatever level `o` asks for), or null:
+   * most deals are in no list. For the HUD tag of a number the player typed.
+   */
+  dealLevel?(seed: number, o: O): DealLevel | null;
   /**
    * Pure, synchronous solver (DOM-free). Runs in the solver worker (src/solver/), or on the
    * main thread with a small budget when workers are missing. Gives the hints.

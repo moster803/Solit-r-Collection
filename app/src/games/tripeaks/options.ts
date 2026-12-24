@@ -4,9 +4,10 @@
  * without loading the game.
  */
 
+import { levelOption, type LevelOption } from '../level';
 import type { OptionSpec } from '../types';
 
-export interface TriPeaksOptions {
+export interface TriPeaksOptions extends LevelOption {
   /** K↔A count as one rank apart. */
   wrap: boolean;
 }
@@ -16,7 +17,7 @@ export const DEFAULT_OPTIONS: TriPeaksOptions = { wrap: true };
 export function normalizeOptions(raw: unknown): TriPeaksOptions {
   const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const w = r.wrap === 'true' ? true : r.wrap === 'false' ? false : r.wrap;
-  return { wrap: typeof w === 'boolean' ? w : DEFAULT_OPTIONS.wrap };
+  return { wrap: typeof w === 'boolean' ? w : DEFAULT_OPTIONS.wrap, ...levelOption(r) };
 }
 
 /** Stats bucket: 'wrap' / 'nowrap'. */

@@ -169,7 +169,7 @@ defaultOptions = { suits: 1, scoring: 'none' }
 
 | Option key | `label` | Choices (value → label) | `note` |
 |---|---|---|---|
-| `suits` | 'Farben' | 1 → '1 Farbe (leicht)', 2 → '2 Farben (mittel)', 4 → '4 Farben (schwer)' | 'Farbe heißt hier Kartenfarbe (Pik, Herz, Karo, Kreuz). Mit 1 Farbe sind alle Karten Pik, mit 2 Farben Pik und Herz. Je mehr Farben, desto schwerer.' |
+| `suits` | 'Farben' | 1 → '1 Farbe', 2 → '2 Farben', 4 → '4 Farben' (without '(leicht)' and so on since there are levels, `app/README.md` "Levels") | 'Farbe heißt hier Kartenfarbe (Pik, Herz, Karo, Kreuz). Mit 1 Farbe sind alle Karten Pik, mit 2 Farben Pik und Herz. Je mehr Farben, desto schwerer. Leicht, Mittel und Schwer gelten jeweils für die Zahl der Farben, die du hier wählst: Mit 4 Farben ist auch Leicht nicht einfach.' |
 | `scoring` | 'Punkte' | 'none' → 'Aus', 'standard' → 'Standard' | 'Standard: Start mit 500 Punkten. Jeder Zug und jedes Austeilen kostet 1 Punkt, jede fertige Folge bringt 100 Punkte.' |
 
 - **`normalizeOptions(raw)`:**

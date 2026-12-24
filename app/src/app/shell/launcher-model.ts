@@ -4,6 +4,7 @@
  */
 
 import type { GameEntry } from '../../games/registry';
+import type { DealLevel } from '../../games/level';
 import type { GameShelf } from '../../games/types';
 import type { DailySave } from '../../daily/store';
 import type { SaveSummary } from '../../persist/savegame';
@@ -119,11 +120,13 @@ export interface ContinueInfo {
   save: SaveSummary;
   /**
    * Variant label of the SAVED game ("1 Karte", "3 Karten" …), not of the current settings; for
-   * numbered deals the deal like the HUD tag ("Nr. 617", "Nr. 617 · 3 Zellen").
+   * numbered deals the deal like the HUD tag ("Nr. 617", "Nr. 617 · 3 Zellen"); a "Tagesaufgabe" with
+   * its level ("1 Karte · Mittel", in the HUD tag's order). A normal game's level stays out: only its lists know it for sure.
    */
   variant: string;
   /** The game is the "Tagesaufgabe" of this day (then `entry` is its game, whose own game may run too). */
   day?: string;
+  level?: DealLevel;
 }
 
 function savedVariant(entry: GameEntry, save: SaveSummary): string {
@@ -151,7 +154,7 @@ export function pickContinue(entries: readonly GameEntry[], peek: (id: string) =
     best = { entry, save, variant: savedVariant(entry, save) };
   }
   const entry = daily && entries.find((e) => e.id === daily.game);
-  if (entry && !(best && best.save.savedAt >= daily.savedAt)) best = { entry, save: daily, variant: savedVariant(entry, daily), day: daily.day };
+  if (entry && !(best && best.save.savedAt >= daily.savedAt)) best = { entry, save: daily, variant: `${savedVariant(entry, daily)} · ${t.level.names[daily.level]}`, day: daily.day, level: daily.level };
   return best;
 }
 

@@ -183,7 +183,7 @@ variantKey(o)   = `cells${o.cells}`              // 'cells4' | 'cells3' | 'cells
 variantLabel(o) = `${o.cells} Zellen`            // "4 Zellen" (stats tabs, HUD only if not default)
 options = [{ key: 'cells', label: 'Freie Zellen',
              choices: [{ value: 4, label: '4 (klassisch)' }, { value: 3, label: '3' }, { value: 2, label: '2' }],
-             note: 'Weniger Zellen sind schwerer. Mit 4 Zellen ist jedes neue Spiel lösbar, mit 3 Zellen fast jedes, mit 2 Zellen nur etwa 4 von 5.' }]
+             note: 'Weniger Zellen sind schwerer. Auch mit Zufällig ist bei 4 Zellen jedes neue Spiel lösbar, bei 3 Zellen fast jedes, bei 2 Zellen etwa 4 von 5.' }]
 ```
 
 A change applies from the next game (generic). A not-yet-started game is re-dealt at once with the **same number**

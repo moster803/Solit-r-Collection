@@ -23,7 +23,7 @@ Die ausführlichen Analysen, auf denen dieser Plan beruht, liegen in [`docs/anal
 | 1a | Neues Fundament: Spielkern, Klondike darauf, Tests, Testversion unter `/next/` | fertig, live an der Hauptadresse (bis zum Umstieg unter `/next/`) |
 | 1b | Neues Design und Animationen | fertig, live an der Hauptadresse (mit Bildkarten Variante A) |
 | 2 | Komfort, Feinschliff von Bedienung und Optik, Umstieg auf die Hauptadresse | Umstieg fertig, live an der Hauptadresse: die installierte App wird beim nächsten Öffnen von selbst zur neuen Solitär Kollektion, mit laufender Klondike-Partie, Statistik und Karten-ziehen-Einstellung der alten App; `klondike/` leitet weiter, `/next/` ist abgemeldet, was in der Testversion gespielt wurde, wird einmalig übernommen; den Handy-Test machst du direkt in der installierten App. Töne, Vibration, neue Startseite, App-Symbol und Feinschliff ebenfalls live. Offen: Sicherung als Datei, Bildschirm bleibt an |
-| 3 | Lösbare Spiele, Tagesaufgabe, Punkte-Modi, Statistik, weitere Designs | „Nur lösbare Spiele“ (Klondike) und Tagesaufgabe mit Kalender live an der Hauptadresse; Test auf dem Handy steht aus. Offen: Partie per Link teilen, Kassen-Modus über mehrere Spiele, Verlauf in der Statistik, weitere Designs |
+| 3 | Lösbare Spiele, Tagesaufgabe, Punkte-Modi, Statistik, weitere Designs | „Nur lösbare Spiele“ (Klondike) und Tagesaufgabe mit Kalender live an der Hauptadresse; Schwierigkeitsstufen für alle sieben Spiele und die Tagesaufgabe live an der Hauptadresse; Test auf dem Handy steht aus. Offen: Partie per Link teilen, Kassen-Modus über mehrere Spiele, Verlauf in der Statistik, weitere Designs |
 | 4 | FreeCell | live an der Hauptadresse (klassische Spielnummern 1–1.000.000 mit "Spiel wählen", 4/3/2 freie Zellen, Mehrfachzüge, Tipps vom Löser im Hintergrund, "nicht lösbar"-Hinweis mit "Zurück bis lösbar", Tipps, die zuerst wie ein Mensch spielen statt die Zellen zu füllen); Test auf dem Handy steht aus |
 | 5 | Spider (1, 2 oder 4 Farben) | live an der Hauptadresse (Spielnummern 1–1.000.000, 1/2/4 Farben, fertige Folgen wandern von selbst auf die Ablage, Austeilen Spalte für Spalte, Hinweise wenn Austeilen oder ein gemischter Lauf nicht geht, Tipps ohne Blick auf verdeckte Karten, große Kartenecken auf schmalen Handys, optional Punkte); Test auf dem Handy steht aus |
 | 6 | Schnelle Spiele: TriPeaks, Golf, Pyramide | live an der Hauptadresse (Spielnummern 1–1.000.000, ein Tippen spielt die Karte, Ketten mit Anzeige "Kette n" und Punkten, Paare zu 13 in der Pyramide mit Auswahl bei zwei Partnern, Tipps ohne Blick auf verdeckte Karten, genaues Spielende mit "Keine Züge mehr", Ergebnisse und Bestwerte in der Statistik, Rundlauf König–Ass als Standard, klassische Regeln wählbar, Golf auf Wunsch als Runde über 9 Löcher mit Wertungskarte, Startseite mit den Bereichen "Klassiker" und "Schnelle Spiele"); Test auf dem Handy steht aus |
@@ -122,11 +122,20 @@ Noch offen:
 - Ein Schalter in den Klondike-Einstellungen, am Anfang aus. Für jede Einstellung (1 oder 3 Karten, 1, 3 oder beliebig viele Durchgänge) gibt es eine eigene Liste.
 - Die Spielnummern werden vorab berechnet und mitgeliefert, deshalb funktioniert das offline.
 - „Lösbar“ heißt: mit perfektem Spiel und Kenntnis aller Karten. Verlieren kannst du trotzdem.
-- Stufen wie leicht, mittel und schwer sind optional.
+- Mit einer Schwierigkeitsstufe (siehe unten) ist das immer eingeschlossen.
+
+### Schwierigkeitsstufen (fertig, für alle Spiele)
+- Zufällig, Leicht, Mittel oder Schwer, für jedes Spiel einzeln. Am Anfang steht alles auf Zufällig, und wer nichts ändert, merkt keinen Unterschied.
+- **Die Stufe ändert nur die Karten, nie die Regeln.** Sie gilt für die Regeln, die du eingestellt hast: „Leicht“ bei Spider mit 4 Farben ist leicht für 4 Farben.
+- Jedes Spiel dieser Stufen ist lösbar, nachgerechnet mit den echten Regeln der App. Verlieren kannst du trotzdem.
+- Wie schwer ein Spiel ist, wurde mit einem einfachen Spieler gemessen, der wie du nur die offenen Karten sieht. Beispiel Klondike mit 1 Karte: Er gewinnt Leicht in 98 von 100 Partien, Mittel in 49 und Schwer in 1 bis 2.
+- Wählen kannst du im Menü, bei „Neues Spiel?“, nach einer Partie und in den Einstellungen. Eine laufende Partie bleibt, wie sie ist; die Stufe gilt ab dem nächsten Spiel. Oben neben der Spielnummer steht, welche Stufe auf dem Tisch liegt.
+- Alles liegt fertig in der App und funktioniert ohne Internet. Statistik und Erfolge laufen weiter wie bisher, ohne Trennung nach Stufen.
+- Bekannte Grenzen: In Golf räumt auch bei Leicht kaum jemand alles ab, es bleiben nur weniger Karten liegen. In Klondike mit nur einem Durchgang, in Spider mit 2 oder 4 Farben und in Golf mit den strengeren Regeln unterscheiden sich Mittel und Schwer vor allem darin, wie weit man kommt. Bei Yukon Russisch ist selbst Schwer oft leichter als Zufällig, weil dort nur etwa 7 von 100 zufälligen Spielen überhaupt lösbar sind.
 
 ### Tagesaufgabe (fertig)
-- Jeden Tag ein Klondike-Spiel, für alle dasselbe, immer lösbar, ganz ohne Internet. Auf der Startseite steht, ob es offen ist, läuft oder geschafft ist.
-- Monatskalender mit Häkchen und einer Zahl wie „12 von 31 geschafft“, dazu Bestzeit und Züge für jeden geschafften Tag.
+- Jeden Tag ein Klondike-Spiel in Leicht, Mittel und Schwer, für alle dasselbe, immer lösbar, ganz ohne Internet. Eine geschaffte Stufe genügt für das Häkchen. Schwer ist auch hier schwer: Der einfache Test-Spieler gewinnt es mit 1 Karte in etwa 4 von 100 Partien, mit 3 Karten fast nie. Auf der Startseite steht, ob es offen ist, läuft oder geschafft ist.
+- Monatskalender mit Häkchen und einer Zahl wie „12 von 31 geschafft“, dazu Bestzeit und Züge für jeden geschafften Tag und jede Stufe. Was du vor den Stufen geschafft hast, zählt als Leicht.
 - **Keine Serie, kein Countdown, keine Erinnerung.** Ein Tag, den du nicht gespielt hast, ist einfach noch offen. Alle Tage seit dem 1. Januar 2026 sind jederzeit spielbar.
 - Die Tagesaufgabe hat ihren eigenen Speicherplatz: Eine laufende Klondike-Partie bleibt, wie sie ist.
 

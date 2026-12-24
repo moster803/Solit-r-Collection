@@ -486,7 +486,7 @@ describe('options and module constants', () => {
           { value: 3, label: '3' },
           { value: 2, label: '2' },
         ],
-        note: 'Weniger Zellen sind schwerer. Mit 4 Zellen ist jedes neue Spiel lösbar, mit 3 Zellen fast jedes, mit 2 Zellen nur etwa 4 von 5.',
+        note: 'Weniger Zellen sind schwerer. Auch mit Zufällig ist bei 4 Zellen jedes neue Spiel lösbar, bei 3 Zellen fast jedes, bei 2 Zellen etwa 4 von 5.',
       },
     ]);
     // every option choice normalizes to itself

@@ -1,0 +1,48 @@
+{
+ "wrap": {
+  "easy": {
+   "596": "UdBSdBZdBTdBadB.QdBKdB..bdBXdB.WdBRdB.VdBJdBMdBNdB..DdB.IdB.....FdBLdB.YdBOdBGdBPdBBdB...EdBAdB.HdB.CdB",
+   "1675": "UdBTdBXdB.ZdBYdB..bdBadBRdB.PdBQdBHdBOdBKdBIdBVdBSdBJdBLdBWdBEdB.DdB.CdB.NdB..GdB..MdB..FdBBdB....AdB",
+   "2768": "XdBSdBadBUdBTdBYdB.ZdBJdBPdBVdBWdB.KdBQdBHdBOdB.LdBMdBbdBNdBRdBIdB.FdBCdB.EdB.DdB..GdB...AdB...........BdB",
+   "3789": "TdBUdBYdBVdB..KdBWdBXdBadBSdBMdBLdBNdB...JdBbdBZdBDdBPdB...RdB..EdBQdBOdB.IdBHdB..AdBCdBFdB......GdB.BdB",
+   "4669": "XdBSdB.ZdB.TdBUdBVdBYdBLdBJdB..OdB.KdBEdBDdB.adBAdBQdB.WdB.PdBNdBHdB.....GdB.MdB.FdB.bdBBdB..RdBIdBCdB"
+  },
+  "medium": {
+   "447": "WdBTdB.UdBZdBYdB...KdBbdB.XdBOdB.NdB.adB........PdBRdBSdBJdBVdBLdBEdB.MdBQdBIdB.HdB..FdB..CdBDdB.GdBAdBBdB",
+   "1497": "UdB.TdBZdB.VdBKdB.LdBXdBWdBMdB.EdBSdB..YdBPdBadBJdBDdBNdBQdBFdB...bdB....OdB..RdB.GdB.IdB.HdBBdB..CdB.AdB",
+   "2505": "YdBbdBZdB.UdBSdB.VdB..WdB.TdBJdBXdB.KdB.OdB..LdBMdBNdB.EdBFdB...DdB...adBAdBQdBRdBPdBIdB..HdBCdB..GdB...BdB",
+   "3507": "WdBVdBMdBbdBXdB..NdBSdBFdBYdB..UdBTdBZdBJdB.PdB.......KdB.LdBEdB.adBQdBOdB.HdBDdBRdB...IdB.AdB...GdBBdB.CdB",
+   "4573": "TdBSdBZdB.WdBXdBYdBUdBOdBJdBNdBKdBVdB.GdB.MdB.LdBFdB...adBQdB..bdB....DdBRdBPdBHdBEdB.IdBBdBAdB.CdB"
+  },
+  "hard": {
+   "495": "..UdBYdBWdBZdBadB.PdB.QdBHdBXdBOdB..NdB.GdBTdB...SdBJdBVdBKdBMdBLdBDdB.FdB.bdBEdB..RdBAdB....IdB..BdBCdB",
+   "1490": ".TdBVdBUdBZdB.SdB....adBJdB..KdBYdBDdB..QdB.LdBbdBPdBEdBWdBAdBXdBHdB.NdB..OdBMdBRdB.GdBFdB..BdB.IdB.....CdB",
+   "2517": "XdBVdBadBWdB....ZdB.SdBMdBUdB..QdB.bdB..YdBNdBOdBTdBGdBKdBJdBLdBRdB.DdBPdBEdBHdBAdBFdB.....IdB.CdBBdB",
+   "3542": ".WdBXdB.SdB.NdBVdB.YdB....UdB.adB..MdBOdBFdB.ZdB.QdB.bdBGdBTdBPdBKdBLdBJdBRdBBdBEdBIdBHdB.CdB.DdB....AdB",
+   "4592": "TdBUdBZdBYdBadBQdB.SdBWdBbdBXdBVdB.MdB.OdBJdBLdBNdB.PdBHdBRdB.GdB..KdBFdBDdBIdBBdB.EdB..AdB.......CdB"
+  }
+ },
+ "nowrap": {
+  "easy": {
+   "811": "UdB.adBTdBXdBSdBVdBJdBWdBKdBZdBQdB.YdBDdB.PdBOdBNdBGdB...LdBMdB.HdBFdB.bdB....RdBEdBAdB...IdBBdB.CdB",
+   "2401": "YdBUdBadB.VdBTdBKdB.ZdBSdBJdB...DdB.PdBQdB.LdB..bdBEdBAdBHdB.XdB..RdB.WdBIdBOdBMdB.NdBFdBGdB.CdB.BdB",
+   "4155": "SdBVdB.YdBWdBbdB..MdBZdBTdB.XdB.UdBKdBLdBNdBadBOdBFdB..GdBQdBPdBRdB.BdBJdB..EdB.IdBDdB...AdB.HdBCdB",
+   "5648": "TdBSdBZdBWdB...JdBVdBUdBbdB.adBKdBQdB.RdBMdB..YdBPdBHdB....DdB...LdB.XdB.EdBNdBOdB.FdB.IdB.AdBGdB.BdBCdB",
+   "7346": "adB.SdBYdBUdBWdB.VdBTdBJdBbdB..LdBKdB..DdB...MdBXdBRdBNdBZdBOdB.QdB..EdBPdB...AdB.......HdB.GdBFdBBdBIdBCdB"
+  },
+  "medium": {
+   "805": "VdBUdBWdB.MdB.LdBSdBZdBYdB.XdB..bdBNdB...TdB.KdBadB...OdBRdB..PdBQdBIdB....GdBJdB....DdBEdBHdBFdBCdBBdB.AdB",
+   "2315": "SdBYdB.VdBbdBUdBWdBXdBZdB..OdBLdB.TdBMdB...KdB.adB.NdBJdBFdBDdB.GdB.EdBBdBRdB..PdB...QdBAdB....IdB..HdBCdB",
+   "3769": "YdB...VdBSdBbdBZdB.PdBUdBXdBTdBJdBWdBadB....NdBLdBRdBKdBOdBDdB.EdBMdB....FdBQdB..GdBIdB.AdBHdB.CdB...BdB",
+   "5285": "TdBUdBadBZdBKdBVdBLdBEdBbdBWdBXdBNdB.RdBMdB..QdB..FdB...SdB.YdB...PdBHdB....IdBOdBCdB.JdB..DdB..AdBGdB.BdB",
+   "7096": "SdB.adBWdB.ZdBbdBQdB.XdB..RdBNdBVdBTdBMdBYdB.FdB.OdBJdB.PdB.IdB..HdB..CdBGdBUdBLdB....BdBKdB..DdB..EdBAdB"
+  },
+  "hard": {
+   "677": "bdBZdB.UdB..SdB.WdB..adB....RdBTdBKdB.VdBQdBMdBXdB..YdB..LdB.NdBPdBJdBEdB.DdBFdBAdBHdB.IdBCdBOdB..GdB.BdB",
+   "1931": ".SdBXdBTdBYdB.ZdBadBUdBbdB..OdBQdB..PdBKdBRdBVdBHdBWdB...MdB.IdBNdBGdB...JdBFdBDdB....BdB.LdB...EdB.CdB.AdB",
+   "3303": "SdB..TdB.YdBZdBPdB.WdBUdB..JdB.KdB...DdBVdBLdBXdBEdB.NdBMdBOdBAdB.bdB..adBFdBQdB....GdBRdBHdBIdB.CdB..BdB",
+   "4725": "TdBadB.........UdB.KdB.ZdB..SdB.JdBYdBQdB.PdBVdBDdBWdB.XdBNdBbdB.RdBMdBIdBHdBLdBOdB.EdBCdBGdB.FdB.BdBAdB",
+   "5970": "SdBTdBadB.ZdBUdBJdB...QdB.VdBXdBYdBPdBHdBWdB.MdB...bdB.LdBOdBRdBNdB.GdB..FdBIdB.BdBKdBDdBCdB....EdB..AdB"
+  }
+ }
+}

@@ -15,30 +15,12 @@ import { t } from '../i18n';
 import type { AppContext } from '../context';
 import { THEMES } from '../theme';
 import { GAMES } from '../../games/registry';
+import { wantedLevel } from '../../games/level';
+import { levelControl } from './level-control';
+import { segment } from './segment';
 
 /** The quick games (TriPeaks, Golf, Pyramide) are installed: their notes on tapping and autoplay apply. */
 const hasQuickGames = (): boolean => GAMES.some((e) => e.group === 'quick');
-
-interface Choice<V> {
-  value: V;
-  label: string;
-}
-
-/** Segmented control (aria-pressed buttons). */
-function segment<V>(name: string, choices: Choice<V>[], current: V, onPick: (v: V) => void, disabled = false): HTMLElement {
-  const wrap = h('div', { class: 'seg', role: 'group', 'data-setting': name });
-  const buttons: HTMLButtonElement[] = [];
-  choices.forEach((c) => {
-    const b = h('button', { type: 'button', 'aria-pressed': String(c.value === current), 'data-value': String(c.value), disabled }, c.label);
-    b.addEventListener('click', () => {
-      buttons.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-      onPick(c.value);
-    });
-    buttons.push(b);
-    wrap.append(b);
-  });
-  return wrap;
-}
 
 export interface SettingsViewOptions {
   ctx: AppContext;
@@ -202,17 +184,39 @@ export function buildSettingsBody(o: SettingsViewOptions): HTMLElement[] {
     const opts = game.normalizeOptions(ctx.gameOptions(game.id)) as Record<string, OptionValue>;
     out.push(h('h3', {}, S.gameOptions(game.meta.title)));
     const nextNote = first ? h('p', { class: 'note', 'data-note': 'next-game', hidden: !o.gameInProgress }, S.appliesNext) : null;
+    /** Klondike "Nur lösbare Spiele": a level includes it, so its own choice waits meanwhile. */
+    let solvable = (): void => undefined;
+    out.push(
+      levelControl(ctx, game.id, {
+        // once is enough: from the start page the rules of every game follow each other
+        note: first,
+        onPick: () => {
+          solvable();
+          o.onChange();
+        },
+      }),
+    );
     for (const spec of game.options) {
       label(spec.label);
-      out.push(
-        // an on/off option may be left out of the options when it is off (Klondike "Nur lösbare Spiele")
-        segment(`game.${spec.key}`, spec.choices, opts[spec.key] ?? false, (v) => {
-          opts[spec.key] = v;
-          ctx.setGameOptions(game.id, game.normalizeOptions(opts));
-          o.onChange();
-        }),
-      );
-      if (spec.note) out.push(h('p', { class: 'note' }, spec.note));
+      // an on/off option may be left out of the options when it is off (Klondike "Nur lösbare Spiele")
+      const row = segment(`game.${spec.key}`, spec.choices, opts[spec.key] ?? false, (v) => {
+        ctx.setGameOptions(game.id, game.normalizeOptions({ ...ctx.gameOptions(game.id), [spec.key]: v }));
+        o.onChange();
+      });
+      out.push(row);
+      const note = spec.note ? h('p', { class: 'note' }, spec.note) : null;
+      if (note) out.push(note);
+      if (spec.key !== 'solvable' || !note) continue;
+      solvable = (): void => {
+        const now = game.normalizeOptions(ctx.gameOptions(game.id)) as Record<string, OptionValue>;
+        const level = wantedLevel(now) !== null;
+        for (const b of row.querySelectorAll('button')) {
+          b.disabled = level;
+          b.setAttribute('aria-pressed', String(b.dataset.value === String(level || (now[spec.key] ?? false))));
+        }
+        note.textContent = level ? t.level.solvable : (spec.note ?? '');
+      };
+      solvable();
     }
     if (nextNote) out.push(nextNote);
     if (first && o.daily) out.push(h('p', { class: 'note', 'data-note': 'daily' }, t.daily.settingsNote));

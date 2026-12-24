@@ -46,6 +46,8 @@ async function boot(page: Page, url: string): Promise<void> {
   await page.goto(url);
   await page.waitForFunction(() => !!(window as unknown as { __solitaire?: unknown }).__solitaire);
   await page.evaluate(() => (window as unknown as { __solitaire: { ready(): Promise<void> } }).__solitaire.ready());
+  // coming from the start page only the hash changes and `ready` is long resolved: wait for the game itself
+  if (url.includes('#/play/')) await expect(page.locator('[data-screen=game]')).toBeVisible();
   await settle(page);
   expect(errors).toEqual([]);
 }

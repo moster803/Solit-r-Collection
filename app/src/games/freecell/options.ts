@@ -3,6 +3,7 @@
  * apart from index.ts so the launcher (games/freecell/shelf.ts) can use them without the rules.
  */
 
+import { levelOption } from '../level';
 import type { OptionSpec } from '../types';
 import type { FreeCellOptions } from './rules';
 
@@ -10,7 +11,7 @@ export const DEFAULT_OPTIONS: FreeCellOptions = { cells: 4 };
 
 export function normalizeOptions(raw: unknown): FreeCellOptions {
   const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
-  return { cells: r.cells === 2 || r.cells === 3 || r.cells === 4 ? r.cells : DEFAULT_OPTIONS.cells };
+  return { cells: r.cells === 2 || r.cells === 3 || r.cells === 4 ? r.cells : DEFAULT_OPTIONS.cells, ...levelOption(r) };
 }
 
 /** Stats bucket: 'cells4', 'cells3', 'cells2'. */
@@ -28,6 +29,6 @@ export const OPTIONS: OptionSpec[] = [
       { value: 3, label: '3' },
       { value: 2, label: '2' },
     ],
-    note: 'Weniger Zellen sind schwerer. Mit 4 Zellen ist jedes neue Spiel lösbar, mit 3 Zellen fast jedes, mit 2 Zellen nur etwa 4 von 5.',
+    note: 'Weniger Zellen sind schwerer. Auch mit Zufällig ist bei 4 Zellen jedes neue Spiel lösbar, bei 3 Zellen fast jedes, bei 2 Zellen etwa 4 von 5.',
   },
 ];

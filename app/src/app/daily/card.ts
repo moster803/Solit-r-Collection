@@ -1,7 +1,7 @@
 /**
  * "Tagesaufgabe" on the start page: one slim card with today's date and state, and a button for the
- * calendar. Part of the start bundle, so it stays cheap: two small reads from the storage, no
- * list of deals, no Intl.
+ * calendar, where the other levels are. Part of the start bundle, so it stays cheap: a few small reads
+ * from the storage, no list of deals, no Intl.
  */
 
 import { dayInfo, hasChallenge } from '../../daily/model';
@@ -27,8 +27,9 @@ export function dailyCard(app: App, running: DailySave | null): HTMLElement | nu
   const D = t.daily;
   const day = today();
   if (!hasChallenge(day)) return null;
-  const { state, done } = dayInfo(day, day, running?.day ?? null, app.ctx.daily);
-  const word = state === 'running' ? D.running : state === 'solved' ? D.solved : D.openCard;
+  const { state, levels, level, done } = dayInfo(day, day, running, app.ctx.daily, app.ctx.settings.global.dailyLevel);
+  const name = t.level.names[level];
+  const word = state === 'running' ? D.running : state === 'solved' ? D.solved : D.openCard(name);
   const time = state === 'running' ? running?.timeMs : done?.timeMs;
   return h(
     'section',
@@ -39,11 +40,11 @@ export function dailyCard(app: App, running: DailySave | null): HTMLElement | nu
         type: 'button',
         class: 'daily-main',
         'data-action': 'daily',
-        'aria-label': D.cardAria(day, word),
+        'aria-label': D.cardAria(day, name, state === 'open' ? D.open : word),
         // a solved day is not dealt again by accident: the calendar shows its best and offers it
-        onclick: () => (state === 'solved' ? void app.openCalendar(day) : app.playDaily(day)),
+        onclick: () => (state === 'solved' ? void app.openCalendar(day) : app.playDaily(day, level)),
       },
-      leaf(day, !!done),
+      leaf(day, levels.length > 0),
       h(
         'span',
         { class: 'daily-text' },
@@ -53,7 +54,7 @@ export function dailyCard(app: App, running: DailySave | null): HTMLElement | nu
         h('span', { class: 'daily-state' }, state === 'running' ? svg(ICONS.play) : null, h('span', {}, word + (time ? ` · ${t.fmtTime(time)}` : ''))),
       ),
     ),
-    h('button', { type: 'button', class: 'daily-cal', 'data-action': 'calendar', 'aria-label': D.calendarAria, title: D.calendarAria, onclick: () => void app.openCalendar() }, svg(ICONS.calendar), h('span', { 'aria-hidden': 'true' }, D.calendar)),
+    h('button', { type: 'button', class: 'daily-cal', 'data-action': 'calendar', 'aria-label': D.calendarAria, title: D.calendarAria, onclick: () => void app.openCalendar() }, svg(ICONS.calendar), h('span', { 'aria-hidden': 'true' }, D.calendar, h('br', {}), D.calendarLevels)),
   );
 }
 

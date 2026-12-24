@@ -5,6 +5,7 @@
 
 import { BETA_PREFIX, DEFAULT_PREFIX, Kv, MemoryStorage, browserStorage } from '../persist/kv';
 import { runMigrations, type MigrationReport } from '../persist/schema';
+import { levelOption, type DealLevel } from '../games/level';
 import { loadSettings, saveSettings, type Settings } from '../settings/settings';
 import { loadStats, saveStats, type StatsData } from '../stats/stats';
 import {
@@ -154,6 +155,23 @@ export class AppContext {
   setGameOptions(gameId: string, o: object): void {
     this.settings.games[gameId] = { ...o };
     this.saveSettings();
+  }
+
+  /** "Schwierigkeit" of the next games of `gameId`; null = "Zufällig" (then the options look as they did before there were levels). */
+  setLevel(gameId: string, level: DealLevel | null): void {
+    const { level: _old, ...rules } = this.gameOptions(gameId);
+    this.setGameOptions(gameId, { ...rules, ...levelOption({ level }) });
+  }
+
+  /**
+   * The level of the "Tagesaufgabe" opened last. The player changed no setting, so only this field is
+   * written: what another window has stored meanwhile stays.
+   */
+  setDailyLevel(level: DealLevel): void {
+    if (this.settings.global.dailyLevel === level) return;
+    this.settings.global.dailyLevel = level;
+    const stored = loadSettings(this.kv);
+    saveSettings(this.kv, { ...stored, global: { ...stored.global, dailyLevel: level } });
   }
 
   /** Ask the browser not to evict our data (Android may otherwise clear it). */

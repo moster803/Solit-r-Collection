@@ -153,9 +153,13 @@ dialog,
 .hud.tight .tag {
   padding-inline: 0.3rem;
 }
-/* no free space left anyway: the spacer would only cost one more gap */
+/* no free space left anyway: the spacer would only cost one more gap (what a shorter text leaves is
+   on the tag's left, which keeps it at the edge) */
 .hud.tight .sp {
   display: none;
+}
+.hud.tight .tag {
+  margin-left: auto;
 }
 /* a HUD with points (quick games, Spider with "Punkte"): the move counter goes before the
    words do (screen readers keep it; game/hud-fit.ts) */
@@ -170,7 +174,7 @@ dialog,
 /* still too narrow: "4:05" reads as a time without its word; then the counters lose their words
    too (screen readers keep them) */
 .hud.bare {
-  gap: 0.55rem;
+  gap: 0.4rem;
 }
 .hud.clock > .tm .lbl,
 .hud.bare .lbl {
@@ -180,6 +184,23 @@ dialog,
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+/* even so: the rules in the middle are cut, number and level stay whole */
+.hud.short .tag {
+  display: flex;
+}
+.hud.short .tag > span {
+  flex: none;
+  white-space: pre;
+}
+.hud.short .tag > span:not(.sep):not(:first-child):not(:last-child) {
+  flex: 0 1 auto;
+  min-width: 2em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hud.shorter .tag > span:not(:first-child):not(:last-child):not(:nth-child(2)) {
+  display: none;
 }
 .hud [hidden] {
   display: none;
@@ -299,6 +320,9 @@ dialog,
   }
   .hud .sp {
     display: none;
+  }
+  .hud.tight .tag {
+    margin-left: 0;
   }
   /* back to the start page: the rail's first row, a full-width 40 px target that takes the rail's
      top padding (so the counters move down by less than its height) */
@@ -604,6 +628,11 @@ dialog.sheet:not(.center) .panel::before,
   cursor: pointer;
   padding: 0 0.7rem;
 }
+/* two buttons side by side: "Weiterspielen" with large text gets the room of its word, or the row wraps */
+.panel .row > button {
+  min-width: min-content;
+  padding-inline: 0.35rem;
+}
 .panel button.pri,
 .panel button[aria-pressed='true'],
 .panel button[aria-checked='true'] {
@@ -716,6 +745,49 @@ dialog.sheet:not(.center) .panel::before,
   background: var(--accent);
   border-color: var(--accent);
   box-shadow: 0 1px 3px rgba(var(--shadow-rgb), 0.25);
+}
+/* "Schwierigkeit" (shell/level-control.ts): four words on one row at 320 px; with large text two and two
+   instead of three and one */
+.panel .level {
+  container: level / inline-size;
+  margin: 0.7rem 0 0.9rem;
+}
+.panel .level .lbl {
+  margin-top: 0;
+}
+[data-dialog='settings'] .panel .level {
+  margin: 1rem 0 0;
+}
+.panel .level .note {
+  margin: 0.4rem 0 0;
+  text-wrap: pretty; /* no last line of one word */
+}
+.panel .level .seg button {
+  padding: 0 0.25rem;
+}
+/* beside a main button (menu, "Neues Spiel?", win sheet, calendar) the chosen level is marked quietly: only
+   the button that goes on is filled */
+:not([data-dialog='settings']) > .panel > .level .seg button[aria-pressed='true'],
+.panel .cal .seg button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  color: var(--text);
+  box-shadow: none;
+}
+@container level (width < 17rem) {
+  .panel .level .seg[data-setting='level'] {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}
+/* "Neues Spiel" below it needs no scrolling, however little room there is (landscape, large text):
+   the row stays in view like the one of the introductions. In its place it looks as without this. */
+.panel > .level + .row {
+  position: sticky;
+  bottom: env(safe-area-inset-bottom);
+  z-index: 1;
+  margin: -0.6rem -1.25rem 0;
+  padding: 0.6rem 1.25rem;
+  background: linear-gradient(transparent, var(--surface) 0.6rem);
 }
 /* volume slider: native range in the accent colour, value on the right */
 .panel .range {

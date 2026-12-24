@@ -5,9 +5,10 @@
  * game: this file imports no rules code.
  */
 
+import { levelOption, type LevelOption } from '../level';
 import type { OptionSpec } from '../types';
 
-export interface YukonOptions {
+export interface YukonOptions extends LevelOption {
   /** 'classic': build down in alternating colours; 'russian' (Russisch): build down in suit. */
   variant: 'classic' | 'russian';
 }
@@ -17,7 +18,7 @@ export const DEFAULT_OPTIONS: YukonOptions = { variant: 'classic' };
 /** Anything but 'russian' is the classic game. */
 export function normalizeOptions(raw: unknown): YukonOptions {
   const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
-  return { variant: r.variant === 'russian' ? 'russian' : 'classic' };
+  return { variant: r.variant === 'russian' ? 'russian' : 'classic', ...levelOption(r) };
 }
 
 /** Stats bucket: 'classic' / 'russian'. */
@@ -37,6 +38,6 @@ export const OPTIONS: OptionSpec[] = [
       { value: 'classic', label: 'Klassisch' },
       { value: 'russian', label: 'Russisch' },
     ],
-    note: 'Russisch: Eine Karte passt nur auf die nächsthöhere Karte derselben Farbe, zum Beispiel Herz 9 auf Herz 10. Deutlich schwerer.',
+    note: 'Russisch: Eine Karte passt nur auf die nächsthöhere Karte derselben Farbe, zum Beispiel Herz 9 auf Herz 10. Deutlich schwerer: Mit Zufällig sind nur etwa 7 von 100 Spielen lösbar. Leicht, Mittel und Schwer sind immer lösbar, darum ist hier selbst Schwer oft leichter als Zufällig.',
   },
 ];

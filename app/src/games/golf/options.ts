@@ -4,11 +4,12 @@
  * rules so the launcher (shelf.ts) can use them without loading the game.
  */
 
+import { levelOption, type LevelOption } from '../level';
 import type { OptionSpec } from '../types';
 
 export type KingRule = 'wrap' | 'queen' | 'stop';
 
-export interface GolfOptions {
+export interface GolfOptions extends LevelOption {
   /** 'wrap': Q or A on K, K on A; 'queen': only a Q on a K; 'stop' (classic): nothing on a K. */
   kings: KingRule;
   /** A round of 9 holes (scorecard) instead of single games. Not part of the variant. */
@@ -26,7 +27,7 @@ export function normalizeOptions(raw: unknown): GolfOptions {
   const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const kings = KINGS.find((k) => k === r.kings) ?? DEFAULT_OPTIONS.kings;
   const rd = r.round === 'true' ? true : r.round === 'false' ? false : r.round;
-  return { kings, round: typeof rd === 'boolean' ? rd : DEFAULT_OPTIONS.round };
+  return { kings, round: typeof rd === 'boolean' ? rd : DEFAULT_OPTIONS.round, ...levelOption(r) };
 }
 
 /** Stats bucket: 'wrap' / 'queen' / 'stop' (the round option is not part of it). */

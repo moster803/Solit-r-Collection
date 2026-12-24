@@ -5,33 +5,37 @@
  *   src/games/klondike/deals/daily-list.ts      "Tagesaufgabe": one deal per day from 1 January 2026
  *   tests/fixtures/klondike-solutions.json      a sample with solutions for the unit tests
  *
+ * (The daily deals in Mittel and Schwer come from daily-levels.ts; the sample and the check cover them too.)
+ *
  * `npm run deals:verify` reads the shipped lists with the app's own code, solves EVERY listed deal
  * again and replays the solution through the real rules (needs no list of solutions).
  *
  * The result depends only on this folder and the app's rules (budgets count boards, not time), so a
  * second run writes the same files. NEVER generate the daily list anew once it is live: a day's deal
  * must not change (tests/unit/klondike-daily.test.ts guards it); `--only=solvable` leaves it alone.
+ * (It was made with a blind player who gave up when he overlooked his only move with an empty stock;
+ * playout.ts does not do that any more, so a new run would choose other deals.)
  *
  * A deal is listed only if `replaySteps` won it move by move with the real module under exactly the
  * rules of that list. A solution for stricter rules is tried for the looser ones too, but it is
  * replayed there as well, never assumed. "unknown" (budget used up) counts as not solvable.
  */
 
-import { once } from 'node:events';
 import { writeFileSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
 import { resolve } from 'node:path';
-import { Worker, isMainThread, parentPort } from 'node:worker_threads';
+import { isMainThread, parentPort } from 'node:worker_threads';
 import { packBits, packSteps } from '../../src/engine/deal-list';
-import type { Move } from '../../src/engine/moves';
 import { mulberry32 } from '../../src/engine/rng';
 import { normalizeOptions, variantKey } from '../../src/games/klondike/options';
 import type { KlondikeOptions } from '../../src/games/klondike/rules';
 import { DAILY_DAYS, DAILY_START, dailyDeal, dayAt } from '../../src/games/klondike/deals/daily';
 import { solvableDeals } from '../../src/games/klondike/deals/solvable';
+import { DEAL_LEVELS, type DealLevel } from '../../src/games/level';
 import { blindWinRate } from './playout';
+import { VARIANTS, solveDeal, winningLine } from './prove';
 import { dealOf, encodeMoves, replaySteps } from './replay';
-import { KlondikeSolver, PORTFOLIO, type SolverStatus, type Step } from './solver';
+import type { SolverStatus, Step } from './solver';
+import { runAll } from './threads';
 
 /* ------------------------------------------------------------------ what is generated */
 
@@ -40,19 +44,6 @@ const COMMON = 18_000;
 /** Few deals can be won with 3 cards and a single pass, so that list looks at more numbers. */
 const RARE = 60_000;
 const RARE_KEY = 'draw3-p1';
-
-/** Stricter rules first: their solutions usually also win the looser variants. */
-const VARIANTS: readonly KlondikeOptions[] = [
-  { draw: 3, passes: 1 },
-  { draw: 3, passes: 3 },
-  { draw: 1, passes: 1 },
-  { draw: 3, passes: 'unlimited' },
-  { draw: 1, passes: 3 },
-  { draw: 1, passes: 'unlimited' },
-].map(normalizeOptions);
-
-/** Boards per try; a deal gets one try per set of weights. */
-const BUDGET = 150_000;
 
 /** The daily deals: 20 years, numbers apart from the solvable lists. */
 const DAILY_FIRST = 100_001;
@@ -73,29 +64,6 @@ type Task =
 interface Done {
   /** per deal of the task: per variant its status ('solvable'), or listed yes/no */
   rows: { seed: number; status: Record<string, SolverStatus>; ok: boolean; blind?: [number, number] }[];
-}
-
-let solver: KlondikeSolver | null = null;
-
-function solveDeal(seed: number, o: KlondikeOptions): { status: SolverStatus; steps: Step[] } {
-  solver ??= new KlondikeSolver(BUDGET);
-  const deal = dealOf(seed, o);
-  for (const w of PORTFOLIO) {
-    const r = solver.solve(deal, o, w, BUDGET);
-    if (r.status === 'solved' && !replaySteps(seed, o, r.steps)) throw new Error(`deal ${seed} ${variantKey(o)}: the solution does not replay`);
-    if (r.status !== 'unknown') return r;
-  }
-  return { status: 'unknown', steps: [] };
-}
-
-/** A solution of a listed deal as real moves: solved directly, or with a solution for stricter rules. */
-function realSolution(seed: number, o: KlondikeOptions): Move[] | null {
-  for (const x of [o, ...VARIANTS.slice(0, VARIANTS.findIndex((v) => variantKey(v) === variantKey(o)))]) {
-    const r = solveDeal(seed, x);
-    const moves = r.status === 'solved' ? replaySteps(seed, o, r.steps) : null;
-    if (moves) return moves;
-  }
-  return null;
 }
 
 function allVariants(seed: number, only?: string): Record<string, SolverStatus> {
@@ -119,9 +87,9 @@ function allVariants(seed: number, only?: string): Record<string, SolverStatus> 
 function dailyRow(seed: number): Done['rows'][number] {
   const random = mulberry32(seed);
   const deal = dealOf(seed, ONE);
-  const three = blindWinRate(deal, 3, BLIND_GAMES, random);
+  const three = blindWinRate(deal, THREE, BLIND_GAMES, random);
   if (three < BLIND_MIN[3]) return { seed, status: {}, ok: false };
-  const one = blindWinRate(deal, 1, BLIND_GAMES, random);
+  const one = blindWinRate(deal, ONE, BLIND_GAMES, random);
   if (one < BLIND_MIN[1]) return { seed, status: {}, ok: false };
   const r = solveDeal(seed, THREE);
   const ok = r.status === 'solved' && (!!replaySteps(seed, ONE, r.steps) || solveDeal(seed, ONE).status === 'solved');
@@ -132,7 +100,7 @@ function work(task: Task): Done {
   const rows: Done['rows'] = [];
   if (task.t === 'verify') {
     const o = VARIANTS.find((x) => variantKey(x) === task.key) as KlondikeOptions;
-    for (const seed of task.seeds) rows.push({ seed, status: {}, ok: realSolution(seed, o) !== null });
+    for (const seed of task.seeds) rows.push({ seed, status: {}, ok: winningLine(seed, o).status === 'solved' });
     return { rows };
   }
   for (let seed = task.from; seed <= task.to; seed++) {
@@ -140,25 +108,6 @@ function work(task: Task): Done {
     else rows.push({ seed, status: allVariants(seed, task.only), ok: true });
   }
   return { rows };
-}
-
-/* ------------------------------------------------------------------ threads */
-
-/** Runs the tasks on all cores; `more` is asked for the next one until it has none. */
-async function runAll(more: () => Task | null, done: (d: Done) => void): Promise<void> {
-  const threads = Array.from({ length: availableParallelism() }, async () => {
-    const w = new Worker(new URL(import.meta.url));
-    try {
-      for (let task = more(); task; task = more()) {
-        const answer = once(w, 'message') as Promise<[Done]>; // rejects when the worker throws
-        w.postMessage(task);
-        done((await answer)[0]);
-      }
-    } finally {
-      await w.terminate();
-    }
-  });
-  await Promise.all(threads);
 }
 
 const range = function* (from: number, to: number, size: number): Generator<{ from: number; to: number }> {
@@ -178,7 +127,7 @@ async function generateSolvable(): Promise<void> {
     for (const r of range(COMMON + 1, RARE, 400)) yield { t: 'solvable', ...r, only: RARE_KEY };
   })();
   let n = 0;
-  await runAll(
+  await runAll<Task, Done>(
     () => tasks.next().value ?? null,
     (d) => {
       for (const r of d.rows) for (const [k, s] of Object.entries(r.status)) (status[k] ??= [])[r.seed - 1] = s;
@@ -226,7 +175,7 @@ async function generateDaily(): Promise<void> {
     }
     return false;
   };
-  await runAll(
+  await runAll<Task, Done>(
     () => {
       if (enough()) return null;
       const from = DAILY_FIRST + size * next++;
@@ -277,32 +226,35 @@ const spread = <T>(xs: readonly T[], n: number): T[] => Array.from({ length: n }
 
 function writeFixture(): void {
   const text = (seed: number, o: KlondikeOptions): string => {
-    const moves = realSolution(seed, o);
-    if (!moves) throw new Error(`no solution for ${seed} ${variantKey(o)}`);
-    return encodeMoves(seed, o, moves);
+    const r = winningLine(seed, o);
+    if (r.status !== 'solved') throw new Error(`no solution for ${seed} ${variantKey(o)}`);
+    return encodeMoves(seed, o, r.moves);
   };
   const solvable = Object.fromEntries(
     [...VARIANTS].reverse().map((o) => [variantKey(o), Object.fromEntries(spread(shipped(variantKey(o)), 20).map((n) => [n, text(n, o)]))]),
   );
-  const daily = spread(everyDay(), 25).map((day) => {
-    const deal = dailyDeal(day) as number;
-    return { day, deal, one: text(deal, ONE), three: text(deal, THREE) };
-  });
-  writeFileSync(out('tests/fixtures/klondike-solutions.json'), `${JSON.stringify({ solvable, daily }, null, 1)}\n`);
+  const days = (n: number, level?: DealLevel): object[] =>
+    spread(everyDay(), n).map((day) => {
+      const deal = dailyDeal(day, level) as number;
+      return { day, deal, one: text(deal, ONE), three: text(deal, THREE) };
+    });
+  const dailyLevels = { medium: days(15, 'medium'), hard: days(15, 'hard') };
+  writeFileSync(out('tests/fixtures/klondike-solutions.json'), `${JSON.stringify({ solvable, daily: days(25), dailyLevels }, null, 1)}\n`);
   console.log('klondike-solutions.json written');
 }
 
-async function verify(): Promise<void> {
+/** `name`: only the lists with this in their name, e.g. 'daily hard'. */
+async function verify(name: string): Promise<void> {
   const t0 = performance.now();
   const lists: { key: string; seeds: number[]; name: string }[] = [
     ...VARIANTS.map((o) => ({ key: variantKey(o), seeds: shipped(variantKey(o)), name: `solvable ${variantKey(o)}` })),
-    ...[ONE, THREE].map((o) => ({ key: variantKey(o), seeds: everyDay().map((d) => dailyDeal(d) as number), name: `daily ${variantKey(o)}` })),
-  ];
+    ...DEAL_LEVELS.flatMap((level) => [ONE, THREE].map((o) => ({ key: variantKey(o), seeds: everyDay().map((d) => dailyDeal(d, level) as number), name: `daily ${level} ${variantKey(o)}` }))),
+  ].filter((l) => l.name.includes(name));
   for (const l of lists) {
     const chunks = [...range(0, l.seeds.length - 1, 100)];
     const bad: number[] = [];
     let n = 0;
-    await runAll(
+    await runAll<Task, Done>(
       () => {
         const r = chunks.shift();
         return r ? { t: 'verify', key: l.key, seeds: l.seeds.slice(r.from, r.to + 1) } : null;
@@ -321,7 +273,7 @@ async function verify(): Promise<void> {
 
 if (isMainThread) {
   const arg = process.argv.slice(3).join(' ');
-  if (arg.includes('--verify')) await verify();
+  if (arg.includes('--verify')) await verify(/--list=(.+)/.exec(arg)?.[1] ?? '');
   else if (arg.includes('--fixture')) writeFixture();
   else {
     const only = /--only=(\w+)/.exec(arg)?.[1];

@@ -237,6 +237,12 @@
 .cal-grid tbody {
   --day-h: calc(var(--touch) * 6 / var(--weeks, 6));
 }
+/* low phones and large text: lower rows, so that the chosen day stays above the buttons */
+@media (orientation: portrait) {
+  .cal-grid tbody {
+    --day-h: calc(clamp(max(41.6px, 2.3rem), 6.5vh, var(--touch)) * 6 / var(--weeks, 6));
+  }
+}
 .cal-grid td {
   height: var(--day-h);
   padding: 0;
@@ -268,7 +274,16 @@
 .cal-day .m {
   position: absolute;
   top: calc(50% + 0.2rem);
+  display: flex;
+  align-items: center;
   color: var(--accent);
+}
+/* the levels beside the tick: as wide as three letters may be in a narrow cell, whatever the text size */
+.cal-day .lv {
+  font: 750 min(0.68rem, 3.1vw) / 1 var(--font-ui);
+}
+.cal-day .m:has(.lv) .icon {
+  width: min(0.8rem, 3.6vw);
 }
 .cal-day .m .icon {
   display: block;
@@ -322,7 +337,38 @@
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-/* large text, low screen: the day's button stays in view, the month scrolls behind it */
+/* the three levels of the day, always on one line: a solved or running one has its mark beside the word,
+   with large text below it */
+.panel .cal .seg {
+  flex: 1 0 100%;
+  flex-wrap: nowrap;
+}
+.panel .cal .seg button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
+  justify-content: center;
+  gap: 0 0.2rem;
+  min-width: 0;
+  min-height: clamp(48px, 3rem, 56px);
+  padding: 0;
+  font-size: min(0.95rem, 5.4vw);
+}
+.lv-mark:empty {
+  display: none;
+}
+.lv-mark .icon {
+  display: block;
+  width: 0.95rem;
+  height: 0.95rem;
+  stroke-width: 3;
+}
+.lv-mark.running .icon {
+  fill: currentColor;
+  stroke-width: 1.5;
+}
+/* large text, low screen: the levels and the day's button stay in view, the month scrolls behind them */
 .panel .cal .row {
   position: sticky;
   bottom: 0;
@@ -340,9 +386,9 @@
   pointer-events: none;
 }
 /* two lines in a button, or one button under the other, rather than a word over its edge */
-.panel .cal .row button {
+.panel .cal .row > button {
   min-width: min-content;
-  padding-inline: 0.25rem;
+  padding-inline: 0.1rem;
 }
 .panel .cal > .note {
   margin: 0.2rem 0 0;

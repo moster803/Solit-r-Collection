@@ -11,17 +11,18 @@ import type { WayBack } from '../../engine/way-back';
 import { GameSession, planKey } from '../../engine/session';
 import { formatDealNumber, parseDealNumber } from '../../engine/rng';
 import { rankLabels, suitOf, type CardId, type Suit } from '../../engine/card';
+import { wantedLevel } from '../../games/level';
 import type { AnyGameModule, SolveBudget, SolveResult } from '../../games/types';
 import { createSolverClient, type SolverClient } from '../../solver/client';
 import { refusalText } from './refusal';
-import { dealInRange, hudTag, isDefaultVariant, isSolvableDeal, newSeedFor, nextDeal, optionsKey, redealSeed, resumeChoice, tagParts, wantsSolvable } from './deal-numbers';
+import { dealAbout, dealInRange, dealNote, hudTag, isDefaultVariant, missingList, newSeedFor, nextDeal, optionsKey, redealSeed, resumeChoice, tagParts } from './deal-numbers';
 import { ChainPill } from './chain-pill';
 import { ownTapDecision } from './tap-flow';
 import { loadRecentDeals, rememberDeal } from '../../persist/recent-deals';
 import { clearSavedGame, loadSavedGame, peekSavedGame, saveGame } from '../../persist/savegame';
 import { monthOf } from '../../daily/days';
 import { monthCount, newestOpenDay } from '../../daily/model';
-import { DAILY_SAVE_KEY } from '../../daily/store';
+import { dailySaveKey } from '../../daily/store';
 import { leaf } from '../daily/card';
 import { today } from '../daily/today';
 import type { DailyPlay } from './load';
@@ -39,6 +40,7 @@ import { feedback } from '../feedback';
 import { motionLevel, onMotionChange } from '../motion';
 import { t } from '../i18n';
 import type { DialogAction, DialogHandle, DialogOptions } from '../shell/dialogs';
+import { dailyLevelControl, levelControl, levelQuestion, type LevelControlOptions } from '../shell/level-control';
 import { closeToast, hintToast, toast } from '../shell/toast';
 import { hudFitRungs } from './hud-fit';
 import type { App } from '../app';
@@ -126,8 +128,8 @@ export interface StartOptions {
   fresh?: boolean;
   /** Deal number from the URL. */
   deal?: number | null;
-  /** "Tagesaufgabe": the player agreed to end the running challenge of another day. */
-  leave?: boolean;
+  /** "Tagesaufgabe": the save slots of the running challenges the player agreed to end. */
+  leave?: readonly string[];
 }
 
 export class GameScreen implements InputHost {
@@ -201,7 +203,7 @@ export class GameScreen implements InputHost {
     /** The "Tagesaufgabe" this screen plays (fixed deal, own save slot); null = a normal game. */
     readonly daily: DailyPlay | null = null,
   ) {
-    this.slot = daily ? { key: DAILY_SAVE_KEY, day: daily.day } : undefined;
+    this.slot = daily ? { key: dailySaveKey(daily.level), day: daily.day } : undefined;
     const L = t;
     const time = h('b', { 'data-hud': 'time' }, '0:00');
     const moves = h('b', { 'data-hud': 'moves' }, '0');
@@ -291,6 +293,8 @@ export class GameScreen implements InputHost {
     const unfinished = loaded && !loaded.session.state.won ? loaded : null;
     // the slot of the "Tagesaufgabe" may hold another day (App.playDaily asked, or it was not started)
     const resumable = !this.daily || unfinished?.day === this.daily.day ? unfinished : null;
+    // what the player agreed to end goes, also when this challenge was dealt before and only waits for its first move
+    for (const key of o.leave ?? []) clearSavedGame(ctx.kv, this.game.id, key);
     // "Kurze Einführung": decided before dealing (the deal writes a save at once)
     const hadSave = !!loaded || ctx.kv.has(`game/${this.game.id}`);
     // a deal number the game does not have (`dealRange`): say so and deal a random game instead
@@ -479,10 +483,15 @@ export class GameScreen implements InputHost {
   /** Seed for a new random game with these options (see newSeedFor). */
   newSeed(opts: object): number {
     if (this.daily) return this.daily.seed;
-    const pool = this.game.dealPool?.(opts);
-    // the lists are a chunk of their own (load.ts): never pass a random game off as a solvable one
-    if (!pool && wantsSolvable(opts)) toast(t.toast.noSolvable, 5000);
-    return newSeedFor(this.game, opts, Math.random, pool ? loadRecentDeals(this.app.ctx.kv, this.game.id) : []);
+    // the lists are a chunk of their own (load.ts): never pass a random game off as a hard or solvable one
+    const missing = missingList(this.game, opts);
+    if (missing) toast(missing === 'level' ? t.toast.noLevel : t.toast.noSolvable, 5000);
+    return newSeedFor(this.game, opts, Math.random, this.recentDeals(opts));
+  }
+
+  /** The deals dealt last, when games come from a list (level, "Nur lösbare Spiele"). */
+  private recentDeals(opts: object): number[] {
+    return this.game.dealPool?.(opts) ? loadRecentDeals(this.app.ctx.kv, this.game.id) : [];
   }
 
   /* ================================================================ InputHost */
@@ -737,7 +746,7 @@ export class GameScreen implements InputHost {
     if (res.startedNow) {
       recordStarted(ctx.stats, this.game.id, this.session.variantKey());
       ctx.saveStats();
-      if (this.daily) ctx.daily.markBegun(this.daily.day);
+      if (this.daily) ctx.daily.markBegun(this.daily.day, this.daily.level);
       ctx.requestPersistence();
     }
     this.changed(res.entry, 'play', via);
@@ -1313,7 +1322,8 @@ export class GameScreen implements InputHost {
    * game with points), the HUD climbs its fit ladder (`hudFitRungs`): closer gaps (`.hud.tight`),
    * then, where it shows points, no move counter (`.hud.lean`), then no word "Zeit" (`.hud.clock`),
    * then no words at all (`.hud.bare`); hidden parts stay for screen readers. Only then the tag is shortened
-   * with "…". Measured when the tag, the size or the length of a counter changes.
+   * with "…"; of three parts it is the middle one, the rules ("3 Karten · 1 D… · Schwer", `.hud.short`;
+   * no room for that either: "3 Karten · Schwer", `.hud.shorter`): number and level stay readable. Measured when the tag, the size or the length of a counter changes.
    */
   private fitHud(): void {
     this.fitTag();
@@ -1325,13 +1335,21 @@ export class GameScreen implements InputHost {
     const hud = this.hud.tag.parentElement;
     if (!hud || !hud.isConnected) return;
     const tag = this.hud.tag;
-    hud.classList.remove('tight', 'lean', 'clock', 'bare');
+    // to the fraction of a pixel: that much is enough for the browser to draw "…"
+    const cut = (): boolean => {
+      const { width, right } = tag.getBoundingClientRect();
+      const { paddingRight, borderRightWidth } = getComputedStyle(tag);
+      // no width: a low landscape rail with large text shows no tag at all (app.css)
+      return width > 0 && (tag.lastElementChild?.getBoundingClientRect().right ?? 0) > right - parseFloat(paddingRight) - parseFloat(borderRightWidth) + 0.05;
+    };
+    hud.classList.remove('tight', 'lean', 'clock', 'bare', 'short', 'shorter');
     // games played for points (quick games, Spider with "Punkte"): the moves go before the
     // words "Zeit" and "Punkte" do (review D5)
     for (const step of hudFitRungs(!!this.game.result || !this.hud.scoreWrap.hidden)) {
-      if (tag.scrollWidth <= tag.clientWidth + 0.5) break;
+      if (!cut()) break;
       hud.classList.add(step);
     }
+    if (tag.childElementCount > 3 && getComputedStyle(hud).flexDirection === 'row') for (const step of ['short', 'shorter']) if (cut()) hud.classList.add(step);
   }
 
   /**
@@ -1388,9 +1406,10 @@ export class GameScreen implements InputHost {
     this.hud.scoreWrap.hidden = score === null;
     // a score can be negative (Golf's cleared board, Klondike's "Kasse"): "−52" with a real minus, like the sheets
     if (score !== null) this.hud.score.textContent = t.fmtSigned(score);
-    const day = this.daily?.day;
-    const label = day ? `${t.daily.tag(day)} · ${this.game.variantLabel(this.session.opts)}` : hudTag(this.game, this.session.opts, this.session.seed, this.hole ?? undefined);
-    const title = day ? `${t.daily.of(day, day)}, ${this.game.variantLabel(this.session.opts)}` : label;
+    const [g, o, d] = [this.game, this.session.opts, this.daily];
+    const level = d ? t.level.names[d.level] : '';
+    const label = d ? [t.daily.tag(d.day), ...(isDefaultVariant(g, o) ? [] : [g.variantLabel(o)]), level].join(' · ') : hudTag(g, o, this.session.seed, this.hole ?? undefined);
+    const title = d ? `${t.daily.of(d.day, d.day)}, ${level}, ${g.variantLabel(o)}` : label;
     if (title !== this.hud.tag.title) {
       this.hud.tag.replaceChildren(...tagParts(label).flatMap((x, i) => (i ? [h('span', { class: 'sep' }, ' · '), h('span', {}, x)] : [h('span', {}, x)])));
       this.hud.tag.title = title; // the tag may be shortened with "…" on narrow screens
@@ -1467,14 +1486,32 @@ export class GameScreen implements InputHost {
       this.newGame(seed, undefined, restarted);
       return;
     }
+    const level = seed === undefined ? levelQuestion(this.app.ctx, this.game.id) : null;
     this.app.dialogs.open({
       name: 'confirm-new',
       title: t.confirm.newTitle,
-      body: [h('p', {}, t.confirm.newText)],
+      // a deal chosen by its number has no level to choose
+      body: [h('p', {}, t.confirm.newText), ...(level ? [level.el] : [])],
       role: 'alertdialog',
       kind: 'center',
-      actions: [[{ label: t.confirm.keepPlaying }, { label: t.confirm.newYes, primary: true, id: 'confirm-yes', onClick: () => this.newGame(seed, undefined, restarted) }]],
+      actions: [[{ label: t.confirm.keepPlaying }, { label: t.confirm.newYes, primary: true, id: 'confirm-yes', onClick: () => (level?.store(), this.newGame(seed, undefined, restarted)) }]],
     });
+  }
+
+  /** "Schwierigkeit" of the next game, in a sheet that leads to it; a game that has not begun yet is dealt anew at once. */
+  private levelChoice(o: LevelControlOptions = {}): HTMLElement {
+    return levelControl(this.app.ctx, this.game.id, {
+      ...o,
+      onPick: () => {
+        if (!this.session.flags.counted) this.settingsChanged();
+        o.onPick?.();
+      },
+    });
+  }
+
+  /** The same on the sheet of a finished game: below its buttons, so that nobody has to pass it. */
+  private addLevelChoice(sheet: DialogHandle, onPick?: () => void): void {
+    sheet.el.querySelector('.panel')?.append(this.levelChoice(onPick ? { onPick } : {}));
   }
 
   /**
@@ -1522,6 +1559,14 @@ export class GameScreen implements InputHost {
     });
   }
 
+  /** The level chosen for the next games is not that of the deal on the table (a running game, "Partie neu starten"). Without its list there is nothing to wait for. */
+  private levelWaits(): boolean {
+    const next = this.nextOptions();
+    const wanted = wantedLevel(next);
+    if (missingList(this.game, next) === 'level') return false;
+    return this.inProgress || (wanted !== null && this.game.dealLevel?.(this.session.seed, this.session.opts) !== wanted);
+  }
+
   /** Starts a new deal (counts the running game as abandoned). */
   newGame(seed?: number, opts: object = this.nextOptions(), restarted = false): void {
     if (this.inProgress) {
@@ -1531,10 +1576,10 @@ export class GameScreen implements InputHost {
     this.deal(seed ?? this.newSeed(opts), opts, restarted);
   }
 
-  /** An unstarted game whose rules changed: the same number again, or a new one if it must be solvable now. */
+  /** An unstarted game whose options changed: the same number again, or a new one if another level (or a solvable deal) is wanted now. */
   private redeal(old: Session): void {
     const opts = this.nextOptions();
-    const seed = redealSeed(this.game, old.seed, opts, () => this.newSeed(opts), old.flags.restarted);
+    const seed = redealSeed(this.game, old.seed, opts, () => this.newSeed(opts), old.flags.restarted, old.opts);
     this.deal(seed, opts, seed === old.seed && old.flags.restarted);
   }
 
@@ -1550,8 +1595,8 @@ export class GameScreen implements InputHost {
     this.pendingCollect = [];
     this.finished = false;
     this.chainPill.clearPops();
-    // a day that was begun before, in whatever way, is a repetition (never a record)
-    if (this.daily && this.app.ctx.daily.begun(this.daily.day)) restarted = true;
+    // a day's deal that was begun before, in whatever way, is a repetition (never a record)
+    if (this.daily && this.app.ctx.daily.begun(this.daily.day, this.daily.level)) restarted = true;
     this.session = GameSession.deal(this.game, seed, opts, { restarted });
     if (this.game.dealPool?.(opts)) rememberDeal(this.app.ctx.kv, this.game.id, seed);
     this.syncFaces();
@@ -1630,7 +1675,7 @@ export class GameScreen implements InputHost {
     clearSavedGame(ctx.kv, this.game.id, this.slot?.key);
     const day = this.daily?.day;
     // after the slot is free: a full storage has room for the tick now
-    if (day) ctx.daily.recordWin(day, s.timeMs, s.moves);
+    if (this.daily) ctx.daily.recordWin(this.daily.day, this.daily.level, s.timeMs, s.moves);
     clearTimeout(this.saveTimer);
     this.saveTimer = 0;
     this.updateUi();
@@ -1648,19 +1693,20 @@ export class GameScreen implements InputHost {
       await this.noDialogOpen();
       if (v !== this.ver || this.disposed || !this.session.state.won) return;
       const lines: (Node | string)[] = [];
-      if (day) {
+      if (this.daily && day) {
         const n = monthCount(monthOf(day), ctx.daily);
-        const text = h('span', {}, h('span', { 'data-win': 'day' }, t.daily.of(day, today())), h('small', { 'data-win': 'month' }, t.daily.monthCount(monthOf(day), n.done, n.all)));
+        const level = h('small', { 'data-win': 'level' }, `${t.level.title}: ${t.level.names[this.daily.level]}`);
+        const text = h('span', {}, h('span', { 'data-win': 'day' }, t.daily.of(day, today())), level, h('small', { 'data-win': 'month' }, t.daily.monthCount(monthOf(day), n.done, n.all)));
         lines.push(h('p', { class: 'win-day' }, leaf(day, true), text));
       }
       // numbered deals: which one was solved, and the next number one tap away
       const numbered = !!this.game.dealRange;
       if (numbered) {
-        // like the HUD tag: the variant only when it is not the default one ("· 2 Farben")
-        const g = this.game;
-        const o = this.session.opts;
-        const variant = g.variantKey(o) !== g.variantKey(g.normalizeOptions(undefined)) ? g.variantLabel(o) : '';
-        lines.push(h('p', { class: 'deal', 'data-win': 'deal' }, t.win.dealSolved(formatDealNumber(this.session.seed), variant)));
+        // like the HUD tag: the variant only when it is not the default one ("· 2 Farben"), and the level
+        lines.push(h('p', { class: 'deal', 'data-win': 'deal' }, t.win.dealSolved(formatDealNumber(this.session.seed), dealAbout(this.game, this.session.opts, this.session.seed))));
+      } else if (wantedLevel(this.session.opts)) {
+        const level = dealNote(this.game, this.session.opts, this.session.seed);
+        if (level) lines.push(h('p', { class: 'deal', 'data-win': 'level' }, `${t.level.title}: ${level}`));
       }
       const score = this.session.score();
       // quick games (`result`): the result is the hero, right under the deal, as big as on the over
@@ -1682,8 +1728,9 @@ export class GameScreen implements InputHost {
       const strip = this.strip(achieved, 'win');
       if (strip) lines.push(strip);
       // in a round the primary button deals the next hole; a second "next deal" would only confuse
-      const next = numbered && !round ? nextDeal(this.game, this.session.seed, this.nextOptions()) : null;
-      this.app.dialogs.open({
+      const nextNumber = (opts = this.nextOptions()): number | null => (numbered && !round ? nextDeal(this.game, this.session.seed, opts, this.recentDeals(opts)) : null);
+      let next = nextNumber();
+      const sheet = this.app.dialogs.open({
         name: 'win',
         title: t.win.title,
         className: 'win-panel',
@@ -1693,10 +1740,21 @@ export class GameScreen implements InputHost {
         onClose: () => this.settleWonBoard(v),
         actions: [
           ...(day ? this.winDaily(day) : [[{ label: round ? this.roundNextLabel(round) : t.win.newGame, primary: true, id: 'win-new', onClick: () => this.newGame() }]]),
-          ...(next !== null ? [[{ label: t.win.nextDeal(formatDealNumber(next)), id: 'win-next', onClick: () => this.newGame(next) }]] : []),
+          ...(next !== null ? [[{ label: t.win.nextDeal(formatDealNumber(next)), id: 'win-next', onClick: () => this.newGame(next ?? undefined) }]] : []),
           [{ label: t.win.home, onClick: () => this.app.goLauncher() }],
         ],
       });
+      if (!day) {
+        const onPick = (): void => {
+          // "Nächstes Spiel (Nr. …)" is the next one of the level
+          next = nextNumber();
+          const b = sheet.el.querySelector<HTMLElement>('#win-next');
+          if (!b) return;
+          b.hidden = next === null;
+          if (next !== null) b.textContent = t.win.nextDeal(formatDealNumber(next));
+        };
+        this.addLevelChoice(sheet, onPick);
+      }
       if (strip) feedback('achievement');
     });
   }
@@ -1779,9 +1837,8 @@ export class GameScreen implements InputHost {
   /** The sheet "Keine Züge mehr": deal, result, progress, record line, scorecard, actions. */
   private showOver(score: number, newBest: boolean, round: RoundData | null, achieved: readonly string[] = []): void {
     const g = this.game;
-    const o = this.session.opts;
     const lines: (Node | string)[] = [];
-    if (g.dealRange) lines.push(h('p', { class: 'deal', 'data-over': 'deal' }, t.over.deal(formatDealNumber(this.session.seed), isDefaultVariant(g, o) ? '' : g.variantLabel(o))));
+    if (g.dealRange) lines.push(h('p', { class: 'deal', 'data-over': 'deal' }, t.over.deal(formatDealNumber(this.session.seed), dealAbout(g, this.session.opts, this.session.seed))));
     lines.push(h('p', { class: 'result', 'data-over': 'result' }, g.result === 'left' ? t.over.left(score) : t.over.points(score)));
     // points games: how much of the tableau was cleared ("22 von 28 Karten abgeräumt")
     const total = findGame(g.id)?.shelf.tableauCards;
@@ -1797,7 +1854,7 @@ export class GameScreen implements InputHost {
     // In a round "Partie neu starten" retries the hole: its result comes off the scorecard again. A
     // complete round is already counted, so its sheet offers no retry ("Neue Runde" starts the next).
     const retry = !round || !roundComplete(round);
-    this.app.dialogs.open({
+    const sheet = this.app.dialogs.open({
       name: 'over',
       title: t.over.title,
       className: 'over-panel',
@@ -1811,6 +1868,7 @@ export class GameScreen implements InputHost {
         ],
       ],
     });
+    this.addLevelChoice(sheet);
     if (strip) feedback('achievement');
   }
 
@@ -2008,11 +2066,22 @@ export class GameScreen implements InputHost {
     this.finishAnimations();
     this.clearSelection();
     const d = this.app.dialogs;
-    const deal = t.menu.dealNumber(formatDealNumber(this.session.seed)) + (isSolvableDeal(this.game, this.session.opts, this.session.seed) ? ` · ${t.hud.solvable}` : '');
-    const handle = d.open({
+    const line = h('p', { class: 'note' });
+    const showDeal = (): void => {
+      const { seed, opts } = this.session;
+      const note = dealNote(this.game, opts, seed);
+      line.dataset.deal = String(seed);
+      line.textContent = this.daily ? t.daily.of(this.daily.day, today()) : t.menu.dealNumber(formatDealNumber(seed)) + (note ? ` · ${note}` : '');
+    };
+    showDeal();
+    const { daily } = this;
+    const level = daily
+      ? dailyLevelControl(daily.level, (to) => void (to !== daily.level && d.close(handle).then(() => this.app.playDaily(daily.day, to))))
+      : this.levelChoice({ note: true, onPick: showDeal, waits: () => this.levelWaits() });
+    const handle: DialogHandle = d.open({
       name: 'menu',
       title: this.game.meta.title,
-      body: [h('p', { class: 'note', 'data-deal': String(this.session.seed) }, this.daily ? t.daily.of(this.daily.day, today()) : deal)],
+      body: [line, level],
       actions: [
         [
           { label: t.menu.newGame, primary: true, id: 'menu-new', onClick: () => this.requestNewGame() },
@@ -2126,7 +2195,7 @@ export class GameScreen implements InputHost {
     // Not started yet: re-deal the same number with the new rules right away.
     const next = this.nextOptions();
     if (!this.session.flags.counted && optionsKey(this.game, next) !== optionsKey(this.game, this.session.opts)) {
-      const seed = redealSeed(this.game, this.session.seed, next, () => this.newSeed(next), this.session.flags.restarted);
+      const seed = redealSeed(this.game, this.session.seed, next, () => this.newSeed(next), this.session.flags.restarted, this.session.opts);
       this.session = GameSession.deal(this.game, seed, next, { restarted: seed === this.session.seed && this.session.flags.restarted });
       if (this.game.dealPool?.(next)) rememberDeal(this.app.ctx.kv, this.game.id, seed);
       this.syncFaces();

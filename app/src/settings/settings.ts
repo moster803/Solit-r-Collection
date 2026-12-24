@@ -8,6 +8,7 @@
 
 import type { AutoPlayPolicy } from '../engine/autoplay';
 import { DEFAULT_VOLUME, VIBRATION_LEVELS, type VibrationLevel } from '../fx/spec';
+import { DEAL_LEVELS, type DealLevel } from '../games/level';
 import type { Kv } from '../persist/kv';
 
 export const SETTINGS_KEY = 'settings';
@@ -54,6 +55,8 @@ export interface GlobalSettings {
   largePrint: boolean;
   /** Suit colours: classic 2 colours or one of the 4-colour presets. */
   suitColors: SuitColors;
+  /** The level the "Tagesaufgabe" was played in last: one tap on the start page starts the next one there. Additive. */
+  dailyLevel: DealLevel;
 }
 
 export const THEME_IDS = ['kiefer'] as const;
@@ -87,6 +90,7 @@ export const DEFAULT_GLOBAL: GlobalSettings = {
   cardLabels: 'de',
   largePrint: false,
   suitColors: 'two',
+  dailyLevel: 'easy',
 };
 
 export function defaultSettings(): Settings {
@@ -130,6 +134,7 @@ export function validateSettings(raw: unknown): Settings | null {
       // Phase 1a had an unused `largeIndices` flag; it means the same.
       largePrint: typeof g.largePrint === 'boolean' ? g.largePrint : typeof g.largeIndices === 'boolean' ? g.largeIndices : d.largePrint,
       suitColors: pick(g.suitColors, ['two', 'international', 'tournament'] as const, d.suitColors),
+      dailyLevel: pick(g.dailyLevel, DEAL_LEVELS, d.dailyLevel),
     },
     games: {},
   };

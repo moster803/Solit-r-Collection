@@ -233,7 +233,7 @@ Option spec (German, in the module like the other games):
 ```ts
 { key: 'variant', label: 'Spielart',
   choices: [{ value: 'classic', label: 'Yukon' }, { value: 'russian', label: 'Russisch' }],
-  note: 'Russisch: Eine Karte passt nur auf die nächsthöhere Karte derselben Farbe. Deutlich schwerer.' }
+  note: 'Russisch: Eine Karte passt nur auf die nächsthöhere Karte derselben Farbe, zum Beispiel Herz 9 auf Herz 10. Deutlich schwerer: Mit Zufällig sind nur etwa 7 von 100 Spielen lösbar. Leicht, Mittel und Schwer sind immer lösbar, darum ist hier selbst Schwer oft leichter als Zufällig.' }
 ```
 
 Meta: `{ title: 'Yukon', description: YUKON_DESCRIPTION, decks: 1, category: 'build', difficulty: 3, minutes: 8 }`.

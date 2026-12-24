@@ -8,8 +8,9 @@
 
 import { isRed, rankOf, suitOf, type CardId, type Suit } from '../../engine/card';
 import type { GameState, PileId } from '../../engine/state';
+import type { LevelOption } from '../level';
 
-export interface FreeCellOptions {
+export interface FreeCellOptions extends LevelOption {
   /** Number of free cells (4 = classic). */
   cells: 2 | 3 | 4;
 }

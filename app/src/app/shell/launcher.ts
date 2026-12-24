@@ -106,7 +106,7 @@ function heroPicture(app: App, info: ContinueInfo): { pv: HTMLElement; progress:
 
 function hero(app: App, info: ContinueInfo): HTMLElement {
   const L = t.launcher;
-  const { entry, save, variant, day } = info;
+  const { entry, save, variant, day, level } = info;
   const { pv, progress } = heroPicture(app, info);
   const date = day && t.daily.fmtDay(day, today());
   const body = h(
@@ -132,7 +132,7 @@ function hero(app: App, info: ContinueInfo): HTMLElement {
       'data-game': entry.id,
       'data-day': day,
       'aria-label': L.resumeLabel(day ? `${t.daily.of(day, today())}, ${entry.title}` : entry.title, variant, save.timeMs, save.moves),
-      onclick: () => (day ? app.playDaily(day) : app.playGame(entry.id)),
+      onclick: () => (day ? app.playDaily(day, level) : app.playGame(entry.id)),
     },
     h('span', { class: 'hero-in' }, pv, body),
   );
