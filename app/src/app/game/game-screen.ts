@@ -7,6 +7,7 @@
 import { cloneState, serializeState, deserializeState, type GameState, type PileId, type SerializedState } from '../../engine/state';
 import { applyEffects, type Move } from '../../engine/moves';
 import { undoEntry, type HistoryEntry, type Step } from '../../engine/history';
+import type { WayBack } from '../../engine/way-back';
 import { GameSession, planKey } from '../../engine/session';
 import { formatDealNumber, parseDealNumber } from '../../engine/rng';
 import { rankLabels, suitOf, type CardId, type Suit } from '../../engine/card';
@@ -21,6 +22,7 @@ import { beatsBest, bucket, recordAbandoned, recordFinished, recordRound, record
 import { addHole, currentHole, loadRound, removeLastHole, roundComplete, roundTotal, saveRound, type RoundData } from '../../stats/round';
 import { findGame } from '../../games/registry';
 import { BoardView, type FxContext, type RenderOptions } from '../../render/board-view';
+import type { HintView } from '../../render/hint-frames';
 import { LARGE_PRINT_TUNING } from '../../render/layout-engine';
 import { EASE, MOTION, T, dealSchedule, dealStaggerFor, tapTravelMs, type DealCard } from '../../render/motion';
 import { celebrate, clearCelebration, type Celebration } from '../../render/effects/win';
@@ -29,6 +31,7 @@ import { ICONS, h, svg, wait } from '../dom';
 import { feedback } from '../feedback';
 import { motionLevel, onMotionChange } from '../motion';
 import { t } from '../i18n';
+import type { DialogAction, DialogHandle, DialogOptions } from '../shell/dialogs';
 import { closeToast, hintToast, toast } from '../shell/toast';
 import { hudFitRungs } from './hud-fit';
 import type { App } from '../app';
@@ -60,6 +63,12 @@ export const BACK_BUDGET: SolveBudget = PRESOLVE_BUDGET;
 export const BACK_MAX_MS = 4_000;
 /** The hint button shows "busy" when the solver has not answered after this long. */
 const HINT_BUSY_DELAY = 150;
+/** "Zurück, bis es weitergeht" works in slices of about this length on the main thread. */
+const BACK_SLICE_MS = 12;
+/** After that search, taps rest this long: the second tap of a double tap must hit neither the next sheet nor the board. */
+const BACK_REST_MS = 400;
+/** The message after going back stays this long (or until the next move or hint). */
+const BACK_TOAST_MS = 5_000;
 const PRESOLVE_DELAY = 500;
 /** Solver results kept per board (LRU). */
 const SOLVE_CACHE = 32;
@@ -121,6 +130,8 @@ export class GameScreen implements InputHost {
   private selection: { pile: PileId; index: number } | null = null;
   private celebration: Celebration | null = null;
   private stuckShownAt = -1;
+  /** performance.now() until which board taps do nothing (`BACK_REST_MS`). */
+  private restUntil = 0;
   /**
    * Foundations whose collect (a finished Spider run) is still waiting for its turn in the
    * running step chain. A press that ends the chain early lets it fly (with its sound) instead
@@ -433,7 +444,7 @@ export class GameScreen implements InputHost {
   /* ================================================================ InputHost */
 
   canInteract(): boolean {
-    return !this.disposed && !!this.session && !this.session.state.won && !this.finished && !this.app.dialogs.anyOpen;
+    return !this.disposed && !!this.session && !this.session.state.won && !this.finished && !this.app.dialogs.anyOpen && performance.now() >= this.restUntil;
   }
   settle(): boolean {
     const skipped = this.dealing;
@@ -896,11 +907,12 @@ export class GameScreen implements InputHost {
     }
     this.input.cancel();
     this.interruptForMove(false);
+    const before = this.session.state.moves;
     const taken = this.session.undoMany(back);
     const last = taken[taken.length - 1];
     if (!last) return;
     this.changed(last, 'undo');
-    hintToast(t.hint.backDone(taken.length));
+    hintToast(t.hint.backDone(this.movesBack(before, taken)));
     // then that board's hint (its plan is cached), once the cards are back
     const now = this.ver;
     void (this.sequence ?? Promise.resolve()).then(() => {
@@ -908,6 +920,14 @@ export class GameScreen implements InputHost {
       this.clearHint();
       void this.solverHint();
     });
+  }
+
+  /**
+   * How many moves were taken back, as the "Züge" counter shows it: one undo step may hold several
+   * (automatic moves to the foundations count too).
+   */
+  private movesBack(before: number, taken: readonly HistoryEntry[]): number {
+    return Math.max(before - this.session.state.moves, taken.length);
   }
 
   /** Solves an arbitrary board of this session in the worker and caches the answer (not the running search). */
@@ -993,20 +1013,25 @@ export class GameScreen implements InputHost {
     }, PRESOLVE_DELAY);
   }
 
-  /** Shows a hint move: outlines (+ ghost of the run, normal motion), or the draw/recycle toast. */
-  private showHint(m: Move): void {
+  /**
+   * Shows a hint move: outlines around what moves and where it goes (BoardView.showHint), or the
+   * outlined stock with the draw/recycle toast (`keepToast`: the message that is up stays, e.g.
+   * "3 Züge zurückgenommen. …").
+   */
+  private showHint(m: Move, keepToast = false): void {
     // a hint the player sees is help ("Ohne Netz"); the silent pre-solve never comes here
     this.session.flags.assisted = true;
     const s = this.session.state;
     const stockId = this.pileOfKind('stock');
     const cards: CardId[] = [];
     const piles: PileId[] = [];
+    let view: HintView | null = null;
     if (m.t === 'draw' || m.t === 'recycle') {
       const stock = stockId ? (s.piles[stockId] ?? []) : [];
       const top = stock[stock.length - 1];
       if (top !== undefined) cards.push(top);
       else if (stockId) piles.push(stockId);
-      hintToast(m.t === 'draw' ? t.hint.draw : t.hint.recycle);
+      if (!keepToast) hintToast(m.t === 'draw' ? t.hint.draw : t.hint.recycle);
     } else if (m.t === 'dealRow') {
       const stock = stockId ? (s.piles[stockId] ?? []) : [];
       const top = stock[stock.length - 1];
@@ -1023,25 +1048,28 @@ export class GameScreen implements InputHost {
       const discard = this.board.layout?.piles.get(m.to)?.spec.spent === true;
       if (!discard && top !== undefined) cards.push(top);
       else if (!discard) piles.push(m.to);
-      // a ghost of the run shows the move (normal motion only; reduced: outlines alone)
-      this.board.hintGhost(run, m.to);
+      // a card taken off together with its partner (Pyramide): the two are lit alike
+      const pair = this.game.ownTap === true && top !== undefined && this.board.layout?.piles.get(m.to)?.spec.land !== 'chain';
+      view = { cards: run, to: m.to, end: discard ? 'leave' : pair ? 'pair' : 'stay' };
       // Spider: a fill of an empty column while the deal is blocked looks odd without a reason;
       // not when the plan only passes through the empty column (a swap before the deal, a reveal)
       if (top === undefined && stockId && this.game.whyNot) {
         const stock = s.piles[stockId] ?? [];
         const ahead = this.session.planAhead();
-        const fills = ahead.length <= 1 || ahead.some((x) => x.t === 'dealRow');
+        const passes = ahead.slice(1).some((x) => x.t === 'move' && x.from === m.to && x.index === 0);
+        const fills = ahead.length <= 1 || (!passes && ahead.some((x) => x.t === 'dealRow'));
         if (fills && this.game.whyNot(s, stockId, stock.length - 1, null, this.session.opts)?.code === 'dealBlocked') hintToast(t.hint.fillFirst);
       }
     }
     this.board.mark('hint', cards, piles);
+    this.board.showHint(view ?? { cards, ...(piles[0] === undefined ? {} : { slot: piles[0] }) }, s);
     this.hintTimer = window.setTimeout(() => this.clearHint(), MOTION.hintOutline);
   }
 
   private clearHint(): void {
     clearTimeout(this.hintTimer);
     this.board.clearMarks('hint');
-    this.board.clearGhosts();
+    this.board.clearHint();
   }
 
   autoComplete(): void {
@@ -1754,22 +1782,86 @@ export class GameScreen implements InputHost {
     return roundComplete(r) ? t.round.newRound : t.round.next(r.results.length + 1, r.holes);
   }
 
-  private showStuck(): void {
-    if (this.app.dialogs.anyOpen) return;
-    this.app.dialogs.open({
+  /**
+   * "Keine sinnvollen Züge mehr". Games with a way back (`GameModule.wayBack`, Klondike) lead with
+   * "Zurück, bis es weitergeht"; `noWay` is the sheet after that search found nothing. Both keep
+   * what loses the game's progress in the last row: a second, slower tap where the first button was
+   * must do no harm.
+   */
+  private showStuck(noWay?: DialogHandle): void {
+    if (this.app.dialogs.anyOpen && !noWay) return;
+    const back = !noWay && this.session.canGoBack;
+    const L = t.stuck;
+    const again: DialogAction[] = [
+      { label: L.restart, onClick: () => this.newGame(this.session.seed, this.session.opts, true) },
+      { label: L.newGame, onClick: () => this.newGame() },
+    ];
+    const undo: DialogAction = { label: L.undo, primary: !back, disabled: !this.session.canUndo, onClick: () => this.undo() };
+    const look: DialogAction = { label: L.look };
+    const opts: DialogOptions = {
       name: 'stuck',
-      title: t.stuck.title,
-      body: [h('p', {}, t.stuck.text)],
+      title: L.title,
+      body: [h('p', {}, noWay ? L.noWayBack : back ? L.textBack : L.text)],
       role: 'alertdialog',
       kind: 'center',
-      actions: [
-        [{ label: t.stuck.undo, primary: true, disabled: !this.session.canUndo, onClick: () => this.undo() }],
-        [
-          { label: t.stuck.restart, onClick: () => this.newGame(this.session.seed, this.session.opts, true) },
-          { label: t.stuck.newGame, onClick: () => this.newGame() },
-        ],
-        [{ label: t.stuck.look }],
-      ],
+      // three rows at most: the sheet fits in landscape
+      actions: back
+        ? [[{ label: L.back, primary: true, keepOpen: true, id: 'stuck-back', onClick: () => void this.backToWayOn(handle) }], [undo, look], again]
+        : noWay
+          ? [[undo], [look], again]
+          : [[undo], again, [look]],
+      ...(noWay ? { restMs: BACK_REST_MS } : {}),
+    };
+    const handle = noWay ? this.app.dialogs.replace(noWay, opts) : this.app.dialogs.open(opts);
+  }
+
+  /**
+   * "Zurück, bis es weitergeht" (engine/way-back.ts): searches the latest earlier board with another
+   * way on, in slices while the sheet stays open (at most `backMaxMs`), takes the moves back as
+   * ordinary undo steps ("Vor" replays them) and shows that way's first move as the hint (the rest
+   * follows as the hint plan). Nothing found: the sheet says so. Closing the sheet ends the search.
+   */
+  private async backToWayOn(sheet: DialogHandle): Promise<void> {
+    const btn = sheet.el.querySelector<HTMLButtonElement>('#stuck-back');
+    if (!btn || btn.disabled || !this.session?.canGoBack) return;
+    btn.disabled = true;
+    btn.classList.add('busy');
+    btn.setAttribute('aria-busy', 'true');
+    btn.textContent = t.hint.backSearching;
+    const v = this.ver;
+    const end = performance.now() + this.backMaxMs;
+    const search = this.session.searchBack();
+    let found: WayBack | null = null;
+    for (let slice = -1; ; ) {
+      if (performance.now() - slice > BACK_SLICE_MS) {
+        await new Promise((r) => setTimeout(r));
+        if (sheet.closed || this.disposed || this.ver !== v) return;
+        slice = performance.now();
+      }
+      const r = search.next();
+      if (r.done) found = r.value;
+      if (r.done || performance.now() > end) break;
+    }
+    this.scheduleSave(); // the dead end is remembered with the game
+    if (!found) {
+      this.showStuck(sheet);
+      return;
+    }
+    this.restUntil = performance.now() + BACK_REST_MS;
+    await this.app.dialogs.close(sheet);
+    if (this.disposed || this.ver !== v) return;
+    this.input.cancel();
+    this.interruptForMove(false);
+    const before = this.session.state.moves;
+    const taken = this.session.goBack(found);
+    const last = taken[taken.length - 1];
+    if (!last) return;
+    this.changed(last, 'undo');
+    toast(t.stuck.backDone(this.movesBack(before, taken)), BACK_TOAST_MS, 'hint');
+    const now = this.ver;
+    void (this.sequence ?? Promise.resolve()).then(() => {
+      const first = now === this.ver && !this.disposed ? this.session.planHint() : null;
+      if (first) this.showHint(first, true);
     });
   }
 

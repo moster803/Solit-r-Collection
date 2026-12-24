@@ -14,7 +14,7 @@ requests to any other host.
 | File | Font, version | Source (npm, used only as a download, not an app dependency) | What was kept |
 |---|---|---|---|
 | `barlow-semi-condensed-700-ranks.woff2` (5.4 KB) | Barlow Semi Condensed Bold, font version 1.408 | `@fontsource/barlow-semi-condensed@5.3.0`, file `files/barlow-semi-condensed-latin-700-normal.woff2` (sha256 `fb958c8c…a5cb`) | Glyphs `A 0-9 B D K J Q ?` and space. Card ranks. |
-| `atkinson-hyperlegible-next-800-ranks.woff2` (2.2 KB) | Atkinson Hyperlegible Next ExtraBold, font version 2.001 | `@fontsource/atkinson-hyperlegible-next@5.3.0`, file `files/atkinson-hyperlegible-next-latin-800-normal.woff2` (sha256 `377d6c32…e061`) | The same glyphs. Card ranks in "Großdruck" (large print). |
+| `atkinson-hyperlegible-next-800-ranks.woff2` (2.2 KB) | Atkinson Hyperlegible Next ExtraBold, font version 2.001 | `@fontsource/atkinson-hyperlegible-next@5.3.0`, file `files/atkinson-hyperlegible-next-latin-800-normal.woff2` (sha256 `377d6c32…e061`) | The same glyphs, **the zero modified** (no slash, see below). Card ranks in "Großdruck" (large print). |
 | `fraunces-600-latin.woff2` (28.8 KB) | Fraunces (variable), font version 1.000 [b76b70a41] | `@fontsource-variable/fraunces@5.3.0`, file `files/fraunces-latin-full-normal.woff2` (sha256 `7e744849…b103`) | Instanced at `wght=600 SOFT=50 WONK=0`, `opsz` kept as a 24–72 range; Basic Latin, Latin-1 (umlauts, ß), dashes, quotes, ellipsis, bullet, €. Headings and the win title. |
 
 Copyright lines:
@@ -36,8 +36,14 @@ pyftsubset fraunces-inst.ttf --flavor=woff2 --layout-features='kern,liga,lnum,pn
 pyftsubset barlow-semi-condensed-latin-700-normal.woff2 --flavor=woff2 --layout-features='kern,tnum,lnum' \
   --text='A0123456789BDKJQ ?' --output-file=barlow-semi-condensed-700-ranks.woff2
 pyftsubset atkinson-hyperlegible-next-latin-800-normal.woff2 --flavor=woff2 --layout-features='kern,tnum,lnum' \
-  --text='A0123456789BDKJQ ?' --output-file=atkinson-hyperlegible-next-800-ranks.woff2
+  --text='A0123456789BDKJQ ?' --output-file=atkinson-slashed.woff2
+python3 app/design/plain-zero.py atkinson-slashed.woff2 atkinson-hyperlegible-next-800-ranks.woff2
 ```
+
+Atkinson's zero is slashed and the font has no plain alternate. On a card the slash only made the 10 harder to
+read (there is no letter O to confuse it with), so `design/plain-zero.py` replaces its two half counters with one
+full counter. The outer shape, the advance width and all other glyphs stay as they are. The OFL allows this: the font
+declares no Reserved Font Name, and the result stays under the OFL.
 
 If a new glyph is ever rendered with a rank font (for example a new index letter), add it to `--text`
 and regenerate. The About screen ("Über & Lizenzen") shows these licenses; its data is in

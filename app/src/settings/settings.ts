@@ -50,7 +50,7 @@ export interface GlobalSettings {
   scheme: ColorScheme;
   /** Card index letters: German A/B/D/K or international A/J/Q/K. */
   cardLabels: CardLabels;
-  /** "Großdruck": bigger, bolder indices, no centre pip, more face-up overlap. */
+  /** "Großdruck": bigger, bolder indices, one large suit symbol, wider face-up steps. */
   largePrint: boolean;
   /** Suit colours: classic 2 colours or one of the 4-colour presets. */
   suitColors: SuitColors;

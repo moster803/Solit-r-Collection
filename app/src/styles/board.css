@@ -311,10 +311,6 @@
   stroke-width: 1.3;
   opacity: 0.4;
 }
-/* Großdruck: no centre pip on number cards and aces (courts keep their picture). */
-:root[data-print='large'] .card:not(.court) .ctr {
-  display: none;
-}
 /* Großdruck fans cards further apart (and the index is taller): the court panel shrinks so its
    top edge stays hidden under the next card (card-art.ts, COURT_TOP_LARGE: 56 / 52).
    Big cards: the cartouche would have to shrink to about two thirds to clear the bigger mirrored
@@ -333,19 +329,32 @@
 :root[data-print='large'] .lg .card .ctr .cn {
   display: none;
 }
+/* Großdruck, number cards and aces: one large suit symbol under the index on every card size (the
+   normal print's own `.c1` symbol, enlarged: no extra elements). Like the court panel it starts below
+   the fanned step, and on big cards it ends above the mirrored bottom index (card-art.test.ts). */
+:root[data-print='large'] .card:not(.court) .ctr .c1 {
+  transform: translateY(-4.5px) scale(1.2);
+  transform-origin: 50px 98px;
+}
+:root[data-print='large'] .card.ace .ctr .c1 {
+  transform: translateY(-1.5px) scale(1.15);
+  transform-origin: 50px 95px;
+}
+:root[data-print='large'] .lg .card:not(.court) .ctr .c1 {
+  transform: translateY(-19px) scale(0.9);
+}
+:root[data-print='large'] .lg .card.ace .ctr .c1 {
+  transform: translateY(-16.5px) scale(0.86);
+}
+/* the ring of the ace of spades would not fit around the larger symbol */
+:root[data-print='large'] .card .ctr .ring {
+  display: none;
+}
 
 /* ---------------------------------------------------------------- states */
 .card.dragging,
 .card.flying {
   will-change: transform;
-}
-.card.hint .front,
-.card.hint .back,
-.slot.hint {
-  box-shadow:
-    inset 0 0 0 var(--face-edge-w) var(--face-edge),
-    0 0 0 2.5px var(--hint),
-    0 0 14px 2px color-mix(in srgb, var(--hint) 55%, transparent);
 }
 .card.target .front,
 .slot.target {
@@ -498,13 +507,46 @@
     inset 0 0 0 var(--face-edge-w) var(--face-edge),
     0 0 0 3px var(--nope);
 }
-/* Hint ghost: a copy of the run that shows the move (BoardView.hintGhost). */
-.card.ghost {
-  opacity: 0;
+/* Hint (BoardView.showHint, render/hint-frames.ts): outlines on their own layer above the cards, never
+   a copy of a card. The lit cards and slots also carry the class `hint` (state only, no look). */
+.hint-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 8600; /* above resting cards, flights and drags */
+  pointer-events: none;
 }
-.card.ghost::before,
-.card.ghost::after {
-  display: none;
+.hint-layer > * {
+  position: absolute;
+  border-radius: var(--r);
+}
+/* what moves (one frame around a whole run), the stock to tap, both cards of a Pyramide pair */
+.hint-from {
+  box-shadow:
+    0 0 0 2.5px var(--hint),
+    0 0 14px 2px color-mix(in srgb, var(--hint) 55%, transparent);
+}
+/* the visible strip of the card it is laid onto, open at the bottom (the dashed outline goes on from there) */
+.hint-base {
+  border-radius: var(--r) var(--r) 0 0;
+  box-shadow: 0 0 0 2.5px var(--hint);
+  clip-path: inset(-4px -4px 0);
+}
+/* where it goes: "place here" */
+.hint-to {
+  overflow: visible;
+}
+.hint-to rect {
+  fill: none;
+  stroke-dasharray: var(--dash);
+}
+/* a fine dark edge along the dashes: brass on a white face alone would be too pale */
+.hint-to .halo {
+  stroke: color-mix(in srgb, var(--table-e) 70%, transparent);
+  stroke-width: 4px;
+}
+.hint-to .line {
+  stroke: var(--hint);
+  stroke-width: 2.5px;
 }
 
 /* ---------------------------------------------------------------- landing effects */
@@ -532,7 +574,7 @@
   left: 50%;
   bottom: 0.75rem;
   transform: translateX(-50%);
-  z-index: 9000; /* above flights (4000+), drags (8000+) and the hint ghost (8600+), board-view.ts */
+  z-index: 9000; /* above flights (4000+), drags (8000+) and the hint outlines (8600), board-view.ts */
   background: var(--accent);
   color: var(--on-accent);
   border: 0;
@@ -637,11 +679,17 @@
   .card.selected .front,
   .card.target .front,
   .card.target-hot .front,
-  .card.hint .front,
   .slot.target,
   .slot.target-hot,
-  .slot.hint {
+  .hint-from,
+  .hint-base {
     outline: 3px solid Highlight;
+  }
+  .hint-to .halo {
+    stroke: Canvas;
+  }
+  .hint-to .line {
+    stroke: Highlight;
   }
 }
 

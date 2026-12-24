@@ -5,9 +5,10 @@ import type { Move } from '../../src/engine/moves';
 import { cloneState, type GameState } from '../../src/engine/state';
 import { spider } from '../../src/games/spider';
 import { deal } from '../../src/games/spider/deal';
+import { SOLVE_MAX_NODES, solve } from '../../src/games/spider/analysis';
 import type { SpiderOptions } from '../../src/games/spider/options';
 import { FOUNDATIONS, TABLEAU } from '../../src/games/spider/rules';
-import { SOLVE_MAX_NODES, lookahead, solve } from '../../src/games/spider/search';
+import { lookahead } from '../../src/games/spider/search';
 import { testRng } from './helpers';
 import { median, opts, play, sp } from './spider-helpers';
 
@@ -42,17 +43,23 @@ export function randomPositions(o: SpiderOptions, count: number, seed: number): 
   return out;
 }
 
-/** Plays a plan with follow-ups; checks that only the last move makes progress. */
-function checkPlan(s: GameState, moves: Move[], o: SpiderOptions): void {
+/**
+ * Plays a plan with follow-ups; checks that its last move makes progress and no other one does.
+ * `deals`: the last move may be a deal, and a run may be finished before it.
+ */
+function checkPlan(s: GameState, moves: Move[], o: SpiderOptions, deals = false): void {
   const sim = cloneState(s);
   moves.forEach((m, i) => {
     const down = faceDown(sim);
     const done = runs(sim);
+    const last = i === moves.length - 1;
     expect(spider.isLegal(sim, m, o), `step ${i}`).toBe(true);
-    expect(m.t).toBe('move');
+    if (!deals || !last) expect(m.t).toBe('move');
     play(sim, m, o);
-    const progress = faceDown(sim) < down || runs(sim) > done;
-    expect(progress, `progress at step ${i} of ${moves.length}`).toBe(i === moves.length - 1);
+    const turned = faceDown(sim) < down;
+    const progress = turned || runs(sim) > done || m.t === 'dealRow';
+    if (last) expect(progress, `progress at the end`).toBe(true);
+    else expect(deals ? turned : progress, `progress at step ${i} of ${moves.length}`).toBe(false);
   });
 }
 
@@ -136,6 +143,7 @@ describe('Spider lookahead', () => {
       for (const s of randomPositions(o, 40, o.suits)) {
         const a = lookahead(s, o, 3000);
         const hintA = spider.hintPlan?.(s, o);
+        const solveA = solve(s, o, { maxNodes: 200_000 });
         const stuckA = spider.isStuck?.(s, o);
         const scoresA = spider.legalMoves(s, o).map((m) => spider.hintScore?.(s, m, o));
         for (let k = 0; k < 3; k++) {
@@ -151,6 +159,7 @@ describe('Spider lookahead', () => {
           slots.forEach(([id, i], n) => ((t.piles[id] as number[])[i] = ids[n] as number));
           expect(lookahead(t, o, 3000)).toEqual(a);
           expect(spider.hintPlan?.(t, o)).toEqual(hintA);
+          if (k === 0) expect(solve(t, o, { maxNodes: 200_000 })).toEqual(solveA);
           expect(spider.isStuck?.(t, o)).toBe(stuckA);
           expect(spider.legalMoves(t, o).map((m) => spider.hintScore?.(t, m, o))).toEqual(scoresA);
         }
@@ -169,7 +178,7 @@ describe('Spider lookahead', () => {
 });
 
 describe('Spider solve', () => {
-  it("never returns 'unsolvable'; 'solved' = a lookahead plan, capped at 20 000 nodes", () => {
+  it("never returns 'unsolvable'; 'solved' = a plan to progress (2 and 4 suits: or to a deal), within its budget", () => {
     const seen = new Set<string>();
     for (const o of [opts(1), opts(2), opts(4)]) {
       for (const s of randomPositions(o, 50, 200 + o.suits)) {
@@ -178,7 +187,7 @@ describe('Spider solve', () => {
           seen.add(r.status);
           expect(['solved', 'unknown']).toContain(r.status);
           expect(r.nodes).toBeLessThanOrEqual(Math.min(maxNodes, SOLVE_MAX_NODES));
-          if (r.status === 'solved') checkPlan(s, r.moves, o);
+          if (r.status === 'solved') checkPlan(s, r.moves, o, o.suits !== 1);
         }
       }
     }

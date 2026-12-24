@@ -93,12 +93,16 @@ export const MOTION = {
   autoTravel: 220,
   /** Undo travel. */
   undoMs: T.s,
-  /** Hint: ghost travel, fade, repeats; outline time. */
-  hintTravel: 600,
+  /**
+   * Hint: after hintWait the dashed outline leaves the card that moves (fading in over hintAppear),
+   * glides once to its place (hintTravel) and stays there with the other outlines; they fade out
+   * (hintFade) at the end of hintOutline. Where nothing stays (a Pyramide King) it fades at once.
+   */
+  hintWait: 160,
+  hintAppear: 120,
+  hintTravel: 640,
   hintFade: 200,
-  hintRepeats: 2,
-  hintOutline: 1400,
-  hintGhostOpacity: 0.55,
+  hintOutline: 3000,
   /** Invalid tap: 3 shake cycles over 260 ms at ±4 px; reduced: 300 ms red outline. */
   shakeMs: 260,
   shakePx: 4,

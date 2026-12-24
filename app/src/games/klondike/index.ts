@@ -17,6 +17,7 @@ import { createState, type GameState, type PileId } from '../../engine/state';
 import type { GameModule, OptionSpec } from '../types';
 import { allTableauFaceUp, autoCompleteStep, autoMoveForPolicy, hintPlan, isStuck, legalMoves, moveValue } from './analysis';
 import { klondikeLayout } from './layout';
+import { wayBack } from './way-back';
 import {
   FOUNDATIONS,
   HOLD,
@@ -302,6 +303,7 @@ export const klondike: GameModule<KlondikeOptions> = {
   hintScore: moveValue,
   isWon,
   isStuck,
+  wayBack,
   score,
   validateState,
 };

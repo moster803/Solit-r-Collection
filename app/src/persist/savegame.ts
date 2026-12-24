@@ -11,6 +11,9 @@
  *     redo,      // redo entries, next-to-redo first; a migrated legacy undo step that
  *                // was undone is { m: [custom 'legacy-undo'], k: 'legacy', a: state after }
  *     snapshot,  // the current state (authoritative fallback)
+ *     deadEnds?, // "Zurück, bis es weitergeht": the dead ends so far (event keys); absent = none
+ *     goal?,     // … and the way back just taken: { at: undo entries, tried: event keys, plan?: its moves from here }
+ *     seen?,     // … and the cards seen on moves taken back since (ids)
  *     flags, savedAt }
  *
  * Loading replays `log` (and `redo`) from `base` to rebuild the full undo/redo history
@@ -27,6 +30,7 @@ import { isValidSeed } from '../engine/rng';
 import { GameSession, type SessionFlags } from '../engine/session';
 import { cloneState, deserializeState, serializeState, statesEqual, type GameState, type SerializedState } from '../engine/state';
 import { undoEntry } from '../engine/history';
+import { MAX_DEAD_ENDS } from '../engine/way-back';
 import type { GameModule } from '../games/types';
 import type { Kv } from './kv';
 
@@ -55,6 +59,10 @@ export interface SavedGame {
   snapshot: SerializedState;
   /** `assisted` is absent in saves of older builds (and the legacy migration): see decodeSession. */
   flags: Omit<SessionFlags, 'assisted'> & { assisted?: boolean };
+  /** Additive (older builds ignore them, a damaged value reads as none). */
+  deadEnds?: string[][];
+  goal?: { at: number; tried: string[]; plan?: Move[] };
+  seen?: number[];
   savedAt: number;
 }
 
@@ -96,6 +104,17 @@ export function encodeSession<O extends object>(session: GameSession<O>, now = D
     flags: { ...session.flags },
     savedAt: now,
   };
+  // all of this only once the game met a dead end: any other game is saved as it always was
+  if (session.deadEnds.length) {
+    saved.deadEnds = session.deadEnds.map((d) => d.slice());
+    if (session.seen.size) saved.seen = [...session.seen];
+  }
+  if (session.goal) {
+    saved.goal = { at: session.goal.at, tried: [...session.goal.tried] };
+    // the way itself: a fresh search from this board may be too short to find it again
+    const plan = session.planAhead();
+    if (plan.length) saved.goal.plan = plan.slice();
+  }
   const fresh = game.deal(session.seed, session.opts);
   if (nLegacy > 0 || !statesEqual(base, fresh)) saved.base = serializeState(base);
   if (nLegacy > 0) {
@@ -137,6 +156,19 @@ function replayEntry<O extends object>(game: GameModule<O>, s: GameState, o: O, 
   }
   const kind: EntryKind = e.k === 'auto' ? 'auto' : 'player';
   return { kind, steps };
+}
+
+const isKeys = (x: unknown): x is string[] => Array.isArray(x) && x.every((e) => typeof e === 'string');
+
+/** Way-back memory of a save; anything unreadable is dropped (it only costs a repeated branch or a hint). */
+function decodeWayBack<O extends object>(session: GameSession<O>, raw: Record<string, unknown>): void {
+  const { deadEnds, goal, seen } = raw;
+  if (Array.isArray(deadEnds)) session.deadEnds = deadEnds.filter(isKeys).slice(-MAX_DEAD_ENDS);
+  if (Array.isArray(seen)) session.seen = new Set(seen.filter((c): c is number => Number.isInteger(c) && c >= 0 && c < session.game.nCards));
+  if (!isObj(goal) || !Number.isInteger(goal.at) || !isKeys(goal.tried)) return;
+  session.goal = { at: goal.at as number, tried: new Set(goal.tried) };
+  // illegal moves: no plan (the hint then searches the way again)
+  if (Array.isArray(goal.plan) && goal.plan.every(isMove)) session.adoptPlan(goal.plan as Move[]);
 }
 
 export type LoadOutcome = 'replayed' | 'snapshot' | 'replay-only';
@@ -192,7 +224,9 @@ export function decodeSession<O extends object>(game: GameModule<O>, raw: unknow
   if (replayed && (!snapshot || statesEqual(replayed.state, snapshot))) {
     Object.assign(replayed.state, meta(snapshot));
     replayed.state.won = game.isWon(replayed.state);
-    return { session: new GameSession(game, opts, seed, replayed.state, replayed.history, withAssisted(replayed.state)), outcome: snapshot ? 'replayed' : 'replay-only' };
+    const session = new GameSession(game, opts, seed, replayed.state, replayed.history, withAssisted(replayed.state));
+    decodeWayBack(session, raw);
+    return { session, outcome: snapshot ? 'replayed' : 'replay-only' };
   }
   if (snapshot) {
     snapshot.won = game.isWon(snapshot);

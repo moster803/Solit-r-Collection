@@ -1,12 +1,12 @@
 /**
  * Spider move analysis (docs/analyse/spider.md §7, §9): tap priorities, refusal reasons, hint
- * scores, the multi-move hint plan and the "no productive moves" check. All pure.
+ * scores, the hint plans (`solve`, `hintPlan`) and the "no productive moves" check. All pure.
  */
 
 import { rankOf, type CardId } from '../../engine/card';
 import type { Move } from '../../engine/moves';
 import { cloneState, type GameState, type PileId } from '../../engine/state';
-import type { MoveRefusal } from '../types';
+import type { MoveRefusal, SolveBudget, SolveResult } from '../types';
 import { faces, type SpiderOptions } from './options';
 import {
   RUN,
@@ -27,7 +27,8 @@ import {
   runStart,
   tableauCount,
 } from './rules';
-import { hintLookahead, lookahead, tidy } from './search';
+import { lookahead, tidy } from './search';
+import { strategy, type BeamSize } from './strategy';
 
 /* ------------------------------------------------------------------ tap */
 
@@ -98,7 +99,9 @@ export function whyNot(s: GameState, from: PileId, index: number, to: PileId | n
 /* ------------------------------------------------------------------ hints */
 
 /**
- * Heuristic value of a single move (§9.3; > 0 = worth suggesting): +200 completes a run, +100
+ * Heuristic value of a single move (§9.3; > 0 = worth suggesting). With 2 and 4 suits only a move
+ * that completes a run scores: whether any other one is good depends on the whole board, and the
+ * plan of strategy.ts decides it (two judges would send the player back and forth). 1 suit: +200 completes a run, +100
  * reveals a face-down card, +60 empties its source column (only once the stock is empty: before
  * that the column is filled again for the next deal), +40 + run length when the target top has
  * the run's face suit, −60 when the move breaks a natural run at the source. dealRow, moves to an
@@ -119,15 +122,18 @@ export function hintScore(s: GameState, m: Move, o: SpiderOptions): number {
   const below = m.index > 0 ? (p[m.index - 1] as CardId) : undefined;
   const tc = tp[tp.length - 1];
   let score = 0;
+  let completes = false;
   if (tc !== undefined) {
     const join = faceSuit(f, tc) === faceSuit(f, c);
     const natLen = len + (join ? tp.length - runStart(s, tp, f) : 0);
-    if (natLen >= RUN && rankOf(p[p.length - 1] as CardId) === 1) score += 200;
+    completes = natLen >= RUN && rankOf(p[p.length - 1] as CardId) === 1;
+    if (completes) score += 200;
     if (join) score += 40 + len;
     // an emptied column counts only once the stock is out: before that it would be filled again
     // for the next deal (the lookahead finds every plan that needs the empty column)
     if (below === undefined && !piles(s, STOCK).length) score += 60;
   }
+  if (o.suits !== 1 && !completes) return 0;
   if (below !== undefined) {
     if (s.faceUp[below] !== 1) score += 100;
     else if (natural(f, below, c)) score -= 60;
@@ -195,26 +201,15 @@ export function fillMove(s: GameState, o: SpiderOptions): Move | null {
   return best;
 }
 
-/**
- * Multi-move hint (§9.4) for when no single move scores > 0: the lookahead plan to the next
- * reveal or finished run (`hintLookahead`); else, while the stock has cards, tidy before dealing
- * (`tidy`, §20: a plan that adds a natural link, e.g. a run joined onto its same-suit parent,
- * maybe after a swap); else deal a row; else, while the deal is blocked by empty columns, fill
- * every empty column (one fill per empty column, simulated in order) and deal; else null.
- *
- * Deviation from §9.4 "[fill] when several columns are empty": a lone fill could be undone by the
- * next hint (moving the run back empties a column), so hints would loop. The whole plan
- * [fill, …, fill, dealRow] is followed by the session instead.
- */
-export function hintPlan(s: GameState, o: SpiderOptions): Move[] | null {
-  if (s.won) return null;
-  const r = hintLookahead(s, o, HINT_NODES);
-  if (r.status === 'found') return r.moves;
-  if (!piles(s, STOCK).length) return null;
-  // tidy before dealing: consolidate suits while that is still possible (no deal hint before)
-  const tr = tidy(s, o, TIDY_NODES);
-  if (tr.status === 'found') return tr.moves;
-  if (canDeal(s)) return [{ t: 'dealRow' }];
+/** Upper bounds of `solve` in boards expanded: 1 suit (lookahead), 2 and 4 suits (the worker's budget may be larger). */
+export const LOOKAHEAD_MAX_NODES = 20_000;
+export const SOLVE_MAX_NODES = 40_000;
+/** Beams of the hint with 2 and 4 suits: in the worker, and on the main thread (`hintPlan`). */
+export const SOLVE_BEAM: BeamSize = { width: 300, depth: 25, nodes: 8000 };
+export const HINT_BEAM: BeamSize = { width: 80, depth: 20, nodes: 1500 };
+
+/** The plan [fill, …, fill, dealRow]: one fill per empty column, simulated in order; null = not possible. */
+function fillAndDeal(s: GameState, o: SpiderOptions): Move[] | null {
   const sim = cloneState(s);
   const out: Move[] = [];
   while (!canDeal(sim)) {
@@ -225,6 +220,59 @@ export function hintPlan(s: GameState, o: SpiderOptions): Move[] | null {
   }
   out.push({ t: 'dealRow' });
   return out;
+}
+
+/**
+ * The hint with 2 and 4 suits (§21): the plan to a better board, or tidying up, filling the empty
+ * columns and the deal in one plan (`strategy`); with an empty stock and nothing better in reach,
+ * the shortest way to a face-down card or a finished run (`lookahead`).
+ */
+function planAhead(s: GameState, o: SpiderOptions, size: BeamSize, maxNodes: number, maxMs?: number): { moves: Move[] | null; nodes: number } {
+  const t0 = Date.now();
+  const r = strategy(s, o, size, maxNodes, maxMs);
+  if (r.moves) return { moves: r.deal ? [...r.moves, { t: 'dealRow' }] : r.moves, nodes: r.nodes };
+  if (piles(s, STOCK).length) return { moves: fillAndDeal(s, o), nodes: r.nodes };
+  const left = maxMs === undefined ? undefined : Math.max(1, maxMs - (Date.now() - t0));
+  const l = lookahead(s, o, maxNodes - r.nodes, left);
+  return { moves: l.status === 'found' ? l.moves : null, nodes: r.nodes + l.nodes };
+}
+
+/**
+ * Multi-move hint (§9.4) for when no single move scores > 0. 2 and 4 suits: `planAhead`. 1 suit:
+ * the lookahead plan to the next reveal or finished run; else, while the stock has cards, tidy
+ * before dealing (`tidy`, §20: a plan that adds a natural link, e.g. a run joined onto its
+ * same-suit parent, maybe after a swap); else deal a row; else, while the deal is blocked by empty
+ * columns, fill every empty column and deal; else null.
+ *
+ * Deviation from §9.4 "[fill] when several columns are empty": a lone fill could be undone by the
+ * next hint (moving the run back empties a column), so hints would loop. The whole plan
+ * [fill, …, fill, dealRow] is followed by the session instead.
+ */
+export function hintPlan(s: GameState, o: SpiderOptions): Move[] | null {
+  if (s.won) return null;
+  if (o.suits !== 1) return planAhead(s, o, HINT_BEAM, 2 * HINT_BEAM.nodes + HINT_NODES).moves;
+  const r = lookahead(s, o, HINT_NODES);
+  if (r.status === 'found') return r.moves;
+  if (!piles(s, STOCK).length) return null;
+  // tidy before dealing: consolidate suits while that is still possible (no deal hint before)
+  const tr = tidy(s, o, TIDY_NODES);
+  if (tr.status === 'found') return tr.moves;
+  return fillAndDeal(s, o);
+}
+
+/**
+ * The module's `solve` (§9.2). 'solved' = a plan: 1 suit, the
+ * lookahead's shortest way to the next progress; 2 and 4 suits, `planAhead` (it may end with a
+ * deal). Anything else is 'unknown'. NEVER 'unsolvable' (hidden cards).
+ */
+export function solve(s: GameState, o: SpiderOptions, budget: SolveBudget): SolveResult {
+  if (s.won) return { status: 'unknown', nodes: 0 };
+  if (o.suits !== 1) {
+    const p = planAhead(s, o, SOLVE_BEAM, Math.min(budget.maxNodes, SOLVE_MAX_NODES), budget.maxMs);
+    return p.moves ? { status: 'solved', moves: p.moves, nodes: p.nodes } : { status: 'unknown', nodes: p.nodes };
+  }
+  const r = lookahead(s, o, Math.min(budget.maxNodes, LOOKAHEAD_MAX_NODES), budget.maxMs);
+  return r.status === 'found' ? { status: 'solved', moves: r.moves, nodes: r.nodes } : { status: 'unknown', nodes: r.nodes };
 }
 
 /* ------------------------------------------------------------------ status */

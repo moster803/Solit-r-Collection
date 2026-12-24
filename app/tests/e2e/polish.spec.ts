@@ -174,6 +174,26 @@ test.describe('hints: what glows is what plays', () => {
     await expect(page.locator(`.card.hint[data-card="${golden('KC')}"]`)).toHaveCount(1);
     await expect(page.locator('.card.hint')).toHaveCount(1);
     await expect(page.locator('.slot.hint')).toHaveCount(0);
+    // one outline around the King; the one that glides to "Abgeräumt" does not stay there
+    await expect(page.locator('.hint-from')).toHaveCount(1);
+    await expect(page.locator('.hint-to')).toHaveCount(0);
+    await expect(page.locator('.hint-from')).toHaveCount(1);
+  });
+
+  test('Pyramide: a pair is lit alike, both cards, and nothing glides between them', async ({ page }) => {
+    const ids = PY.pileIds(PY_DEFAULT);
+    await openGame(page, 7, 'pyramid');
+    await load(page, quickPos(ids, { p0: ['9D'], p1: ['QS'], p2: ['AH'] }, { rest: 'out', counters: { pass: 1, score: 600, chain: 0 } }));
+    await page.locator('[data-action=hint]').click();
+    await expect(page.locator('.hint-from')).toHaveCount(2);
+    await expect(page.locator('.hint-to, .hint-base')).toHaveCount(0);
+    const at = (sel: string) => page.locator(sel).evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().x)).sort((a, b) => a - b));
+    const lit = await at('.hint-from');
+    const cards = await at(`.card[data-card="${golden('QS')}"], .card[data-card="${golden('AH')}"]`);
+    lit.forEach((x, i) => expect(Math.abs(x - cards[i]!)).toBeLessThanOrEqual(1));
+    await tapCard(page, golden('QS'));
+    await settle(page);
+    expect(pile(await state(page), 'out').slice(-2).sort()).toEqual([golden('QS'), golden('AH')].sort());
   });
 });
 

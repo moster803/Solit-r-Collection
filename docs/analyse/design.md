@@ -117,7 +117,10 @@ areas and crisp ink outlines, as `<symbol>`s generated from `app/design/courts/`
 - **Großdruck (large print):**
   - rank `0.52·cw`, suit `0.30·cw`, weight 800
   - Atkinson Hyperlegible Next forced for ranks
-  - the centre pip is removed
+  - number cards and aces show one large suit symbol under the index on every card size (phones: about two thirds of the
+    card width, 74 % for aces; big cards: half the width, between the top index and the mirrored one). It is the normal
+    print's phone symbol, scaled in CSS: no extra elements. It starts below the fanned step, so it never peeks out.
+  - the 10 has a plain zero (the font's own is slashed; `src/assets/fonts/README.md`)
   - face-up overlap rises to `0.34·ch`
   - card edge becomes 1.5 px at 60 % ink
   - the top-row slot outline becomes 2 px
@@ -184,9 +187,14 @@ areas and crisp ink outlines, as `<symbol>`s generated from `app/design/courts/`
 **Undo:** reverse travel at `--t-s`, without spring and without sound except a soft "place". A flip back plays the same flip in reverse.
 
 **Hint**
-- A ghost copy of the source card (55 % opacity) travels to the target over 600 ms `--ease-io`, fades out, and repeats twice.
-- Source and target get an accent outline for 1.4 s.
-- This is clearer than the current glow alone.
+- Outlines only, never a copy of a card (`render/hint-frames.ts`): a translucent card on top of a court picture looked muddy.
+- A solid accent outline around what moves; a whole run gets one frame.
+- A dashed outline of the same size leaves it after 160 ms, glides once to the target (640 ms `--ease-io`) and stays:
+  "place here". It lies where the cards will lie (from the layout after the move; in a squeezed column relative to the
+  cards as they lie now). The visible strip of the card below joins in with a solid edge.
+- Everything fades out at the end of 3 s, or goes with the next touch.
+- Stock: its top card (or its empty slot) is outlined. Pyramide pair: both cards alike, nothing glides. Pyramide king: the
+  dashed outline glides to "Abgeräumt" and fades.
 
 **Win celebration (original; avoid the well-known "bouncing card cascade")**
 1. All cards gather at the foundations (0.4 s).
@@ -240,7 +248,7 @@ areas and crisp ink outlines, as `<symbol>`s generated from `app/design/courts/`
 - Deal → all cards fade in together over 150 ms.
 - No tilt, no shake (use a 300 ms red outline flash instead), no ripple, no particles.
 - Win → straight to the sheet with a 150 ms fade.
-- The hint ghost is replaced by static outlines.
+- The hint shows the same outlines at once, without the glide.
 - Sheets fade at 150 ms instead of sliding.
 
 ---
@@ -335,8 +343,12 @@ Game → Gewonnen sheet / "Keine Züge mehr" sheet
 - For a daily challenge it shows the ticked calendar day.
 
 **Stuck sheet**
-- Shown when no legal move remains (stock exhausted in the last cycle and `findMove()` is null).
-- "Keine Züge mehr" with Rückgängig / Neues Spiel / Weiter ansehen.
+- Shown when no move helps any more (`isStuck`): "Keine sinnvollen Züge mehr".
+- Klondike: "Zurück, bis es weitergeht" (primary) · "Zug zurücknehmen" and "Weiter ansehen" · "Partie neu starten" and
+  "Neues Spiel". Three rows, so it fits a phone held sideways; what loses the progress comes last.
+- After that search found nothing: "Zug zurücknehmen" (primary) · "Weiter ansehen" · "Partie neu starten" and "Neues
+  Spiel". Taps rest for the first 400 ms (architektur.md §3.1).
+- Other games: "Zug zurücknehmen" (primary) · "Partie neu starten" and "Neues Spiel" · "Weiter ansehen".
 
 **Layouts**
 - **Portrait phone** (default; width 360–430, aspect 19.5–20:9):

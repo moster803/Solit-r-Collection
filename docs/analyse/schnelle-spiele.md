@@ -82,7 +82,7 @@ and settings stay as they are. Fix IDs (S1…S20) are the SHARED builder's work 
 | A31 | `app/shell/settings-view.ts:192` rules per game | Generic | OK (6 sections); notes on "Antippen" and "Automatisch ablegen" | S15 |
 | A32 | `engine/autoplay.ts`, auto-complete button | — | OK: no `autoMove`/`autoCompleteStep` → the button never shows, the setting does nothing | none |
 | A33 | `engine/session.ts:129` `hint()` | plan → `hintScore` > 0 → `hintPlan` | OK if the games return `hintScore` 0 and give `hintPlan` (§9) | none |
-| A34 | `app/game/game-screen.ts:674` `showHint` | move / draw / recycle / dealRow | OK: a pair hint is a `move`, the ghost of A flies onto B; a King flies onto "Abgeräumt" | none |
+| A34 | `app/game/game-screen.ts:674` `showHint` | move / draw / recycle / dealRow | OK: a pair hint is a `move`, both cards are outlined; a King's outline glides onto "Abgeräumt" | none |
 | A35 | `app/game/game-screen.ts:1278` keys | Space taps the stock | OK (draw / recycle) | none |
 | A36 | `persist/savegame.ts`, `engine/history.ts` | Generic | OK: counters `chain`, `score`, `pass` live in `state.counters` and are saved; no follow-ups | none |
 | A37 | `tests/e2e/freecell.spec.ts:71` expects 3 tiles | — | Becomes 6 at integration | integration edits the number |
@@ -899,7 +899,7 @@ Not done:
 
 Feinschliff (fix round after the regression and UX reviews):
 - the hint for a King alone lights only the King: "Abgeräumt" (`PileSpec.spent`) is never lit as a partner (its top
-  card read as "pair K♣ with 4♠"); the ghost still flies there (`GameScreen.showHint`, polish.spec "what glows");
+  card read as "pair K♣ with 4♠"); the dashed outline still glides there (`GameScreen.showHint`, polish.spec "what glows");
 - while the rosette turns, the empty slot outlines fade too (`.board.celebrating .slot`): the empty "Abgeräumt" frame
   no longer stays half off-screen behind the win sheet (pyramid.spec "win");
 - launcher tiles: the buttons of a row line up at the bottom, "+ Neues Spiel" never wraps, and the result line keeps

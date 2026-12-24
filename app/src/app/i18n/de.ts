@@ -183,6 +183,15 @@ export const de = {
   stuck: {
     title: 'Keine sinnvollen Züge mehr',
     text: 'Es gibt keinen Zug mehr, der dich weiterbringt. Du kannst Züge zurücknehmen, die Partie neu starten oder ein neues Spiel beginnen.',
+    /** With the way back (Klondike): never promises that the game can be won from there. */
+    textBack:
+      'Du kannst zu der letzten Stellung zurück, in der noch ein anderer Weg offen war. Ob er zum Ziel führt, zeigt sich erst beim Spielen.',
+    /** Undo to the newest board with another way on (engine/way-back.ts). */
+    back: 'Zurück, bis es weitergeht',
+    /** It took `n` moves back (the "Züge" counter fell by `n`); the hint shows the other way, and again on "Tipp". */
+    backDone: (n: number): string => `${n === 1 ? 'Einen Zug' : `${n} Züge`} zurückgenommen. „Tipp“ zeigt dir den anderen Weg.`,
+    /** No such board (or none found in time); nothing was taken back. */
+    noWayBack: 'Auch in den früheren Stellungen war kein neuer Weg mehr zu finden.',
     undo: 'Zug zurücknehmen',
     restart: 'Partie neu starten',
     newGame: 'Neues Spiel',
@@ -345,7 +354,7 @@ export const de = {
     // non-breaking spaces (\u00a0): the letters never wrap apart on narrow phones
     cardLabelChoices: { de: 'Deutsch (B,\u00a0D,\u00a0K)', intl: 'International (J,\u00a0Q,\u00a0K)' },
     largePrint: 'Großdruck',
-    largePrintNote: 'Größere, fettere Werte, ohne Bild in der Kartenmitte. Die offenen Karten liegen weiter auseinander.',
+    largePrintNote: 'Größere, fettere Werte und ein großes Kartensymbol auf den Zahlenkarten. Die offenen Karten liegen weiter auseinander.',
     suitColors: 'Farben der Kartensymbole',
     suitColorChoices: { two: '2\u00a0Farben', international: '4\u00a0Farben', tournament: 'Turnierbild' },
     suitColorNote: '4 Farben: Karo blau, Kreuz grün. Turnierbild (wie beim Skat-Turnier): Pik grün, Karo gelb-braun.',

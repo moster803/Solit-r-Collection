@@ -111,6 +111,39 @@ describe('centre art stays hidden under the next fanned card', () => {
     expect(lg.oy + (y + h - lg.oy) * lg.k).toBeLessThanOrEqual(103); // Großdruck bottom index: cap top ≈ 106
     expect(css).toMatch(/data-print='large'\] \.lg \.card \.ctr \.cn \{\s*display: none;/);
   });
+  it('Großdruck: one large suit symbol on number cards and aces, between the index and the card edge or the bottom index', () => {
+    const css = readFileSync(new URL('../../src/styles/board.css', import.meta.url), 'utf8');
+    const rule = (sel: string): { dy: number; k: number } => {
+      const m = new RegExp(`data-print='large'\\] ${sel.replace(/[.()]/g, '\\$&')} \\{\\s*transform: translateY\\((-?[\\d.]+)px\\) scale\\(([\\d.]+)\\);`).exec(css);
+      if (!m) throw new Error(`no Großdruck rule for ${sel}`);
+      return { dy: Number(m[1]), k: Number(m[2]) };
+    };
+    const ORIGIN = { number: 98, ace: 95 }; // the symbol's centre in the normal phone print, also the CSS origin
+    expect(css).toMatch(/card:not\(\.court\) \.ctr \.c1 \{[^}]*transform-origin: 50px 98px;/);
+    expect(css).toMatch(/card\.ace \.ctr \.c1 \{[^}]*transform-origin: 50px 95px;/);
+    // ink of the suit symbols inside their 100 box, largest of the four: 3 … 97 %
+    const box = (c: number, o: number, r: { dy: number; k: number }): { top: number; bottom: number; size: number } => {
+      const m = /<g class="c1">(?:<circle[^>]*>)?<use[^>]* x="([\d.]+)" y="([\d.]+)" width="([\d.]+)"/.exec(centreMarkup(c));
+      if (!m) throw new Error('no symbol');
+      const [y, w] = [Number(m[2]), Number(m[3])];
+      expect(y + w / 2).toBe(o);
+      expect(Number(m[1]) + w / 2).toBe(50);
+      return { top: o + r.dy - 0.47 * w * r.k, bottom: o + r.dy + 0.47 * w * r.k, size: w * r.k };
+    };
+    for (const [c, o, sel] of [
+      [cardId(1, 7), ORIGIN.number, '.card:not(.court) .ctr .c1'],
+      [cardId(1, 1), ORIGIN.ace, '.card.ace .ctr .c1'],
+    ] as const) {
+      const phone = box(c, o, rule(sel));
+      expect(phone.top).toBeGreaterThanOrEqual(COURT_TOP_LARGE.c1);
+      expect(phone.bottom).toBeLessThanOrEqual(134); // the court panel's bottom edge
+      expect(phone.size).toBeGreaterThanOrEqual(65);
+      const big = box(c, o, rule(`.lg ${sel}`));
+      expect(big.top).toBeGreaterThanOrEqual(COURT_TOP_LARGE.cn);
+      expect(big.bottom).toBeLessThanOrEqual(105); // Großdruck bottom index: cap top ≈ 106
+      expect(big.size).toBeGreaterThanOrEqual(50);
+    }
+  });
 });
 
 describe('card faces', () => {

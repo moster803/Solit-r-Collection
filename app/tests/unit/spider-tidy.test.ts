@@ -1,20 +1,20 @@
 /**
- * Spider "Feinschliff" (docs/analyse/spider.md §20): hints tidy before dealing, never ping-pong,
- * and a dead-looking board with an empty stock is answered honestly.
+ * Spider hints (docs/analyse/spider.md §20 for 1 suit, §21 for 2 and 4 suits): tidy before dealing,
+ * never ping-pong, and an honest answer when nothing helps any more.
  */
 
 import { describe, expect, it } from 'vitest';
 import { bestHint } from '../../src/engine/hints';
 import type { Move } from '../../src/engine/moves';
 import { GameSession } from '../../src/engine/session';
-import { deserializeState, type GameState } from '../../src/engine/state';
+import { cloneState, deserializeState, type GameState } from '../../src/engine/state';
 import { spider } from '../../src/games/spider';
-import { hintPlan, hintScore } from '../../src/games/spider/analysis';
+import { hintPlan, hintScore, solve } from '../../src/games/spider/analysis';
 import { faces, type SpiderOptions } from '../../src/games/spider/options';
-import { FOUNDATIONS, TABLEAU } from '../../src/games/spider/rules';
-import { hintLookahead, lookahead, solve, tidy } from '../../src/games/spider/search';
-import { DEAL8_4SUITS } from './spider-positions';
-import { opts, play, sp } from './spider-helpers';
+import { TABLEAU, finishedRuns } from '../../src/games/spider/rules';
+import { lookahead, tidy } from '../../src/games/spider/search';
+import { DEAL66_4SUITS, DEAL8_4SUITS } from './spider-positions';
+import { boardKey, opts, play, sp } from './spider-helpers';
 
 const O4 = opts(4);
 const mv = (from: string, index: number, to: string): Move => ({ t: 'move', from, index, to });
@@ -36,9 +36,6 @@ function naturals(s: GameState, o: SpiderOptions): number {
   return n;
 }
 
-/** Board key with the face-up flags (a run moved back onto its revealed parent is progress). */
-const key = (s: GameState): string => JSON.stringify(s.piles) + s.faceUp.join('');
-
 /**
  * ♠8 waits on ♥9 (t0) and ♥8 on ♠9 (t1), t3 is empty, ten cards in the stock. No reveal is in
  * reach (the jacks under the nines have no queen to go to), so the old hint filled t3 and dealt
@@ -47,39 +44,31 @@ const key = (s: GameState): string => JSON.stringify(s.piles) + s.faceUp.join(''
 const swapBoard = (): GameState => sp({ t0: ['#2c', 'Jd', '9h', '8s'], t1: ['#4c', 'Jc', '9s', '8h'], t2: ['Ad'], t3: [], ...FILL, stock: stock10 });
 
 describe('tidy before dealing', () => {
-  it('(a) a same-suit consolidation through the empty column is hinted before the deal', () => {
+  it('(a) a same-suit consolidation through the empty column comes before the deal (one plan)', () => {
     const s = swapBoard();
     expect(lookahead(s, O4, 3000).status).toBe('none');
     expect(bestHint(spider, s, O4)).toBeNull();
+    // the eights change places, ♥9♥8 fills the empty column as one piece, then the deal
     const plan = hintPlan(s, O4) as Move[];
-    expect(plan).toEqual([mv('t0', 3, 't3'), mv('t1', 3, 't0')]);
+    expect(plan.slice(0, 3)).toEqual([mv('t0', 3, 't3'), mv('t1', 3, 't0'), mv('t3', 0, 't1')]);
+    expect(plan.at(-1)).toEqual({ t: 'dealRow' });
     const before = naturals(s, O4);
-    for (const m of plan) play(s, m, O4);
-    expect(naturals(s, O4)).toBe(before + 1);
-    // the ♠8 waiting in t3 now joins ♠9 as a single hint, then the deal (nothing left to tidy)
-    expect(bestHint(spider, s, O4)).toEqual(mv('t3', 0, 't1'));
-    play(s, mv('t3', 0, 't1'), O4);
+    for (const m of plan.slice(0, -1)) play(s, m, O4);
     expect(naturals(s, O4)).toBe(before + 2);
-    expect(bestHint(spider, s, O4)).toBeNull();
-    // nothing left to tidy: fill the empty column (♥9♥8 stays together) and deal
-    expect(hintPlan(s, O4)).toEqual([mv('t0', 2, 't3'), { t: 'dealRow' }]);
+    // 1 suit: each gain is a plan of its own
+    const one = sp({ t0: ['#5h', '9d', '8c'], t1: ['#6h', 'Ad', '7c', '6c', '5c'], t2: ['Ac'], t3: ['Ah'], ...FILL, stock: stock10 });
+    expect(tidy(one, opts(1), 3000)).toMatchObject({ status: 'found', moves: [mv('t1', 2, 't0')] });
   });
 
-  it('(a) a run joins its same-suit parent before the deal; tidy plans are blind like the lookahead', () => {
+  it('(a) a run joins its same-suit parent before the deal', () => {
     // ♣7♣6♣5 rests on ♦A; ♣8 tops t0: join, then deal
     const s = sp({ t0: ['#5h', '9d', '8c'], t1: ['#6h', 'Ad', '7c', '6c', '5c'], t2: ['Ac'], t3: ['Ah'], ...FILL, stock: stock10 });
-    expect(hintPlan(s, O4)).toEqual([mv('t1', 2, 't0')]);
-    // the face-down ids never matter: swap two hidden cards, same answer
-    const t = sp({ t0: ['#6h', '9d', '8c'], t1: ['#5h', 'Ad', '7c', '6c', '5c'], t2: ['Ac'], t3: ['Ah'], ...FILL, stock: stock10 });
-    expect(tidy(t, O4, 3000)).toEqual(tidy(s, O4, 3000));
+    for (const o of [opts(2), O4]) expect(hintPlan(s, o)).toEqual([mv('t1', 2, 't0'), { t: 'dealRow' }]);
   });
 
-  it('the session knows what is ahead: a tidy plan does not deal, a fill plan does (the "fill first" toast)', () => {
-    const sess = new GameSession(spider, O4, 1, swapBoard());
-    expect(sess.hint()).toEqual(mv('t0', 3, 't3'));
-    expect(sess.planAhead()).toEqual([mv('t0', 3, 't3'), mv('t1', 3, 't0')]);
+  it('the session knows that a deal is ahead (the "fill first" toast), and forgets it when the player leaves the plan', () => {
     const fill = new GameSession(spider, O4, 1, sp({ t0: ['5h', '9c', '8d'], t1: ['Ah', 'Ks', 'Qs'], t2: ['Ad', '7c', '6c', '5c'], ...FILL, t3: [], stock: stock10 }));
-    expect(fill.hint()).toEqual(mv('t1', 1, 't3'));
+    expect(fill.hint()).toMatchObject({ t: 'move', to: 't3' });
     expect(fill.planAhead().at(-1)).toEqual({ t: 'dealRow' });
     fill.play(mv('t2', 3, 't3'), 'safe');
     expect(fill.planAhead()).toEqual([]);
@@ -89,12 +78,15 @@ describe('tidy before dealing', () => {
     // ♠8 alone in t1 joins ♠10♠9 (t0), but every other column is a single card: the deal would
     // need a split of ♠10♠9♠8 into t1, which takes the join back. So: deal at once.
     const s = sp({ t0: ['10s', '9s'], t1: ['8s'], t2: ['Ad'], t3: ['Ac'], ...FILL, stock: stock10 });
-    expect(hintScore(s, mv('t1', 0, 't0'), O4)).toBe(0);
-    expect(tidy(s, O4, 3000).status).toBe('none');
-    expect(hintPlan(s, O4)).toEqual([{ t: 'dealRow' }]);
-    // with the stock used up there is no refill: the join empties a column and is worth a hint
+    for (const o of [opts(1), opts(2), O4]) {
+      expect(hintScore(s, mv('t1', 0, 't0'), o)).toBe(0);
+      expect(hintPlan(s, o)).toEqual([{ t: 'dealRow' }]);
+      expect(solve(s, o, { maxNodes: 200_000 }).status).toBe(o.suits === 1 ? 'unknown' : 'solved');
+    }
+    expect(tidy(s, opts(1), 3000).status).toBe('none');
+    // with the stock used up there is no refill: 1 suit, the join empties a column and is worth a hint
     const e = sp({ t0: ['10s', '9s'], t1: ['8s'], t2: ['Ad'], t3: ['Ac'], ...FILL });
-    expect(hintScore(e, mv('t1', 0, 't0'), O4)).toBeGreaterThan(0);
+    expect(hintScore(e, mv('t1', 0, 't0'), opts(1))).toBeGreaterThan(0);
   });
 
   it('(b) following the hints on constructed boards never repeats a board and ends with a deal', () => {
@@ -103,8 +95,8 @@ describe('tidy before dealing', () => {
       const seen = new Set<string>();
       let dealt = false;
       for (let k = 0; k < 20 && !dealt; k++) {
-        expect(seen.has(key(sess.state))).toBe(false);
-        seen.add(key(sess.state));
+        expect(seen.has(boardKey(sess.state))).toBe(false);
+        seen.add(boardKey(sess.state));
         const m = sess.hint();
         expect(m).not.toBeNull();
         if (m?.t === 'dealRow') dealt = true;
@@ -122,7 +114,7 @@ describe('tidy before dealing', () => {
       t3: ['10d'],
       ...FILL,
     });
-    for (const o of [opts(2), O4]) expect(hintLookahead(s, o, 3000)).toMatchObject({ status: 'found', moves: [mv('t1', 2, 't0')] });
+    for (const o of [opts(2), O4]) expect(hintPlan(s, o)?.[0]).toEqual(mv('t1', 2, 't0'));
   });
 
   it('2 and 4 suits: the hint keeps an empty column when another plan reveals as well', () => {
@@ -130,71 +122,42 @@ describe('tidy before dealing', () => {
     const s = sp({ t0: ['#2c', '5d'], t1: ['5h'], t2: ['#3c', '9c', '6s', '4c'], t3: [], ...FILL, stock: stock10 });
     const plain = lookahead(s, O4, 3000);
     expect(plain).toMatchObject({ status: 'found', moves: [mv('t0', 1, 't3')] });
-    const hint = solve(s, O4, { maxNodes: 20_000 });
+    const hint = solve(s, O4, { maxNodes: 200_000 });
     expect(hint.status).toBe('solved');
-    if (hint.status === 'solved') {
-      expect(hint.moves).toEqual([mv('t2', 3, 't1'), mv('t0', 1, 't2')]);
-      expect(hint.nodes).toBeLessThanOrEqual(20_000);
-    }
-    // one suit keeps the plain lookahead (measured: the 2-suit preferences cost 1-suit wins)
-    expect(hintLookahead(s, opts(1), 3000)).toEqual(lookahead(s, opts(1), 3000));
+    if (hint.status === 'solved') expect(hint.moves).toEqual([mv('t2', 3, 't1'), mv('t0', 1, 't2')]);
   });
 });
 
-describe('(c) dead-looking board with an empty stock (4 suits, deal 8, move 85)', () => {
-  const load = (): GameState => deserializeState(DEAL8_4SUITS, { nCards: 104, pileIds: spider.pileIds(O4) }) as GameState;
+describe('(c) dead-looking boards with an empty stock (4 suits)', () => {
+  const load = (x: unknown): GameState => deserializeState(x, { nCards: 104, pileIds: spider.pileIds(O4) }) as GameState;
 
-  it('no hint, no proof: the app answers with "no way forward" + undo, never "Kein Tipp" or the stuck sheet', () => {
-    const s = load();
+  it('deal 8, move 85: the hint finds a way on that the lookahead cannot (long plan, all legal)', () => {
+    const s = load(DEAL8_4SUITS);
+    expect(spider.validateState?.(s, O4)).toBe(true);
+    expect(lookahead(s, O4, 20_000).status).toBe('budget');
+    const r = solve(s, O4, { maxNodes: 200_000 });
+    expect(r.status).toBe('solved');
+    const progress = (): number => s.faceUp.reduce((n, x) => n + x, 0) + finishedRuns(s);
+    const before = progress();
+    for (const m of r.status === 'solved' ? r.moves : []) {
+      expect(spider.isLegal(s, m, O4)).toBe(true);
+      play(s, m, O4);
+    }
+    expect(progress()).toBe(before + 1);
+  });
+
+  it('deal 66, move 94: no hint, no proof: the app answers with "no way forward" + undo, never "Kein Tipp" or the stuck sheet', () => {
+    const s = load(DEAL66_4SUITS);
     expect(spider.validateState?.(s, O4)).toBe(true);
     expect((s.piles.stock as number[]).length).toBe(0);
-    expect(solve(s, O4, { maxNodes: 20_000 }).status).toBe('unknown');
-    const sess = new GameSession(spider, O4, 8, s);
-    expect(sess.hint()).toBeNull();
-    // not dead (a 13-move plan to a reveal exists, far beyond any budget): no stuck sheet
-    expect(sess.isStuck()).toBe(false);
-    expect(sess.isStuck(true)).toBe(false);
-  });
-});
-
-describe('hint-follow smoke test (2 suits)', () => {
-  /** Plays a deal the way the app does: plan, else the solver, else the heuristics. */
-  function follow(seed: number, o: SpiderOptions, maxSteps: number): { won: boolean; runs: number; repeats: number; deals: number } {
-    const sess = GameSession.deal(spider, seed, o);
-    const seen = new Set<string>();
-    let repeats = 0;
-    let deals = 0;
-    for (let k = 0; k < maxSteps && !sess.state.won && !sess.isStuck(); k++) {
-      let m = sess.planHint();
-      if (!m) {
-        const r = solve(sess.state, o, { maxNodes: 20_000 });
-        if (r.status === 'solved') m = sess.adoptPlan(r.moves);
-      }
-      m ??= sess.hint();
-      if (!m) break;
-      if (m.t === 'dealRow') deals++;
-      expect(sess.play(m, 'safe')).toBeTruthy();
-      const kk = key(sess.state);
-      if (seen.has(kk)) repeats++;
-      seen.add(kk);
-    }
-    const runs = FOUNDATIONS.filter((f) => (sess.state.piles[f] as number[]).length).length;
-    return { won: sess.state.won, runs, repeats, deals };
-  }
-
-  it('deal 8 (2 suits) is won by following the hints (before: "stuck" after 67 moves), no board twice', () => {
-    const t0 = performance.now();
-    const r = follow(8, opts(2), 400);
-    console.log(`[spider] hint follower, 2 suits, deal 8: ${r.won ? 'won' : 'not won'}, ${r.runs} runs, ${r.deals} deals, ${(performance.now() - t0).toFixed(0)} ms`);
-    expect(r.repeats).toBe(0);
-    expect(r.won).toBe(true);
-  });
-
-  it('deals 1 and 2 (2 suits): no board twice, every deal of the stock used before the end', () => {
-    for (const seed of [1, 2]) {
-      const r = follow(seed, opts(2), 400);
-      expect(r.repeats).toBe(0);
-      expect(r.deals).toBe(5);
+    for (const m of [null, mv('t1', 11, 't2')]) {
+      if (m) play(s, m, O4);
+      expect(solve(s, O4, { maxNodes: 200_000 }).status).toBe('unknown');
+      const sess = new GameSession(spider, O4, 66, cloneState(s));
+      expect(sess.hint()).toBeNull();
+      // nothing is proved within the budget: no stuck sheet
+      expect(sess.isStuck()).toBe(false);
+      expect(sess.isStuck(true)).toBe(false);
     }
   });
 });

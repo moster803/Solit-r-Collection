@@ -23,7 +23,8 @@ import { RANK_LABELS_DE, cardName, faceOf, isRed, rankOf, suitOf, type CardId, t
 import type { LayoutSpec, Orientation } from '../engine/pile';
 import type { GameState, PileId } from '../engine/state';
 import { faceMarkup } from './card-art';
-import { buriedCards, chooseOrientation, coveredCards, computeLayout, landingRect, spentCards, type BoardLayout, type CardPos, type LayoutTuning, type Rect, type Viewport } from './layout-engine';
+import { afterHint, hintFrames, type HintFrames, type HintView } from './hint-frames';
+import { buriedCards, chooseOrientation, coveredCards, computeLayout, spentCards, type BoardLayout, type CardPos, type LayoutTuning, type Rect, type Viewport } from './layout-engine';
 import { EASE, MOTION, approach, liftScaleAt, tiltDecay, tiltFor, type MotionLevel } from './motion';
 
 export type FxEvent = 'pick' | 'place' | 'nope' | 'flip' | 'draw' | 'recycle' | 'foundation' | 'suitComplete' | 'chain';
@@ -92,7 +93,6 @@ const FLY_Z = 4000;
 /** Above FLY_Z: a collected card once it leaves its column (above any resting z, < 3800). */
 const COLLECT_Z = 3800;
 const DRAG_Z = 8000;
-const GHOST_Z = 8600;
 
 interface Vis {
   x: number;
@@ -215,7 +215,6 @@ export function landFx(fromKind: string | undefined, toKind: string | undefined,
 const r2 = (n: number): number => Math.round(n * 100) / 100;
 const restTransform = (x: number, y: number): string => `translate3d(${r2(x)}px,${r2(y)}px,0)`;
 const fullTransform = (v: Vis): string => `translate3d(${r2(v.x)}px,${r2(v.y)}px,0) rotate(${r2(v.rot)}deg) scale(${r2(v.sc)})`;
-const STATE_CLASSES = ['hint', 'target', 'target-hot', 'selected', 'excess', 'flying', 'dragging', 'nope', 'win'];
 
 export class BoardView {
   readonly el: HTMLElement;
@@ -697,6 +696,12 @@ export class BoardView {
       }
     }
     this.updateDeep(state, L);
+    // the board was laid out again (rotation, settings) while a hint shows: its outlines follow
+    if (this.hint) {
+      const f = this.framesOf(this.hint.view, state);
+      if (f) this.hint.frames = f;
+      this.drawHint();
+    }
     return Promise.all(waits).then(() => undefined);
   }
 
@@ -1089,58 +1094,80 @@ export class BoardView {
     void this.track(inner.animate(frames, { duration: MOTION.shakeMs, easing: 'ease-in-out' }));
   }
 
+  /** The hint on show (GameScreen.showHint) and its outlines. */
+  private hint: { view: HintView; el: HTMLElement; frames: HintFrames } | null = null;
+
   /**
-   * Hint: a ghost copy of the run travels from its pile to the target (600 ms --ease-io),
-   * fades out and repeats twice. Normal motion only; callers add the outlines.
+   * Hint: outlines only, no card copies (hint-frames.ts). One solid outline around what moves; a
+   * dashed one leaves it, glides once to the place where it goes and stays there. Reduced motion /
+   * off: the same picture at once, without the glide. The outlines stay until `clearHint` (after
+   * MOTION.hintOutline, or with the next touch); left alone, they fade out just before it.
    */
-  hintGhost(run: readonly CardId[], to: PileId): void {
-    this.clearGhosts();
-    const L = this.layout;
-    if (!L || this.motion !== 'normal' || !run.length) return;
-    const land = landingRect(L, to);
-    const first = this.tgt[run[0] as CardId];
-    if (!land || !first) return;
-    const cycle = MOTION.hintTravel + MOTION.hintFade;
-    const at = MOTION.hintTravel / cycle;
-    const op = MOTION.hintGhostOpacity;
-    run.forEach((c, j) => {
-      const src = this.tgt[c];
-      const el = this.cards[c];
-      if (!src || !el) return;
-      const g = el.cloneNode(true) as HTMLElement;
-      g.removeAttribute('data-card');
-      g.removeAttribute('title');
-      for (const cls of STATE_CLASSES) g.classList.remove(cls);
-      g.classList.add('ghost');
-      g.style.zIndex = String(GHOST_Z + j);
-      const from = { x: src.x, y: src.y };
-      const dst = { x: land.x + (src.x - first.x), y: land.y + (src.y - first.y) };
-      g.style.transform = restTransform(dst.x, dst.y);
-      g.style.opacity = '0';
-      this.el.append(g);
-      this.fxEls.add(g);
-      const a = g.animate(
+  showHint(view: HintView, state: GameState): void {
+    this.clearHint();
+    const f = this.framesOf(view, state);
+    if (!f) return;
+    const el = document.createElement('div');
+    el.className = 'hint-layer';
+    el.setAttribute('aria-hidden', 'true');
+    this.hint = { view, el, frames: f };
+    const glide = this.motion === 'normal';
+    this.drawHint(glide);
+    this.el.append(el);
+    // not tracked: a board at rest stays at rest while a hint shows
+    if (glide) el.animate([{ opacity: 1 }, { opacity: 0 }], { delay: MOTION.hintOutline - MOTION.hintFade, duration: MOTION.hintFade, fill: 'forwards' });
+    const go = el.querySelector('.hint-to');
+    if (!glide || !go || !f.to) return;
+    const [dx, dy] = [f.from.x - f.to.x, f.from.y - f.to.y];
+    const at = (x: number, y: number): string => `translate(${r2(x)}px,${r2(y)}px)`;
+    const travel = MOTION.hintWait + MOTION.hintTravel;
+    // 'leave' ends in a fade: nothing stays on "Abgeräumt"
+    const total = travel + (f.end === 'stay' ? 0 : MOTION.hintFade);
+    void this.track(
+      go.animate(
         [
-          { transform: restTransform(from.x, from.y), opacity: op, easing: EASE.io },
-          { transform: restTransform(dst.x, dst.y), opacity: op, offset: at, easing: 'linear' },
-          { transform: restTransform(dst.x, dst.y), opacity: 0 },
+          { transform: at(dx, dy), opacity: 0 },
+          { transform: at(dx, dy), opacity: 0, offset: MOTION.hintWait / total, easing: EASE.io },
+          { opacity: 1, offset: (MOTION.hintWait + MOTION.hintAppear) / total },
+          { transform: at(0, 0), opacity: 1, offset: travel / total },
+          { transform: at(0, 0), opacity: f.end === 'stay' ? 1 : 0 },
         ],
-        { duration: cycle, iterations: MOTION.hintRepeats },
-      );
-      void this.track(a).then(() => {
-        g.remove();
-        this.fxEls.delete(g);
-      });
+        { duration: total },
+      ),
+    ).then(() => {
+      if (f.end !== 'stay') go.remove();
     });
   }
 
-  clearGhosts(): void {
-    for (const g of [...this.fxEls]) {
-      if (!g.classList.contains('ghost')) continue;
-      for (const a of g.getAnimations()) a.cancel();
-      g.remove();
-      this.fxEls.delete(g);
-    }
+  private framesOf(view: HintView, state: GameState): HintFrames | null {
+    const after = afterHint(state, view);
+    return this.layout && hintFrames(this.layout, after && this.computeLayout(after), view);
+  }
+
+  /** (Re)builds the outlines. The target of a 'leave' hint only exists while it glides. */
+  private drawHint(gliding = false): void {
+    if (!this.hint) return;
+    const f = this.hint.frames;
+    const at = (r: Rect): string => `left:${r2(r.x)}px;top:${r2(r.y)}px;width:${r2(r.w)}px;height:${r2(r.h)}px`;
+    const box = (cls: string, r: Rect): string => `<i class="${cls}" style="${at(r)}"></i>`;
+    // the dashed outline: a line on a contrasting halo, so it reads on white faces, pictures and the
+    // table alike; the dash length is fitted, so the pattern closes without a stub
+    const dashed = (r: Rect): string => {
+      const rx = (this.layout?.radius ?? 4) + 1;
+      const len = 2 * (r.w + 2 + r.h + 2) - (8 - 2 * Math.PI) * rx;
+      const step = len / Math.round(len / Math.min(22, Math.max(12, (this.layout?.cw ?? 48) * 0.3)));
+      const rect = (cls: string): string => `<rect class="${cls}" x="-1" y="-1" width="${r2(r.w + 2)}" height="${r2(r.h + 2)}" rx="${r2(rx)}"/>`;
+      // (one that only passes rests invisible: it must not flash when its glide ends)
+      return `<svg class="hint-to" style="${at(r)};${f.end === 'stay' ? '' : 'opacity:0;'}--dash:${r2(step * 0.62)}px ${r2(step * 0.38)}px">${rect('halo')}${rect('line')}</svg>`;
+    };
+    this.hint.el.innerHTML = (f.base ? box(f.end === 'pair' ? 'hint-from' : 'hint-base', f.base) : '') + box('hint-from', f.from) + (f.to && (f.end === 'stay' || gliding) ? dashed(f.to) : '');
+  }
+
+  clearHint(): void {
+    if (!this.hint) return;
+    for (const a of this.hint.el.getAnimations({ subtree: true })) a.cancel();
+    this.hint.el.remove();
+    this.hint = null;
   }
 
   /** All card elements (for the win celebration). */
@@ -1186,7 +1213,8 @@ export class BoardView {
       if (el.classList.contains('covered') !== covered.has(c)) out.push(`card ${c}: ${covered.has(c) ? 'missing' : 'stray'} class covered`);
       if (el.classList.contains('spent') !== spent.has(c)) out.push(`card ${c}: ${spent.has(c) ? 'missing' : 'stray'} class spent`);
     }
-    if (this.el.querySelector('.ghost, .sweep, canvas')) out.push('effect elements left on the board');
+    if (this.el.querySelector('.sweep, canvas')) out.push('effect elements left on the board');
+    if (this.el.querySelectorAll('.hint-layer').length !== (this.hint ? 1 : 0)) out.push('stray hint outlines');
     if (this.running.size) out.push(`${this.running.size} tracked animation(s) running`);
     if (this.drag) out.push('drag still active');
     if (this.held.size) out.push(`${this.held.size} card(s) still lifted`);

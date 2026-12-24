@@ -105,12 +105,16 @@ Alle sechs Spiele sollen sich fertig und hochwertig anfühlen. Erledigt:
 - **Pyramide und Gewinn:** „Durchgang 1 von 3“ am Stapel. Während der Gewinn-Animation treten Beschriftungen, Zähler und leere Rahmen zurück.
 - **App-Symbol** kleiner gespeichert: Die Offline-Daten schrumpfen von 703 auf 546 KiB.
 
+Danach verbessert:
+- **Spider-Tipps mit 2 und 4 Farben** planen jetzt weit voraus. Wer nur den Tipps folgt, gewinnt mit 2 Farben 141 von 200 Partien (vorher 46), mit 4 Farben 52 von 200 (vorher 2). Mit 1 Farbe bleibt alles wie bisher.
+- **Klondike-Sackgasse:** „Zurück, bis es weitergeht“ nimmt so viele Züge zurück, bis noch ein anderer Weg offen ist, und zeigt ihn als Tipp. Ob er zum Gewinn führt, weiß die App nicht, denn sie schaut nicht unter verdeckte Karten.
+- **Tipp-Anzeige:** Statt einer halbdurchsichtigen Karte zeigt ein Rahmen, was sich bewegt, und ein gestrichelter Rahmen gleitet einmal dorthin, wo die Karten landen.
+- **Großdruck:** Zahlenkarten und Asse tragen ein großes Kartensymbol, die 10 hat eine einfache Null ohne Strich.
+- **Entschieden:** Die Knöpfe der Leiste im Querformat bleiben 40 px hoch. Das ist groß genug, und der Pfeil zur Startseite bleibt immer sichtbar.
+
 Noch offen:
-- Querformat-Leiste: Die Knöpfe sind dort mindestens 40 statt 44 px hoch, damit der Pfeil zur Startseite Platz hat. Zu entscheiden: so lassen oder den Pfeil öfter weglassen.
-- Klondike-Sackgasse: Der Hauptknopf nimmt nur einen Zug zurück; besser wäre ein Rückweg bis zu einer Stellung, die noch weitergeht.
-- Großdruck: Zahlenkarten und Asse haben unten eine leere Mitte; ein großes Farbzeichen dort wäre schöner. Die Großdruck-10 zeigt die durchgestrichene Null der Schrift.
-- Die Geisterkarte des Tipps wirkt über Bildkarten unruhig; ein Umriss wäre klarer.
-- Spider-Tipps mit 2 oder 4 Farben teilen noch recht früh neue Reihen aus (nach etwa 35–60 Zügen); eine tiefere Suche vor dem Austeilen würde helfen.
+- Spider-Sackgasse: Auch dort wäre ein Rückweg wie in Klondike schön; bisher nimmt der Hauptknopf nur einen Zug zurück, und der nächste Tipp kann wieder in dieselbe Sackgasse führen.
+- Spider mit 4 Farben bleibt schwer: Auch mit Tipps gehen etwa drei von vier Partien verloren.
 
 ## Phase 3: Fair spielen und Motivation (größere Phase)
 
@@ -159,7 +163,7 @@ Diese Ideen sind kein Muss. Such dir aus, was dir gefällt.
 | Idee | Warum |
 |---|---|
 | Knopf „Ist das noch lösbar?“ (Ja / Nein / Unklar) | Du weißt, ob sich Weiterspielen lohnt. So genutzte Partien werden in der Statistik als „mit Hilfe“ markiert. |
-| Tipp mit Vorschau | Eine halbdurchsichtige Karte zeigt den Zug, statt nur zu leuchten. |
+| Tipp mit Vorschau | Ein gestrichelter Rahmen gleitet dorthin, wo die Karte landet, statt dass sie nur leuchtet (umgesetzt). |
 | Zen-Modus | Zeit und Züge werden ausgeblendet. Nur entspannen. |
 | Ansteigende Töne beim Ablegen | Ein wachsender Stapel spielt eine Tonleiter. Automatisches Ablegen wird zur kleinen Melodie. |
 | Leichte Neigung der Karte beim Ziehen | Fühlt sich an wie echte Karten. |

@@ -373,10 +373,9 @@ export function lookahead(s: GameState, o: SpiderOptions, maxNodes: number, maxM
 
 ### 9.2 `solve(s, o, budget)` → generic worker flow
 
-- `solve` = `hintLookahead(s, o, min(budget.maxNodes, 20_000), budget.maxMs)` (§20 Feinschliff; the plain
-  `lookahead` with 1 suit).
-  - `found` → `{ status: 'solved', moves, nodes }`.
-  - `none` or `budget` → `{ status: 'unknown', nodes }`.
+- `solve` (in `analysis.ts`) with at most `min(budget.maxNodes, 40_000)` states:
+  - 1 suit: the plain `lookahead`; 2 and 4 suits: the planner of §21 (its plan may end with `dealRow`).
+  - a plan → `{ status: 'solved', moves, nodes }`; none → `{ status: 'unknown', nodes }`.
   - It **never** returns `unsolvable`.
 - GameScreen's existing flow:
   - presolve in the worker;
@@ -384,6 +383,8 @@ export function lookahead(s: GameState, o: SpiderOptions, maxNodes: number, maxM
   - `unknown` → `heuristicHint()` = `session.hint()` (plan, then `bestHint` by `hintScore`, then `hintPlan`).
 
 ### 9.3 `hintScore(s, m, o)` (single moves; > 0 = worth suggesting)
+
+With 2 and 4 suits only a move that completes a run scores (§21: the plan judges everything else). 1 suit:
 
 ```
 +200  the move completes a run
@@ -400,7 +401,9 @@ the stock has cards scores 0 when only a split of a natural run could fill that 
 
 ### 9.4 `hintPlan(s, o)`
 
-1. `hintLookahead(s, o, 3000)` (§20 Feinschliff; with 1 suit the plain lookahead). If it finds a plan, return it.
+2 and 4 suits: the planner of §21 with a smaller beam. 1 suit:
+
+1. `lookahead(s, o, 3000)`. If it finds a plan, return it.
 2. Else, if the stock is empty → null. Else `tidy(s, o, 3000)` (§20 Feinschliff: "tidy before dealing"). If it finds a
    plan, return it.
 3. Else, if `dealRow` is legal → `[dealRow]`.
@@ -522,7 +525,7 @@ A Spider column rarely holds more than ~20 face-up cards, so portrait never shri
   "progress: 3 of 8". An empty column is a plain slot. An empty stock is a plain slot without the recycle arrow.
 - **Big index** under 48 px (§11).
 - **The stock** shows one back per remaining deal.
-- **Hints:** the existing outline and ghost. For a `dealRow` hint, the outline goes on the stock top.
+- **Hints:** the existing outlines. For a `dealRow` hint, the outline goes on the stock top.
 - **104 card elements:** the game screen must still open within the existing budget. The integration stage measures
   it (§19.4). If needed, fronts are created lazily on the first face-up render. That is optional, and only if the
   measurement asks for it.
@@ -926,7 +929,8 @@ The user played Klondike on the phone and chose "Feinschliff". For Spider: follo
 early, a dead-looking board with an empty stock said "Kein Tipp gefunden – probier es selbst weiter.", and a mixed run
 gave its feedback only when the finger lifted.
 
-**1. Tidy before dealing** (`search.ts` `tidy`, `hintLookahead`; `analysis.ts` `hintPlan`, `hintScore`, `fillMove`):
+**1. Tidy before dealing** (`search.ts` `tidy`, `hintLookahead`; `analysis.ts` `hintPlan`, `hintScore`, `fillMove`).
+Since §21 this holds for 1 suit only; `hintLookahead` is gone:
 
 - `tidy(s, o, 3000)`: the lookahead's breadth-first search on the visible board with one more terminal, a board with
   more natural links than the root (a run joined onto its same-suit parent; before it any moves that make room, e.g. a
@@ -989,6 +993,62 @@ ping-pong; hint sequences without a repeated board; finished run over reveal; ke
 fixture: no hint, no stuck; hint follower smoke test: 2-suit deal 8 won, deals 1–2 without repeats), spider.spec
 "Feinschliff" (drag threshold toast before release, one "nope", natural run lifts; select mode: a 10 px slipped tap
 on a mixed target card plays the selected run; the honest toast and its undo button on the fixture).
+
+
+## 21. Verbesserungen: the hint with 2 and 4 suits plans ahead (`strategy.ts`)
+
+After §20 the hints won about every fourth game with 2 suits and almost none with 4. They knew only "the shortest way to
+the next card" and "tidy up"; whether that way ruined the board did not count. Now the hint rates whole boards.
+
+**How it works** (1 suit is unchanged: §9 and §20; nothing here reads a face-down card or the stock's order):
+
+1. **Rating** of a visible board, a sum over the columns: face-down cards (the first of a column costs less than the
+   second), columns without any, same-suit links (longer runs more), breaks (another suit, a higher card on a lower one),
+   Aces and Kings in the way; plus empty columns and finished runs. `WEIGHTS` holds the 28 numbers.
+2. **Beam search** over the moves of §9.1: up to 25 moves deep, the 300 best boards of each level are kept (8000 boards
+   per search). A card turned over on the way is unknown and blocks its column; the search may look past it, but the plan
+   ends there and the next hint starts with the known card.
+3. **Every plan ends with something final**: a card turned over, a finished run, or a deal. A better board without that is
+   only a step: the search goes on from it. So the hints cannot go in circles (this replaces the potential argument of
+   §9.3 / §20), and tidying up is never shown for its own sake.
+4. **Dealing** comes when nothing better is in reach. With empty columns a second search finds the best board without
+   them; tidying, filling and the deal are one plan. Tidying that the filling would take back is left out. The toast
+   "Erst die leeren Spalten füllen – …" shows only for a run that stays in the empty column until the deal.
+5. **Empty stock**: no plan → the lookahead of §9.1 (any way to a card or a finished run) → else no hint, and the honest
+   answers of §9.5 / §20 (stuck sheet when proved, "Kein Weg mehr gefunden – der Stapel ist leer." otherwise).
+
+`hintScore` is 0 with 2 and 4 suits except for a move that finishes a run. `hintPlan` (main thread, only when the worker
+has no answer) uses the same plan with a smaller beam (80 boards, 20 moves).
+
+**Tuning.** CMA-ES over whole games of the hint follower, scored by wins, finished runs and cards turned over; every
+generation on new deals between 10 001 and 26 000. Weights tuned with 4 suits also played better with 2 suits than
+weights tuned with 2 suits (64 % against 49 % of 400 deals), so there is one set. With 1 suit an early set of weights,
+not tuned for it, won 22 % where the lookahead wins 92 %; it was not pursued, so 1 suit keeps the lookahead. Sampling
+the hidden cards and playing the samples to the end (8 samples) did not help at an affordable cost (23 of 60 games won
+against 26 without it) and was dropped.
+
+**Measured** with the hint follower of §20 (the app's flow: plan, else `solve`, else the session's hint). "Held out" =
+deals looked at only once, with the final code; every number is over 200 deals.
+
+| Suits | Deals | Won: before → now | Finished runs per game | Face-down cards left at the end | Moves (median) |
+|---|---|---|---|---|---|
+| 2 | 1–200 (development) | 59 → **147** (29.5 → 73.5 %) | 3.02 → 6.39 | 12.6 → 5.7 | 80 → 150 |
+| 2 | 900 001–900 200 (held out) | 46 → **141** (23 → 70.5 %) | 2.50 → 6.09 | 14.0 → 6.5 | 75 → 150 |
+| 4 | 1–200 (development) | 1 → **69** (0.5 → 34.5 %) | 0.11 → 3.05 | 21.0 → 14.2 | 62 → 111 |
+| 4 | 900 001–900 200 (held out) | 2 → **52** (1 → 26 %) | 0.13 → 2.40 | 22.0 → 15.7 | 59 → 106 |
+| 1 | both sets | 185 / 172 → 185 / 172 | unchanged | unchanged | unchanged |
+
+- Not one board seen twice in these games, before and now. Held out, 2 suits: 101 deals only the new hints win, 6 only
+  the old ones; 4 suits: 51 and 1.
+- Deals come a little later: median move of the five deals, 2 suits held out: 9/22/35/48/63 → 10/25/44/68/107.
+- Time for a new plan on a desktop core (4 games at once), held out: 2 suits median 6.5 ms, p95 35 ms, max 250 ms; 4 suits
+  3.4 / 39 / 297 ms (before: p95 21 and 50 ms, max 257 and 280 ms). The next moves of a plan cost nothing, and the worker
+  usually has the plan ready before "Tipp" is pressed. A larger beam (600 boards, 30 moves) won no more games with 2 suits
+  (124 of 200, both) at 3.4 times the cost.
+
+Tests: `spider-strategy.test.ts` (hidden cards shuffled: same plan and hint, on boards of real games; every plan ends
+with something final; no detours; budgets; 12 deals each with 2 and 4 suits: no board twice, no move and its reverse, a
+floor for wins and runs), `spider-tidy.test.ts`, `spider-hints.test.ts`, spider.spec "Feinschliff".
 
 
 ---

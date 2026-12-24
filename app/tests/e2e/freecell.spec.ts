@@ -791,7 +791,7 @@ test.describe('FreeCell: Zurück bis lösbar', () => {
     await askHint(page);
     await page.locator('#hint-back').click();
     await expect(toastText(page)).toHaveText('2 Züge zurückgenommen – von hier aus ist die Partie lösbar.', { timeout: 10_000 });
-    // then the hint of the solvable board (outlined for 1.4 s)
+    // then the hint of the solvable board (outlined for 3 s)
     await expect(page.locator('.card.hint').first()).toBeAttached({ timeout: 5000 });
     expect(await page.evaluate(() => (window as unknown as G).__solitaire.app.game.session.planHint())).not.toBeNull();
     await settle(page);

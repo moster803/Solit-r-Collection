@@ -3,10 +3,12 @@
 import { cardId, rankOf, suitOf, type CardId, type Rank, type Suit } from '../../src/engine/card';
 import { drainFollowUps } from '../../src/engine/autoplay';
 import { applyMove, type Effect, type Move } from '../../src/engine/moves';
+import { GameSession } from '../../src/engine/session';
 import { createState, type GameState, type PileId } from '../../src/engine/state';
 import { spider } from '../../src/games/spider';
+import { solve } from '../../src/games/spider/analysis';
 import type { SpiderOptions } from '../../src/games/spider/options';
-import { FOUNDATIONS, pileIds } from '../../src/games/spider/rules';
+import { FOUNDATIONS, finishedRuns, pileIds } from '../../src/games/spider/rules';
 import { c } from './helpers';
 
 export const opts = (suits: 1 | 2 | 4 = 4, scoring: 'none' | 'standard' = 'none'): SpiderOptions => ({ suits, scoring });
@@ -104,4 +106,48 @@ export function median(xs: readonly number[]): number {
   const a = xs.slice().sort((x, y) => x - y);
   const n = a.length;
   return n ? (n % 2 ? (a[(n - 1) / 2] as number) : ((a[n / 2 - 1] as number) + (a[n / 2] as number)) / 2) : 0;
+}
+
+/** Board key with the face-up flags (a run moved back onto its revealed parent is progress). */
+export const boardKey = (s: GameState): string => JSON.stringify(s.piles) + s.faceUp.join('');
+
+export interface Followed {
+  won: boolean;
+  runs: number;
+  moves: number;
+  deals: number;
+  /** Boards seen before in this game, and moves that take back the move before (which showed nothing new). */
+  repeats: number;
+  reversals: number;
+}
+
+/** Plays a deal by the hints, the way the app does: the plan, else the solver, else the session's hint. */
+export function followHints(seed: number, o: SpiderOptions, maxSteps = 600): Followed {
+  const sess = GameSession.deal(spider, seed, o);
+  const seen = new Set<string>([boardKey(sess.state)]);
+  const r: Followed = { won: false, runs: 0, moves: 0, deals: 0, repeats: 0, reversals: 0 };
+  let last: { from: string; to: string; card: number } | null = null;
+  for (let k = 0; k < maxSteps && !sess.state.won && !sess.isStuck(); k++) {
+    let m = sess.planHint();
+    if (!m) {
+      const x = solve(sess.state, o, { maxNodes: 200_000 });
+      if (x.status === 'solved') m = sess.adoptPlan(x.moves);
+    }
+    m ??= sess.hint();
+    if (!m) break;
+    if (m.t === 'dealRow') r.deals++;
+    const now = m.t === 'move' ? { from: m.from, to: m.to, card: (sess.state.piles[m.from] as number[])[m.index] as number } : null;
+    if (now && last && now.card === last.card && now.from === last.to && now.to === last.from) r.reversals++;
+    const news = (): string => sess.state.faceUp.join('') + finishedRuns(sess.state);
+    const before = news();
+    if (!sess.play(m, 'safe')) throw new Error(`illegal hint ${JSON.stringify(m)}`);
+    last = news() === before ? now : null;
+    const key = boardKey(sess.state);
+    if (seen.has(key)) r.repeats++;
+    seen.add(key);
+  }
+  r.won = sess.state.won;
+  r.moves = sess.state.moves;
+  r.runs = finishedRuns(sess.state);
+  return r;
 }

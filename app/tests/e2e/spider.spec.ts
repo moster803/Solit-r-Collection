@@ -4,7 +4,7 @@ import { serializeState, type SerializedState } from '../../src/engine/state';
 import { deal } from '../../src/games/spider/deal';
 import { FOUNDATIONS, TABLEAU } from '../../src/games/spider/rules';
 import { opts, sc, sp, type SpBoardOpts } from '../unit/spider-helpers';
-import { DEAL4_FILL, DEAL8, DEAL8_4SUITS } from '../unit/spider-positions';
+import { DEAL4_FILL, DEAL66_4SUITS, DEAL8 } from '../unit/spider-positions';
 import { PREFIX, cardPoint, load, openGame, pile, presetSettings, settle, state, tapCard, tapPile, touchDrag } from './helpers';
 
 type FxLog = { e: string; cause: string; card: number | null; vibrate: number[] | null };
@@ -661,23 +661,31 @@ test.describe('Spider review fixes', () => {
     await expect(page.locator(`.board .card.hint[data-card="${sc('8s')}"]`)).toHaveCount(1, { timeout: 10_000 });
     await expect(page.locator('.slot.hint[data-pile=t3]')).toHaveCount(1);
     await expect(toastText(page)).toHaveCount(0);
-    // the hint's card plays the hint, then the next hint joins ♥8 onto ♥9
+    // the hint's card plays the hint, then the next hints join ♥8 onto ♥9 and ♠8 onto ♠9
     await tapCard(page, sc('8s'));
     expect(pile(await state(page), 't3')).toEqual([sc('8s')]);
     await page.locator('[data-action=hint]').click();
     await expect(page.locator(`.board .card.hint[data-card="${sc('8h')}"]`)).toHaveCount(1, { timeout: 10_000 });
     await tapCard(page, sc('8h'));
     expect(pile(await state(page), 't0').slice(-2)).toEqual([sc('9h'), sc('8h')]);
+    await page.locator('[data-action=hint]').click();
+    await expect(page.locator(`.board .card.hint[data-card="${sc('8s')}"]`)).toHaveCount(1, { timeout: 10_000 });
+    await tapCard(page, sc('8s'));
+    expect(pile(await state(page), 't1').slice(-2)).toEqual([sc('9s'), sc('8s')]);
+    // nothing left to tidy: now the empty column is filled for the deal, and the hint says why
+    await page.locator('[data-action=hint]').click();
+    await expect(page.locator('.slot.hint[data-pile=t3]')).toHaveCount(1);
+    await expect(toastText(page)).toHaveText('Erst die leeren Spalten füllen – dann austeilen.');
   });
 
-  test('Feinschliff: no hint with an empty stock and no proof: an honest toast with "Zug zurücknehmen" (4 suits, deal 8)', async ({ page }) => {
+  test('Feinschliff: no hint with an empty stock and no proof: an honest toast with "Zug zurücknehmen" (4 suits, deal 66)', async ({ page }) => {
     test.setTimeout(60_000);
-    await openGame(page, 8, 'spider');
-    await load(page, DEAL8_4SUITS, opts(4));
-    // ♥7 onto ♣8 (the only target): the board still has no hint, and now a move to take back
-    await tapCard(page, 71);
+    await openGame(page, 66, 'spider');
+    await load(page, DEAL66_4SUITS, opts(4));
+    // card 60 onto t2 (its only target): the board still has no hint, and now a move to take back
+    await tapCard(page, 60);
     let s = await state(page);
-    expect(pile(s, 't8').at(-1)).toBe(71);
+    expect(pile(s, 't2').at(-1)).toBe(60);
     await page.locator('[data-action=hint]').click();
     const msg = page.locator('[data-toast=msg]');
     await expect(msg).toContainText('Kein Weg mehr gefunden – der Stapel ist leer.', { timeout: 15_000 });
@@ -687,7 +695,7 @@ test.describe('Spider review fixes', () => {
     await settle(page);
     await expect(msg).toHaveCount(0);
     s = await state(page);
-    expect(s.piles).toEqual(DEAL8_4SUITS.piles);
+    expect(s.piles).toEqual(DEAL66_4SUITS.piles);
   });
 
   test('stock badge: the number of deals left, gone with the last deal', async ({ page }) => {

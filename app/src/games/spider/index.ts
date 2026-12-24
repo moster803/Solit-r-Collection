@@ -10,19 +10,18 @@
 
 import type { Orientation } from '../../engine/pile';
 import type { GameModule } from '../types';
-import { STUCK_THOROUGH_MS, STUCK_THOROUGH_NODES, hintPlan, hintScore, isStuck, tapAction, whyNot } from './analysis';
+import { STUCK_THOROUGH_MS, STUCK_THOROUGH_NODES, hintPlan, hintScore, isStuck, solve, tapAction, whyNot } from './analysis';
 import { DEAL_MAX, DEAL_MIN, deal, randomDeal } from './deal';
 import { spiderLayout } from './layout';
 import { DEFAULT_OPTIONS, OPTIONS, faces, normalizeOptions, variantKey, variantLabel, type SpiderOptions } from './options';
 import { apply, canDrop, canPickUp, followUp, isLegal, isWon, legalMoves, pileIds, score, validateState } from './rules';
-import { solve } from './search';
 import { SPIDER_DESCRIPTION } from './shelf';
 
 export type { SpiderOptions } from './options';
 export { DEFAULT_OPTIONS, faces, normalizeOptions, variantKey, variantLabel } from './options';
 export { deal, randomDeal } from './deal';
-export { lookahead, solve } from './search';
-export { fillMove, hintPlan, hintScore, isStuck, tapAction, whyNot } from './analysis';
+export { lookahead } from './search';
+export { fillMove, hintPlan, hintScore, isStuck, solve, tapAction, whyNot } from './analysis';
 export { apply, canDrop, canPickUp, followUp, isLegal, isWon, legalMoves, score, validateState } from './rules';
 
 /** (`tapAction` keeps its narrower type: Spider never answers 'select'.) */

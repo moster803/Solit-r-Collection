@@ -198,22 +198,88 @@ test.describe('motion', () => {
     expect(await audit(page)).toEqual([]);
   });
 
-  test('hint: a ghost copy travels to the target and outlines mark both; reduced motion: outlines only', async ({ page }) => {
-    await openGame(page);
-    await load(page, SETUP);
-    await page.locator('[data-action=hint]').click();
-    await expect(page.locator('.card.ghost')).not.toHaveCount(0);
-    expect(await page.locator('.card.ghost[data-card]').count()).toBe(0); // ghosts never pose as real cards
-    expect(await page.locator('.card.hint').count()).toBeGreaterThanOrEqual(2);
-    await settle(page);
-    await expect(page.locator('.card.ghost')).toHaveCount(0);
-    await expect(page.locator('.card.hint')).toHaveCount(0);
-    expect(await audit(page)).toEqual([]);
+  /** t0: … K♥ · t1: … Q♠ J♥ 10♠ · t2: K♣: the run goes onto K♥. */
+  const RUN = position(
+    { t0: ['#As', '#2h', 'Kh'], t1: ['#3h', '#4h', 'Qs', 'Jh', '10s'], t2: ['Kc'], t3: ['7d'], t4: ['#Kd', '9s'], t5: ['#5h', '6s'], t6: ['#6h', '#7h', '4c'] },
+    { started: true },
+  );
+  type R = { x: number; y: number; w: number; h: number };
+  const rects = (page: Page, sel: string): Promise<R[]> =>
+    page.evaluate((q) => [...document.querySelectorAll(q)].map((e) => e.getBoundingClientRect()).map((r) => ({ x: r.x, y: r.y, w: r.width, h: r.height })), sel);
+  const near = (a: R, b: R): void => {
+    for (const k of ['x', 'y', 'w', 'h'] as const) expect(Math.abs(a[k] - b[k]), `${k}: ${a[k]} / ${b[k]}`).toBeLessThan(1);
+  };
 
-    await page.emulateMedia({ reducedMotion: 'reduce' });
+  test('hint: one outline around the run, one glides to the place where the cards then really lie; no card copies', async ({ page }) => {
+    await openGame(page);
+    await load(page, RUN);
+    const cards = await page.locator('.board .card').count();
     await page.locator('[data-action=hint]').click();
-    expect(await page.locator('.card.hint').count()).toBeGreaterThanOrEqual(2);
-    expect(await page.locator('.card.ghost').count()).toBe(0);
+    await expect(page.locator('.hint-layer .hint-to')).toHaveCount(1);
+    expect(await page.locator('.board .card').count()).toBe(cards);
+    expect(await page.locator('.card.hint').count()).toBe(4); // the run and the King
+    // it glides: an animation on the dashed outline (and the fade that waits on the layer), none on a card
+    expect(await page.evaluate(() => document.getAnimations().map((x) => (x.effect as KeyframeEffect).target as Element).filter((e) => e.closest('.board')).map((e) => e.getAttribute('class')).sort())).toEqual(['hint-layer', 'hint-to']);
+    await page.waitForFunction(() => (window as unknown as Hook).__solitaire.idle());
+    const [from, ...more] = await rects(page, '.hint-from');
+    expect(more).toEqual([]); // one frame for three cards
+    const [q, ten] = [(await rects(page, `[data-card="${c('Qs')}"]`))[0]!, (await rects(page, `[data-card="${c('10s')}"]`))[0]!];
+    near(from!, { x: q.x, y: q.y, w: q.w, h: ten.y + ten.h - q.y });
+    const to = (await rects(page, '.hint-to'))[0]!;
+    // K♥'s strip is lit and stays readable above the landing outline
+    const [base, k] = [(await rects(page, '.hint-base'))[0]!, (await rects(page, `[data-card="${c('Kh')}"]`))[0]!];
+    near(base, { x: k.x, y: k.y, w: k.w, h: to.y - k.y });
+
+    // a tap on the lit run plays the hint, and the cards come to rest exactly in the dashed outline
+    const p = await cardPoint(page, c('Qs'));
+    await page.touchscreen.tap(p.x, p.y);
+    await settle(page);
+    await expect(page.locator('.hint-layer, .card.hint')).toHaveCount(0);
+    expect(pile(await state(page), 't0').slice(-3)).toEqual([c('Qs'), c('Jh'), c('10s')]);
+    const [q2, ten2] = [(await rects(page, `[data-card="${c('Qs')}"]`))[0]!, (await rects(page, `[data-card="${c('10s')}"]`))[0]!];
+    near(to, { x: q2.x, y: q2.y, w: q2.w, h: ten2.y + ten2.h - q2.y });
+    expect(await audit(page)).toEqual([]);
+  });
+
+  test('hint: the outlines go by themselves; the board under them takes every touch', async ({ page }) => {
+    await openGame(page);
+    await load(page, RUN);
+    await page.locator('[data-action=hint]').click();
+    await expect(page.locator('.hint-layer')).toHaveCount(1);
+    expect(await page.locator('.hint-layer').evaluate((e) => getComputedStyle(e).pointerEvents)).toBe('none');
+    // long enough to look at it, then it fades instead of vanishing
+    const fade = await page.locator('.hint-layer').evaluate((e) => {
+      const f = e.getAnimations()[0]!.effect as KeyframeEffect;
+      return { end: f.getComputedTiming().endTime, frames: f.getKeyframes().map((k) => k.opacity) };
+    });
+    expect(fade).toEqual({ end: 3000, frames: ['1', '0'] });
+    await expect(page.locator('.hint-layer, .card.hint')).toHaveCount(0, { timeout: 5000 });
+    expect(await audit(page)).toEqual([]);
+    // the hint again, then a rotation: the outlines follow the new layout
+    await page.locator('[data-action=hint]').click();
+    await expect(page.locator('.hint-to')).toHaveCount(1);
+    const v = page.viewportSize()!;
+    await page.setViewportSize({ width: v.width - 24, height: v.height });
+    await expect
+      .poll(async () => {
+        const [a, b] = [(await rects(page, '.hint-from'))[0], (await rects(page, `[data-card="${c('Qs')}"]`))[0]];
+        return !a || (!!b && Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1 && Math.abs(a.w - b.w) < 1);
+      })
+      .toBe(true);
+  });
+
+  test('hint with reduced motion: the same outlines at once, nothing glides', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openGame(page);
+    await load(page, RUN);
+    await page.locator('[data-action=hint]').click();
+    await expect(page.locator('.hint-to')).toHaveCount(1);
+    await expect(page.locator('.hint-from')).toHaveCount(1);
+    await expect(page.locator('.hint-base')).toHaveCount(1);
+    expect(await page.evaluate(() => document.querySelector('.hint-layer')!.getAnimations({ subtree: true }).length)).toBe(0);
+    const [to, k] = [(await rects(page, '.hint-to'))[0]!, (await rects(page, `[data-card="${c('Kh')}"]`))[0]!];
+    expect(Math.abs(to.x - k.x)).toBeLessThan(1);
+    expect(to.y).toBeGreaterThan(k.y);
   });
 
   test('foundation landing pulses and ripples; the king sweeps; win celebration cleans up on a new game', async ({ page }) => {

@@ -508,8 +508,8 @@ export function dropTarget(L: BoardLayout, candidates: readonly PileId[], rect: 
 
 /**
  * Where a card dropped on `pile` would come to rest (approximately: the next fan step
- * after the top card, the slot for an empty or stacked pile). Used for the drag magnet
- * and the hint ghost.
+ * after the top card, the slot for an empty or stacked pile). Used for the drag
+ * magnet; the hint outline takes the real place from a layout after the move (hint-frames.ts).
  */
 export function landingRect(L: BoardLayout, pile: PileId): Rect | null {
   const g = L.piles.get(pile);

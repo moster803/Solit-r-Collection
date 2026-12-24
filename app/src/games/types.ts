@@ -104,6 +104,32 @@ export type TapResult = Move | null | 'select';
  */
 export type ResultKind = 'points' | 'left';
 
+/** A way on: legal moves, the last one brings about `event`. */
+export interface WayOn {
+  moves: Move[];
+  event: string;
+}
+
+/**
+ * "Zurück, bis es weitergeht" (engine/way-back.ts): how a game describes its progress, so that a
+ * dead end leads back to an earlier board with another way on. Both functions are pure.
+ */
+export interface WayBackRules<O extends object> {
+  /**
+   * What happened between two boards as event keys, e.g. a face-down card turned over (named by its
+   * place, not by the card) or a stock card played. Never undone by a later move.
+   */
+  events(before: GameState, after: GameState): string[];
+  /**
+   * A search for one walk back. The returned function gets the earlier boards one after another,
+   * each with a `tried` that contains the one before, and gives the shortest way from that board to
+   * an event outside `tried` (its last move), or null when there is none or the search gave up. It
+   * must not depend on hidden cards: face-down column cards are opaque, a stock card may be used
+   * only if it is in `seen`. The moves must be legal one after another (`applyMove`).
+   */
+  search(o: O, seen: ReadonlySet<CardId>): (s: GameState, tried: ReadonlySet<string>) => WayOn | null;
+}
+
 /** Range of numbered deals (inclusive), e.g. FreeCell's game numbers 1 … 1 000 000. */
 export interface DealRange {
   min: number;
@@ -205,6 +231,10 @@ export interface GameModule<O extends object = Record<string, OptionValue>> {
    * found, so a bounded search of a few hundred ms is fine (games may ignore it).
    */
   isStuck?(s: GameState, o: O, thorough?: boolean): boolean;
+  /**
+   * The stuck sheet's way back ("Zurück, bis es weitergeht"). Absent = the sheet takes back one move.
+   */
+  wayBack?: WayBackRules<O>;
   /** Current score (null = scoring off). `timeMs` lets games add a time bonus on win. */
   score?(s: GameState, o: O, timeMs?: number): number | null;
   /** Game-specific invariants for loaded states (face-down only under face-up etc.). */

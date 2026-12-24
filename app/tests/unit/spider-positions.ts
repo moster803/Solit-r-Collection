@@ -128,9 +128,8 @@ export const DEAL4_FILL: SerializedState = {
 
 /**
  * Feinschliff item 2: 4 suits, deal 8, following the hints of the build before the "tidy" change
- * (move 85, empty stock): no hint, and the thorough check runs out of budget. Not dead: a 13-move
- * plan to a reveal exists (≈ 400 000 visible states), so the honest answer is the "no way forward"
- * toast with "Zug zurücknehmen", never "Kein Tipp gefunden" and never the stuck sheet.
+ * (move 85, empty stock). Looks dead, but is not: the breadth-first lookahead needs ≈ 400 000 states
+ * for a plan to a reveal; the planning hint (§21) finds a way on.
  */
 export const DEAL8_4SUITS: SerializedState = {
   piles: {
@@ -157,6 +156,42 @@ export const DEAL8_4SUITS: SerializedState = {
   faceUp: '01111111111111111111111111111111011111100011111011111111111111101111001111111111111111111111111111110111',
   counters: {},
   moves: 85,
+  timeMs: 0,
+  started: true,
+  won: false,
+};
+
+/**
+ * §21: 4 suits, deal 66, following the planning hints (move 94, empty stock): no hint, and the
+ * thorough check runs out of budget. Nothing is proved, so the honest answer is the "no way forward"
+ * toast with "Zug zurücknehmen", never "Kein Tipp gefunden" and never the stuck sheet. The same
+ * after ♠9 (card 60, t1) moves onto t2.
+ */
+export const DEAL66_4SUITS: SerializedState = {
+  piles: {
+    stock: [],
+    f0: [],
+    f1: [],
+    f2: [],
+    f3: [],
+    f4: [],
+    f5: [],
+    f6: [],
+    f7: [],
+    t0: [61, 24, 82, 93, 94, 15, 40, 44, 48],
+    t1: [97, 96, 43, 42, 41, 92, 91, 12, 63, 62, 9, 60],
+    t2: [38, 37, 10, 100],
+    t3: [23, 77, 103, 102, 65],
+    t4: [47],
+    t5: [98, 30, 81, 80, 27, 85, 76, 88, 22, 86, 79, 78, 75, 35],
+    t6: [8, 59, 6, 5, 4, 55, 54, 1, 52, 3, 2, 53, 0, 39, 29],
+    t7: [64, 32, 31, 17, 36, 87, 34, 72, 71, 70, 69, 16, 67, 14, 66, 13, 46, 19, 18],
+    t8: [56, 89, 49, 45, 51, 50, 101, 74, 99, 20, 84, 83, 73, 7, 58, 26],
+    t9: [57, 11, 90, 95, 68, 28, 25, 21, 33],
+  },
+  faceUp: '11111111111011111111111001111111111111111111101110111111001110111111111111111111110111111001101111011111',
+  counters: {},
+  moves: 94,
   timeMs: 0,
   started: true,
   won: false,

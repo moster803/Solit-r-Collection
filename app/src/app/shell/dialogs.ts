@@ -42,6 +42,11 @@ export interface DialogOptions {
   dismissible?: boolean;
   onClose?: () => void;
   className?: string;
+  /**
+   * Taps in the first `restMs` do nothing: this sheet comes up by itself under a finger that may
+   * still be tapping (a double tap on the button that led to it).
+   */
+  restMs?: number;
   /** data-dialog attribute (tests). */
   name?: string;
 }
@@ -231,6 +236,16 @@ export class Dialogs {
       });
     }
     (entry as { el: HTMLElement }).el = root;
+    if (opts.restMs) {
+      const until = performance.now() + opts.restMs;
+      const rest = (e: Event): void => {
+        if (performance.now() >= until) return;
+        e.stopImmediatePropagation();
+        e.preventDefault();
+      };
+      root.addEventListener('click', rest, true);
+      entry.scrim?.addEventListener('click', rest, true);
+    }
     if (opts.kind !== 'center' && opts.dismissible !== false) this.bindSwipe(entry, root);
     return entry;
   }

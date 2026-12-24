@@ -290,6 +290,37 @@ test.describe('court pictures keep clear of the card index', () => {
   }
 });
 
+/** Number cards and aces as uncovered top cards. */
+const NUMBER_TOPS = position({ t0: ['As'], t1: ['10h'], t2: ['8d'], t3: ['Ac'], t4: ['10s'], t5: ['Ad'], t6: ['4c'] }, { started: true });
+
+test.describe('Großdruck: the large suit symbol on number cards and aces', () => {
+  test('one symbol, clear of every index; it follows the 4-colour suits', async ({ page }) => {
+    await presetSettings(page, { autoPlay: 'off', largePrint: true, suitColors: 'international' });
+    await openGame(page);
+    await load(page, NUMBER_TOPS);
+    await page.evaluate(() => document.fonts.ready);
+    const cards = ['As', '10h', '8d', 'Ac', '10s', 'Ad', '4c'].map((x) => c(x));
+    const seen = await page.evaluate((list) => {
+      return list.map((id) => {
+        const el = document.querySelector(`.board [data-card="${id}"]`) as HTMLElement;
+        const r = el.getBoundingClientRect();
+        const uses = [...el.querySelectorAll<SVGElement>('.ctr use, .ctr circle')].filter((u) => u.getClientRects().length > 0).map((u) => u.getBoundingClientRect());
+        const u = uses[0];
+        return { n: uses.length, w: u ? u.width / r.width : 0, mid: u ? (u.left + u.right) / 2 - (r.left + r.right) / 2 : 99, inside: !!u && u.bottom < r.bottom, big: !!el.closest('.lg') };
+      });
+    }, cards);
+    for (const x of seen) {
+      expect(x.n).toBe(1); // one symbol, no ring, no pip grid
+      expect(x.w).toBeGreaterThan(x.big ? 0.36 : 0.48); // ♦ is the narrowest: 76 % of its box
+      expect(Math.abs(x.mid)).toBeLessThan(0.6);
+      expect(x.inside).toBe(true);
+    }
+    expect((await indexOverlap(page, cards)).filter((x) => x.px > 0)).toEqual([]);
+    const blue = await page.locator(`[data-card="${c('8d')}"] .ctr use`).first().evaluate((e) => getComputedStyle(e).fill);
+    expect(blue).toBe('rgb(29, 95, 201)');
+  });
+});
+
 /** FreeCell (Phase 4): the board at the phone and tablet sizes, light and dark (screenshots attached). */
 test.describe('FreeCell look', () => {
   // eslint-disable-next-line no-empty-pattern
@@ -551,6 +582,41 @@ test.describe('Großdruck "10": the 1 and the 0 stay apart', () => {
       expect(zero.right).toBeLessThanOrEqual(g.pip - 1);
     });
   }
+
+  test('the zero is plain: one counter, no slash (design/plain-zero.py)', async ({ page }) => {
+    await presetSettings(page, { autoPlay: 'off', largePrint: true });
+    await openGame(page);
+    await load(page, SETUP);
+    const r = await page.evaluate(async () => {
+      const rk = document.querySelector('.board .card .ix .rk') as HTMLElement;
+      const cs = getComputedStyle(rk);
+      const font = `${cs.fontWeight} 200px ${cs.fontFamily}`;
+      await document.fonts.load(font, '0');
+      const [w, h] = [260, 260];
+      const cx = new OffscreenCanvas(w, h).getContext('2d') as OffscreenCanvasRenderingContext2D;
+      cx.font = font;
+      cx.fillText('0', 60, 210);
+      const d = cx.getImageData(0, 0, w, h).data;
+      const free = Array.from({ length: w * h }, (_, i) => d[i * 4 + 3]! < 128);
+      // areas without ink: the outside and the counters
+      let areas = 0;
+      for (let i = 0; i < free.length; i++) {
+        if (!free[i]) continue;
+        areas++;
+        const todo = [i];
+        free[i] = false;
+        while (todo.length) {
+          const j = todo.pop() as number;
+          const x = j % w;
+          for (const k of [j - w, j + w, x > 0 ? j - 1 : -1, x < w - 1 ? j + 1 : -1]) if (k >= 0 && free[k]) { free[k] = false; todo.push(k); }
+        }
+      }
+      return { areas, family: cs.fontFamily, loaded: document.fonts.check(font, '0') };
+    });
+    expect(r.family).toMatch(/Atkinson/);
+    expect(r.loaded).toBe(true);
+    expect(r.areas).toBe(2);
+  });
 
   test('normal print keeps its tens as they were', async ({ page }) => {
     await presetSettings(page, { autoPlay: 'off' });

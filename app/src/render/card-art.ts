@@ -41,6 +41,8 @@ export const PIP_LAYOUTS: Readonly<Record<number, readonly (readonly [number, nu
  * down to 133 between the two bottom index corners, around them (COURT.cn, concave corners).
  * Großdruck (larger step, ≥ 0.476 cw) shrinks the court panels in CSS (board.css) so their
  * tops move to COURT_TOP_LARGE; on big cards it shows the upright `.c1` picture between the indices.
+ * Number cards and aces show their `.c1` symbol there on every card size, enlarged in CSS and also
+ * starting at or below COURT_TOP_LARGE (card-art.test.ts checks the numbers).
  */
 export const CENTRE = { top: 42.5, bottom: 110 } as const;
 /**

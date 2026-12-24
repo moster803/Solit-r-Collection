@@ -1,7 +1,8 @@
 /**
  * Spider lookahead (docs/analyse/spider.md §9.1): the shortest plan from the VISIBLE board to the
- * next real progress, a revealed card or a finished run. DOM-free and synchronous; it is the
- * module's `solve` in the solver worker and the core of `hintPlan` and `isStuck`.
+ * next real progress, a revealed card or a finished run. DOM-free and synchronous; it is the core
+ * of `isStuck` and, with 1 suit, of the hint (with 2 and 4 suits the hint plans with strategy.ts and
+ * falls back on this search only when the stock is empty and no plan improves the board).
  *
  * Fairness: the search never reads the id of a face-down card. It runs on a compact copy that
  * holds, per column, only the number of face-down cards and the FACES of the face-up cards; the
@@ -20,27 +21,21 @@
  *   150·run + 100·reveal + 20·emptyColumns − 5·faceDownLeftInSource + w·naturals,
  *   w = 2 with 1 suit, 40 with 2 or 4 suits (§20; a finished run keeps its 12 links in the count;
  *   computed before the revealed card is known; ties go to the earlier candidate).
- * - Never proves anything: Spider's `solve` returns `solved` (a plan to progress) or `unknown`.
  *
- * The hint (`solve`, `hintPlan`) uses two variants of the same search (§20): `hintLookahead`
- * (2 and 4 suits: first a plan that keeps the empty columns) and `tidy` (before a deal: a gain in
- * natural links is a terminal too). `isStuck` uses the plain `lookahead`.
+ * `tidy` (§20, 1 suit) is a variant for the time before a deal: a gain in natural links is a
+ * terminal too.
  */
 
 import type { CardId } from '../../engine/card';
 import type { Move } from '../../engine/moves';
 import type { GameState } from '../../engine/state';
-import type { SolveBudget, SolveResult } from '../types';
 import { faces, type SpiderOptions } from './options';
 import { RUN, TABLEAU, piles } from './rules';
-
-/** Upper bound of `solve` (the worker's budget may be larger). */
-export const SOLVE_MAX_NODES = 20_000;
 
 export type LookaheadResult = { status: 'found'; moves: Move[]; nodes: number } | { status: 'none' | 'budget'; nodes: number };
 
 /** One column of the visible board: face-down count and the faces (0…51) of the face-up cards. */
-interface Col {
+export interface Col {
   down: number;
   up: readonly number[];
   /** Two independent 32-bit hashes of (down, up). */
@@ -62,11 +57,11 @@ interface Node {
 const N = TABLEAU.length;
 
 /** Face `b` lies naturally on face `a`: same suit, one rank lower. */
-const nat = (a: number, b: number): boolean => b === a - 1 && a % 13 !== 0;
+export const nat = (a: number, b: number): boolean => b === a - 1 && a % 13 !== 0;
 const rankOfFace = (x: number): number => (x % 13) + 1;
 
 /** Start (in `up`) of the maximal natural run at the top. */
-function natStart(up: readonly number[]): number {
+export function natStart(up: readonly number[]): number {
   let i = up.length - 1;
   while (i > 0 && nat(up[i - 1] as number, up[i] as number)) i--;
   return i;
@@ -104,7 +99,7 @@ function hashCol(down: number, a: readonly number[], aEnd: number, b: readonly n
   HB = y;
 }
 
-function makeCol(down: number, up: readonly number[]): Col {
+export function makeCol(down: number, up: readonly number[]): Col {
   hashCol(down, up, up.length, up, 0, 0);
   return { down, up, ha: HA, hb: HB };
 }
@@ -137,7 +132,7 @@ function fillSplitsAfter(cols: readonly Col[], from: number, to: number, st: num
 }
 
 /** The visible board of `s`: face-down counts and face-up faces (face-down ids are never read). */
-function visibleColumns(s: GameState, o: SpiderOptions): Col[] {
+export function visibleColumns(s: GameState, o: SpiderOptions): Col[] {
   const f = faces(o);
   return TABLEAU.map((t) => {
     const p = piles(s, t);
@@ -161,22 +156,7 @@ function plan(node: Node, last: Move): Move[] {
  * listed), 'none' = no progress is reachable by the pruned moves, 'budget' = gave up.
  */
 export function lookahead(s: GameState, o: SpiderOptions, maxNodes: number, maxMs?: number): LookaheadResult {
-  return search(s, o, maxNodes, maxMs, false, false);
-}
-
-/**
- * The hint's lookahead (§9.1, §20 "keep the empty columns"): first a plan that never moves a run
- * into an empty column (an empty column is the strongest tool of the endgame; spending it on the
- * nearest reveal makes most 2-suit games stall), with half the budget; else the plain lookahead
- * with what is left. Never more than `maxNodes` states in all.
- */
-export function hintLookahead(s: GameState, o: SpiderOptions, maxNodes: number, maxMs?: number): LookaheadResult {
-  if (o.suits === 1) return search(s, o, maxNodes, maxMs, false, false);
-  const t0 = Date.now();
-  const first = search(s, o, Math.floor(maxNodes / 2), maxMs !== undefined ? maxMs / 2 : undefined, false, true);
-  if (first.status === 'found') return first;
-  const rest = search(s, o, maxNodes - first.nodes, maxMs !== undefined ? Math.max(1, maxMs - (Date.now() - t0)) : undefined, false, false);
-  return { ...rest, nodes: rest.nodes + first.nodes };
+  return search(s, o, maxNodes, maxMs, false);
 }
 
 /**
@@ -193,7 +173,7 @@ export function hintLookahead(s: GameState, o: SpiderOptions, maxNodes: number, 
  * Blind like `lookahead` (face-down ids are never read).
  */
 export function tidy(s: GameState, o: SpiderOptions, maxNodes: number, maxMs?: number): LookaheadResult {
-  return search(s, o, maxNodes, maxMs, true, false);
+  return search(s, o, maxNodes, maxMs, true);
 }
 
 /** Tidy search: a reveal or finished run outranks any gain in natural links. */
@@ -206,10 +186,10 @@ const PROGRESS = 1_000_000;
 const NATURAL_2_4 = 40;
 
 /**
- * The breadth-first search behind `lookahead`, `hintLookahead` and `tidy`. `tidyMode`: a gain in
- * natural links is terminal too. `keepEmpty`: no move into an empty column.
+ * The breadth-first search behind `lookahead` and `tidy`. `tidyMode`: a gain in natural links is
+ * terminal too.
  */
-function search(s: GameState, o: SpiderOptions, maxNodes: number, maxMs: number | undefined, tidyMode: boolean, keepEmpty: boolean): LookaheadResult {
+function search(s: GameState, o: SpiderOptions, maxNodes: number, maxMs: number | undefined, tidyMode: boolean): LookaheadResult {
   const t0 = maxMs !== undefined ? Date.now() : 0;
   const natW = o.suits === 1 ? 2 : NATURAL_2_4;
   const rootCols = visibleColumns(s, o);
@@ -256,7 +236,7 @@ function search(s: GameState, o: SpiderOptions, maxNodes: number, maxMs: number 
           // st > k: a split onto the run's own natural parent (lateral; it may complete a run)
           let st: number;
           if (dstTop === undefined) {
-            if (keepEmpty || dst.down > 0 || to !== firstEmpty || (src.down === 0 && k === 0)) continue;
+            if (dst.down > 0 || to !== firstEmpty || (src.down === 0 && k === 0)) continue;
             st = k;
           } else if (rankOfFace(dstTop) === rankOfFace(sup[k] as number) + 1) st = k;
           else {
@@ -316,14 +296,4 @@ function search(s: GameState, o: SpiderOptions, maxNodes: number, maxMs: number 
     frontier = next;
   }
   return { status: 'none', nodes };
-}
-
-/**
- * The module's `solve` (§9.2): the lookahead with at most SOLVE_MAX_NODES states. A plan to the
- * next progress is 'solved'; anything else is 'unknown'. NEVER 'unsolvable' (hidden cards).
- */
-export function solve(s: GameState, o: SpiderOptions, budget: SolveBudget): SolveResult {
-  if (s.won) return { status: 'unknown', nodes: 0 };
-  const r = hintLookahead(s, o, Math.min(budget.maxNodes, SOLVE_MAX_NODES), budget.maxMs);
-  return r.status === 'found' ? { status: 'solved', moves: r.moves, nodes: r.nodes } : { status: 'unknown', nodes: r.nodes };
 }

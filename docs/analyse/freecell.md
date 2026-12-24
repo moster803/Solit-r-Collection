@@ -370,8 +370,8 @@ solve(s: GameState, o: FreeCellOptions, budget: SolveBudget): SolveResult
    reduced motion). `aria-label` becomes `bar.hintBusy`. Any state change (move, undo, new game, leaving the screen)
    cancels the request and drops its result (version check).
 5. Result:
-   - `solved` → `session.adoptPlan(moves)` and show `moves[0]` exactly like today's single-move hint (outline + ghost).
-   - `unsolvable` → no ghost. Toast `hint.unsolvableDeal` when the deal itself is lost: at move 0, a deal the game
+   - `solved` → `session.adoptPlan(moves)` and show `moves[0]` exactly like today's single-move hint (outlines).
+   - `unsolvable` → no outlines. Toast `hint.unsolvableDeal` when the deal itself is lost: at move 0, a deal the game
      knows (`knownUnsolvable(seed, o)`, FreeCell: `UNSOLVABLE_4` with 4 cells) or one whose dealt board a cached solve
      proved unsolvable (*review fix*: #11982 after one move said "nimm ein paar Züge zurück"); otherwise toast
      `hint.unsolvable`.
@@ -490,7 +490,7 @@ right (`LayoutSpec.keepOrder: [FOUNDATIONS]`). Pile specs:
   (0.035 cw across in portrait, 0.056 cw down in landscape, `.board.land`) and 0.12 cw on the free sides. The plates
   merge into one band behind the cells, so occupied cells never read like occupied foundations.
 - **Foundation slot** (`emptyHint 'suit'`): today's slot plus the suit symbol from the sprite
-  (`<svg class="suit-ghost"><use href="#s{suit}"/></svg>`; `.ghost` is taken by the hint ghost), 46 % of the width, `currentColor` = `--table-line`, opacity .5.
+  (`<svg class="suit-ghost"><use href="#s{suit}"/></svg>`), 46 % of the width, `currentColor` = `--table-line`, opacity .5.
   It is monochrome on purpose: calm, and the same under the 4-colour presets. No letter "A".
 - **Empty column:** the plain slot (`emptyHint 'none'`).
 - **Ripple and pulse** on foundation landings, the **king sweep** and the **rosette win**: all generic.
@@ -633,7 +633,7 @@ Shared (unit, owned by the shared builder): `dealStaggerFor`; `resolveDrop`; `de
 
 Integration (E2E, later): `tests/e2e/freecell.spec.ts`: launcher tile → play; deal #1 layout via `state()`;
 drag a run within capacity; refused long run → toast text; tap priorities; free cell use; undo of a supermove in one
-step; hint shows a ghost (deal #1) and the unsolvable toast for #11982; "Spiel wählen" dialog (valid, invalid, confirm
+step; hint shows a move (deal #1) and the unsolvable toast for #11982; "Spiel wählen" dialog (valid, invalid, confirm
 while running); HUD "Nr. 1"; auto-complete pill on a near-won injected state; win → rosette → sheet; reload resumes;
 landscape and tablet screenshots (deviceScaleFactor 2); `audit()` empty after interruptions; launcher "Weiterspielen"
 preview for FreeCell.

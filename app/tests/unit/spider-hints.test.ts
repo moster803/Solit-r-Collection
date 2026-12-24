@@ -5,11 +5,11 @@ import { bestHint } from '../../src/engine/hints';
 import { movesEqual, type Move } from '../../src/engine/moves';
 import { cloneState, type GameState } from '../../src/engine/state';
 import { spider } from '../../src/games/spider';
-import { fillMove, hintPlan, hintScore, isStuck } from '../../src/games/spider/analysis';
+import { fillMove, hintPlan, hintScore, isStuck, solve } from '../../src/games/spider/analysis';
 import { deal } from '../../src/games/spider/deal';
 import { faces, type SpiderOptions } from '../../src/games/spider/options';
 import { FOUNDATIONS, TABLEAU, validateState } from '../../src/games/spider/rules';
-import { lookahead, solve } from '../../src/games/spider/search';
+import { lookahead } from '../../src/games/spider/search';
 import { testRng } from './helpers';
 import { median, opts, play, sp } from './spider-helpers';
 
@@ -41,35 +41,40 @@ const greater = (a: number[], b: number[]): boolean => {
 };
 
 describe('Spider hintScore', () => {
-  it('scores the §9.3 table', () => {
+  it('scores the §9.3 table (1 suit); with 2 and 4 suits only a finished run (the plan judges the rest)', () => {
     const s = sp({
       t0: ['Ks', 'Qs', 'Js', '10s', '9s', '8s', '7s', '6s', '5s', '4s', '3s', '2s'],
-      t1: ['#3c', 'Kh', 'As'], // ♠A completes t0 (+200), joins ♠ (+41)
-      t2: ['#4c', '9h'], // ♥9 → ♦10 reveals (+100)
+      t1: ['#3c', 'Kh', 'As'], // A completes t0 (+200), joins (+41)
+      t2: ['#4c', '9h'], // 9 → 10 reveals (+100), joins (+41)
       t3: ['10d'],
-      t4: ['8h'], // ♥8 → ♥9 empties t4 (+60) and joins (+41)
-      t5: ['#5c', '10h', '9c', '8c'], // ♣9♣8 → ♥10: breaks nothing (♥10 is no natural parent): 0
-      t6: ['#6c', "10h'", "9h'", "8d'"], // ♦8' → ♥9 (t2): breaks nothing (♥9' ♦8' is no natural): 0
-      t7: ['#7c', '9d', '8d'], // ♦8 → ♥9: breaks ♦9♦8 (−60)
+      t4: ['8h'], // 8 → 9 empties t4 (+60) and joins (+41)
+      t5: ['#5c', '10h', '9c', '8c'], // 9 8 → 10 (t3): joins (+42), breaks 10 9 (−60)
+      t6: ['#6c', "10h'", "9h'", "8d'"], // 8 → 9 (t2): joins (+41), breaks 9 8 (−60)
+      t7: ['#7c', '2d', '8d'], // 8 → 9 (t2): joins (+41)
       t8: ['Jh'],
       t9: ['Jc'],
     });
-    expect(hintScore(s, mv('t1', 2, 't0'), O4)).toBe(200 + 40 + 1);
-    expect(hintScore(s, mv('t2', 1, 't3'), O4)).toBe(100);
-    expect(hintScore(s, mv('t4', 0, 't2'), O4)).toBe(60 + 40 + 1);
-    expect(hintScore(s, mv('t5', 2, 't3'), O4)).toBe(0);
-    expect(hintScore(s, mv('t6', 3, 't2'), O4)).toBe(0);
-    expect(hintScore(s, mv('t7', 2, 't2'), O4)).toBe(-60);
-    expect(hintScore(s, mv('t3', 0, 't8'), O4)).toBe(60); // ♦10 → ♥J empties t3
-    expect(hintScore(s, { t: 'dealRow' }, O4)).toBe(0);
-    expect(hintScore(s, mv('t0', 0, 'f0'), O4)).toBe(0);
-    expect(hintScore(s, mv('t0', 0, 't9'), O4)).toBe(0); // illegal
+    const O1 = opts(1);
+    expect(hintScore(s, mv('t1', 2, 't0'), O1)).toBe(200 + 40 + 1);
+    expect(hintScore(s, mv('t2', 1, 't3'), O1)).toBe(100 + 40 + 1);
+    expect(hintScore(s, mv('t4', 0, 't2'), O1)).toBe(60 + 40 + 1);
+    expect(hintScore(s, mv('t5', 2, 't3'), O1)).toBe(40 + 2 - 60);
+    expect(hintScore(s, mv('t6', 3, 't2'), O1)).toBe(40 + 1 - 60);
+    expect(hintScore(s, mv('t7', 2, 't2'), O1)).toBe(40 + 1);
+    expect(hintScore(s, mv('t3', 0, 't8'), O1)).toBe(60 + 40 + 1); // 10 → J empties t3
+    expect(hintScore(s, { t: 'dealRow' }, O1)).toBe(0);
+    expect(hintScore(s, mv('t0', 0, 'f0'), O1)).toBe(0);
+    expect(hintScore(s, mv('t0', 0, 't9'), O1)).toBe(0); // illegal
+    for (const o of [opts(2), O4]) {
+      expect(spider.legalMoves(s, o).filter((m) => hintScore(s, m, o) > 0)).toEqual([mv('t1', 2, 't0')]);
+      expect(hintScore(s, mv('t1', 2, 't0'), o)).toBe(200 + 40 + 1);
+    }
   });
 
   it('a move to an empty column scores only when it reveals', () => {
     const s = sp({ t0: ['#2c', '9s'], t1: ['Kh', '5d'], t2: [], ...FILL });
-    expect(hintScore(s, mv('t0', 1, 't2'), O4)).toBe(100);
-    expect(hintScore(s, mv('t1', 1, 't2'), O4)).toBe(0);
+    expect(hintScore(s, mv('t0', 1, 't2'), opts(1))).toBe(100);
+    expect(hintScore(s, mv('t1', 1, 't2'), opts(1))).toBe(0);
   });
 
   it('positive scores strictly raise the potential (runs, reveals, naturals, empties) on random positions', () => {
@@ -128,10 +133,28 @@ describe('Spider hintPlan', () => {
     expect(hintPlan(s, O4)).toEqual([{ t: 'dealRow' }]);
   });
 
-  it('3. else fill the empty column and deal: a King-headed run first, then longer runs, then the leftmost', () => {
-    // t3 is empty; 11 cards; the deal is blocked; no run can join a same-suit parent (no tidy plan)
+  it('3. else fill the empty column and deal in one plan', () => {
+    // t3 is empty; the deal is blocked; no card to turn over, no run to finish
     const s = sp({ t0: ['5h', '9c', '8d'], t1: ['Ah', 'Ks', 'Qs'], t2: ['Ad', '7c', '6c', '5c'], ...FILL, t3: [], stock: stock10 });
-    expect(hintPlan(s, O4)).toEqual([mv('t1', 1, 't3'), { t: 'dealRow' }]);
+    for (const o of [opts(2), O4]) {
+      const p = hintPlan(s, o) as Move[];
+      expect(p.at(-1)).toEqual({ t: 'dealRow' });
+      const sim = cloneState(s);
+      for (const m of p) {
+        expect(spider.isLegal(sim, m, o)).toBe(true);
+        play(sim, m, o);
+      }
+      expect((sim.piles.stock as number[]).length).toBe(0);
+    }
+  });
+
+  it('3. only one long run left: a split fills the empty column (the last resort)', () => {
+    const s = sp({ t0: ['10s', '9s', '8s'], t1: [], t2: ['Ad'], t3: ['Ac'], ...FILL, stock: stock10 });
+    expect(hintPlan(s, O4)).toEqual([mv('t0', 1, 't1'), { t: 'dealRow' }]);
+  });
+
+  it('fillMove: a King-headed run first, then longer runs, then the leftmost', () => {
+    const s = sp({ t0: ['5h', '9c', '8d'], t1: ['Ah', 'Ks', 'Qs'], t2: ['Ad', '7c', '6c', '5c'], ...FILL, t3: [], stock: stock10 });
     expect(fillMove(s, O4)).toEqual(mv('t1', 1, 't3'));
     // without the King run: the longer run (♣7♣6♣5), then the leftmost
     const t = sp({ t0: ['5h', '9c', '8c'], t1: ['Ah', 'Jd', 'Qd'], t2: ['Ad', '7c', '6c', '5c'], ...FILL, t3: [], stock: stock10 });
@@ -245,7 +268,7 @@ describe('Spider isStuck', () => {
 });
 
 /**
- * The hint the app gives (§9.2): the worker's solve (lookahead ≤ 20 000) → its plan; else the
+ * The hint the app gives (§9.2): the worker's solve → its plan; else the
  * session's hint: a positive single move, else hintPlan. Plans are followed while legal.
  */
 export function playByHints(seed: number, o: SpiderOptions, maxSteps = 3000): { won: boolean; runs: number; moves: number } {
@@ -258,7 +281,7 @@ export function playByHints(seed: number, o: SpiderOptions, maxSteps = 3000): { 
       m = undefined;
     }
     if (!m) {
-      const r = solve(s, o, { maxNodes: 20_000 });
+      const r = solve(s, o, { maxNodes: 200_000 });
       if (r.status === 'solved') plan = r.moves.slice();
       else {
         const single = bestHint(spider, s, o);
@@ -294,7 +317,7 @@ describe('Spider hint-following bot', () => {
       let last: Move | null = null;
       let repeats = 0;
       for (let k = 0; k < 300 && !spider.isWon(s); k++) {
-        const r = solve(s, o, { maxNodes: 20_000 });
+        const r = solve(s, o, { maxNodes: 200_000 });
         const m = r.status === 'solved' ? r.moves[0] : (bestHint(spider, s, o) ?? hintPlan(s, o)?.[0]);
         if (!m) break;
         if (last && movesEqual(last, m) && m.t !== 'dealRow') repeats++;

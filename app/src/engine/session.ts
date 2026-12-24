@@ -8,11 +8,12 @@
 
 import type { GameModule, TapResult } from '../games/types';
 import { drainFollowUps, nextAutoMove, planAutoComplete, type AutoPlayPolicy } from './autoplay';
+import type { CardId } from './card';
 import { History, type HistoryEntry, type Step } from './history';
 import { bestHint, movesFrom } from './hints';
 import { applyMove, type Move } from './moves';
 import { cloneState, type GameState, type PileId } from './state';
-
+import { addDeadEnd, eventLog, searchWayBack, seenCards, type DeadEnd, type WayBack } from './way-back';
 
 export interface PlayResult {
   entry: HistoryEntry;
@@ -44,6 +45,21 @@ export function planKey(s: GameState): string {
 
 export class GameSession<O extends object> {
   readonly flags: SessionFlags;
+  /**
+   * Dead ends of this deal so far ("Zurück, bis es weitergeht", engine/way-back.ts), newest last:
+   * the way back never offers a branch that one of them already took. Saved with the game.
+   */
+  deadEnds: readonly DeadEnd[] = [];
+  /**
+   * After `goBack`: the other way the player was sent back for. Hints lead there until one of its
+   * new events happened or the player went back further (`at` = undo entries at that board). Saved too.
+   */
+  goal: { at: number; tried: ReadonlySet<string> } | null = null;
+  /**
+   * Cards the player saw on moves taken back since: no longer in the history, but known all the
+   * same (`known`). Only kept for games with a way back; saved together with `deadEnds`.
+   */
+  seen: ReadonlySet<CardId> = new Set();
   /** Active multi-move hint: `keys[i]` is the board on which `moves[i]` is the hint. */
   private plan: { keys: string[]; moves: Move[] } | null = null;
 
@@ -116,7 +132,9 @@ export class GameSession<O extends object> {
   undo(): HistoryEntry | null {
     if (this.state.won) return null;
     const e = this.history.undo(this.state);
-    if (e) this.flags.assisted = true;
+    if (!e) return null;
+    this.flags.assisted = true;
+    if (this.game.wayBack) this.seen = new Set([...this.seen, ...seenCards(this.state, [e])]);
     return e;
   }
 
@@ -149,7 +167,7 @@ export class GameSession<O extends object> {
    */
   hint(): Move | null {
     if (this.state.won) return null;
-    const planned = this.planHint();
+    const planned = this.planHint() ?? this.goalHint();
     if (planned) return planned;
     const single = bestHint(this.game, this.state, this.opts);
     if (single || !this.game.hintPlan) return single;
@@ -238,6 +256,53 @@ export class GameSession<O extends object> {
   isStuck(thorough = false): boolean {
     if (this.state.won || !this.game.isStuck) return false;
     return thorough ? this.game.isStuck(this.state, this.opts, true) : this.game.isStuck(this.state, this.opts);
+  }
+
+  /** Can the stuck sheet offer the way back to another branch (the game supports it, there is a history)? */
+  get canGoBack(): boolean {
+    return !!this.game.wayBack && this.canUndo;
+  }
+
+  /**
+   * The current board is a dead end (`isStuck`): remembers it and searches the latest earlier board
+   * with another way on (engine/way-back.ts). One earlier board per step of the generator; the
+   * board itself is not touched. Null result: no such board (or the game has no way back).
+   */
+  *searchBack(): Generator<void, WayBack | null> {
+    const rules = this.game.wayBack;
+    if (!rules || this.state.won) return null;
+    const entries = this.history.undoEntries().slice();
+    this.deadEnds = addDeadEnd(this.deadEnds, eventLog(rules, this.state, entries).flat());
+    return yield* searchWayBack(rules, cloneState(this.state), this.opts, entries, this.deadEnds, this.known());
+  }
+
+  /** Every card whose face the player has seen in this deal, also on moves taken back since. */
+  private known(): Set<CardId> {
+    return new Set([...this.seen, ...seenCards(this.state, this.history.undoEntries())]);
+  }
+
+  /**
+   * Takes the moves of a found way back as ordinary undo steps (see `undoMany`), remembers the way
+   * as offered and makes it the hint plan. Returns the entries taken back, newest first.
+   */
+  goBack(w: WayBack): HistoryEntry[] {
+    const taken = this.undoMany(w.back);
+    this.deadEnds = addDeadEnd(this.deadEnds, [...w.played, w.event]);
+    this.goal = { at: this.history.undoCount, tried: w.tried };
+    this.adoptPlan(w.moves);
+    return taken;
+  }
+
+  /** The hint towards `goal` when the plan was left before its end (autoplay, a move of the player's own). */
+  private goalHint(): Move | null {
+    const rules = this.game.wayBack;
+    const g = this.goal;
+    if (!rules || !g) return null;
+    const entries = this.history.undoEntries();
+    const since = entries.length < g.at ? null : eventLog(rules, this.state, entries.slice(g.at)).flat();
+    const way = since?.every((e) => g.tried.has(e)) ? rules.search(this.opts, this.known())(this.state, g.tried) : null;
+    if (!way) this.goal = null;
+    return way ? this.adoptPlan(way.moves) : null;
   }
 
   score(): number | null {

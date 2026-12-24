@@ -623,6 +623,26 @@ dialog.sheet:not(.center) .panel::before,
   color: var(--accent);
   padding: 0 0.1rem;
 }
+/* the stuck sheet: "Zug zurücknehmen" in half a row never runs over its button's edge (320 px, large
+   text): it takes the width of its longest word, or the row wraps */
+[data-dialog='stuck'] .panel button {
+  min-width: min-content;
+}
+/* the stuck sheet (three rows of buttons) fits a phone held sideways without scrolling */
+@media (orientation: landscape) and (max-height: 540px) {
+  [data-dialog='stuck'] .panel {
+    padding-block: 1rem;
+  }
+  [data-dialog='stuck'] .panel h2 {
+    margin-bottom: 0.5rem;
+  }
+  [data-dialog='stuck'] .panel p {
+    margin-bottom: 0.8rem;
+  }
+  [data-dialog='stuck'] .panel .row:last-child {
+    margin-bottom: 0;
+  }
+}
 .panel .lbl {
   font-size: 0.86rem;
   font-weight: 550;
@@ -883,13 +903,15 @@ dialog.sheet:not(.center) .panel::before,
   border-color: var(--accent);
   color: var(--on-accent);
 }
-/* an action at work ("Zurück bis lösbar" while it searches): the hint button's slow pulse;
+/* an action at work ("Zurück bis lösbar" / "… es weitergeht" while it searches): the hint button's slow pulse;
    reduced motion / Animationen aus: static and dimmed */
-.toast button.busy {
+.toast button.busy,
+.panel button.busy {
   cursor: progress;
   animation: hint-busy 1.1s ease-in-out infinite;
 }
-:root:not([data-motion='normal']) .toast button.busy {
+:root:not([data-motion='normal']) .toast button.busy,
+:root:not([data-motion='normal']) .panel button.busy {
   animation: none;
   opacity: 0.6;
 }

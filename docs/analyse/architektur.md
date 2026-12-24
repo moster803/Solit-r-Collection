@@ -174,6 +174,42 @@ Checklist for a new game:
 
 Nothing else changes: the SW precache picks up the new chunk automatically.
 
+### 3.1 Out of a dead end: "Zurück, bis es weitergeht" (Klondike)
+
+FreeCell can prove a board lost and lead back to a solvable one ("Zurück bis lösbar"). Klondike has hidden cards: a hint
+must not know them, so nothing can be proved. The stuck sheet therefore offers something weaker and says so.
+
+- **Definition** (`engine/way-back.ts`, hook `GameModule.wayBack`). A game's progress is a list of events: a face-down
+  card turned over, a stock card played. A dead end (`isStuck`) is remembered as the events that led to it. The button
+  goes to the **latest earlier board from which an event is reachable that no dead end reached from the same stage
+  contains**. So it skips moves that changed nothing, and it never offers the branch just played or one tried before.
+- **Blind** (`games/klondike/way-back.ts`): breadth-first search over the visible columns, at most 400 boards per earlier
+  board; face-down cards are opaque, a stock card counts only when the player has seen it in this game (moves taken back
+  since included: `GameSession.seen`) and when the game goes on after it (at most 1000 boards for that check per earlier
+  board, so one step never blocks the screen: without the limit deal 770006 with 3 cards needed 6 s for one step, now no
+  step in 640 games took more than 54 ms, and every offer stayed the same). Permuting the unseen cards never changes the
+  answer (`way-back.test.ts`).
+- **No circle:** an offered way counts as tried from then on, whether the player took it or not. A round trip adds two
+  entries, so 150 are kept (more than 70 trips). The dead ends, the way just offered with its moves, and the cards seen
+  on moves taken back are saved with the game (at most about 18 KB in all), so the hint still leads there after Android
+  closed the app; saves without the fields load as before, and older builds ignore them.
+- **After it** the next hints lead to the other branch, even when the player or autoplay leaves the plan on the way there,
+  as long as that branch is still open and found within the 400 boards (with 3 cards, one more draw can put the card out
+  of reach: then the ordinary hints go on). The moves are ordinary undo steps: "Vor" replays them, move counter and score
+  go back, the game counts as "with help". The message names the moves as the "Züge" counter shows them.
+- **Nothing found:** nothing is taken back; the sheet says so and offers one undo, a look, restart or a new game.
+- **Double tap:** the search takes about 50 ms, so the second tap meets the next sheet or the board. Both ignore taps for
+  400 ms, and restart / new game are always in the last row, never where the button was.
+
+Measured with a hint follower (autoplay "Sichere", deals 1–100) that presses the button at every dead end until nothing
+is found (at most 60 times). Search times on a desktop core shared with other work; the screen runs it in 12 ms slices.
+
+| Variant | Won without it | Dead ends: way back found the first time | Moves back (median / p90) | Won in the end | Search median / p95 / max |
+|---|---|---|---|---|---|
+| 1 card, unlimited | 49 | 50 of 51 | 14 / 43 | 73 | 36 / 185 / 329 ms |
+| 3 cards, unlimited | 12 | 82 of 87 | 8 / 26 | 48 | 7 / 86 / 240 ms |
+| 3 cards, 3 passes | 8 | 86 of 92 | 8 / 24 | 24 | 4 / 59 / 190 ms |
+
 ## 4. Rendering: DOM + transforms (not Canvas/WebGL)
 
 - **Structure.** One persistent element per card (52–104), absolutely positioned, `transform: translate3d()` only. Use `contain: strict` and fixed size via CSS variables. Each card has a face child and a back child with `backface-visibility:hidden`, so a flip is a `rotateY` animation.
